@@ -1,0 +1,57 @@
+baseline drape f60: edge/rest mean 1.003 min 0.903 max 1.168 | max seam gap 0.00000 | body clearance 1.033 | y 0.066..0.658
+
+=== C1 Vellum Brush: step its simulation on the sewn garment
+drape constraint output: types {'distance': 3378, 'bend': 3383}
+brush parms {'simframe': 1, 'autostash': 1, 'omitdynamics': 0, 'enablecollisions': 1, 'doselfcollisions': 1}
+brush start       : edge/rest mean 1.003 min 0.905 max 1.168 | max seam gap 0.00031 | body clearance 1.033 | y 0.066..0.658 errors ()
+brush settle x40  : edge/rest mean 1.003 min 0.891 max 1.175 | max seam gap 0.00000 | body clearance 1.032 | y 0.065..0.656 | max point move 0.0133 | 0.105 s/step | errors ()
+brush 4x gravity  : edge/rest mean 1.010 min 0.762 max 1.568 | max seam gap 0.00000 | body clearance 1.042 | y 0.020..0.624 | max point move 0.0572 | gravity -39.24 | errors ()
+    (11.7 s)
+
+=== C2 pattern edit (hem +10 cm, finer mesh): carry the draped shape
+re-meshed: pts 1179 -> 2118 errors () () bbox y -0.10..0.60
+seam counts still equal: True
+fresh drape  f25: edge/rest mean 1.003 min 0.904 max 1.208 | max seam gap 0.00000 | body clearance 1.033 | y -0.037..0.654
+carried, no sim : edge/rest mean 0.949 min 0.000 max 1.176 | max seam gap 0.00000 | body clearance 1.031 | y 0.066..0.658 errors ()
+carried drape f1 : edge/rest mean 0.949 min 0.000 max 1.176 | max seam gap 0.00000 | body clearance 1.031 | y 0.066..0.658
+carried drape f25: edge/rest mean 1.004 min 0.845 max 1.211 | max seam gap 0.00000 | body clearance 1.035 | y 0.002..0.648 ()
+    (9.5 s)
+
+=== C3 retopology: Quad Remesh in pattern space, then carry
+Quad Remesh on flat panels: 1.0 s, prims by vertex count {4: 10084, 3: 5, 5: 5}, pts 10389, errors () warnings ()
+  attribs kept: point ['P'] prim [] vertex []
+  still planar: max |z| 0.00000
+  carried to draped shape: errors (), max lookup distance 0.00000, bbox y 0.002..0.648 z -0.123..0.133
+    (1.4 s)
+
+=== C4 parametric: outline width follows the body through a channel reference
+body radx 0.19 -> front panel width 0.5000, pts 2118, seam counts equal True, errors ()
+body radx 0.24 -> front panel width 0.6316, pts 2649, seam counts equal True, errors ()
+width ratio 1.2632 (expected 1.2632)
+    (1.0 s)
+
+=== C5 Mirror SOP on edge curves
+mirror parms: dirtype ('direction', 'xform') dir (1.0, 0.0, 0.0) keepOriginal 1 consolidatepts 1 reversenml 1
+after Mirror + rename: {'front': [0, 1, 2, 3, 4, 5], 'front_m': [0, 1, 2, 3, 4, 5]} errors () ()
+   front edge 1: start (0.5, -0.1, 0.0) end (0.5, 0.6, 0.0)
+   front_m edge 1: start (-0.7, 0.6, 0.0) end (-0.7, -0.1, 0.0)
+    (0.0 s)
+
+=== C6 cut: Clip SOP splits a panel, the cut becomes a sewable edge on both halves
+clip menus: clipop ('above', 'below', 'both') dirtype ('direction', 'xform')
+Clip: prims 6 -> 8, errors (), groups {'above': 5, 'below': 3}, attribs ['edge', 'panel']
+cut points on line 4 errors () edges per panel {'front_lo': 4, 'front_up': 6}
+copied block: ['foreach_panel_begin1', 'fuse_corners1', 'patch1', 'foreach_panel_end1']
+into loop: panels ['front_lo', 'front_up'] prims 10 errors () () | begin 1 ../foreach_panel_end1 | end panel 1 1 ../foreach_panel_begin1 | patchname `prims("../fuse_corners1", 0, "panel")` -> front_lo
+meshed halves: area {'front_lo': 0.2, 'front_up': 0.1421} sum 0.3421 (uncut front panel now 0.3421) errors () ()
+cut seam groups: front_up_e5 = 22, front_lo_e3 = 22
+    (0.5 s)
+
+=== C7 Bend after constraints, Planar Pleat
+bend capture parms ['group', 'grouptype', 'goaldirx', 'goaldiry', 'goaldirz', 'bendscalemode_dir', 'enablelengthscale', 'lengthscalefolder', 'lengthscale', 'lengthscalescalemode', 'lengthscale_attrib', 'upvectorcontrol', 'upx', 'upy', 'upz', 'upangle', 'setcaptureregion', 'originx', 'originy', 'originz', 'dirx', 'diry', 'dirz', 'length', 'updateaffectednmls', 'vlength']
+Bend 180 deg on front panel: z range 0.000..0.318 (flat was 0), edge/rest mean 1.000 min 0.999 max 1.000, errors ()
+pleat type menu ('accordion', 'knife', 'box') defaults angle 45.0 inside 1.0 outside 2.0
+Planar Pleat on flat mesh: points moved 895 of 2118, z range -0.212..0.000, errors ()
+    (1.6 s)
+
+DONE saved prototype_features.hiplc

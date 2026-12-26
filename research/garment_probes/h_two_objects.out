@@ -1,0 +1,7 @@
+object merge node type: ['object_merge']
+Object Merge: pts 1159 (source 1159), errors ()
+  detail attribs kept: {'numseams': 4, 'seam0_a': 'front_e1', 'seam0_b': 'back_e1'}
+  point attribs kept: ['patch', 'materialuv', 'uv', 'pattern'] prim: ['panel']
+  seam group front_e1: 21 pts, ordered True, same order as source True
+drape seam 1 resolves to front_e1 <-> back_e1 | enabled slots 4
+drape in the second object, f60: max seam gap 0.00000, welded points 54, errors ()

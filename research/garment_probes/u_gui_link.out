@@ -1,0 +1,21 @@
+driver: hou.ui.addEventLoopCallback
+done True | phase 6 | error None | link error None
+idle, no throttle            gpu 71 % | solver  13.3 frames/s (step  73.7 ms) | cooks  8.4 /s | redraws  8.4 /s | ticks  8.5 /s (gap median 119 ms, max  147 ms) | edge max 1.76 | latency 12 samples, median 325877 ms, 90% 369780 ms, max 369920 ms
+pull 0.15 m, no throttle     gpu 97 % | solver  13.0 frames/s (step  75.0 ms) | cooks  8.4 /s | redraws  8.4 /s | ticks  8.6 /s (gap median 118 ms, max  152 ms) | edge max 1.98 | latency 64 samples, median 134 ms, 90% 245 ms, max 257 ms
+released, no throttle        gpu 97 % | solver  13.3 frames/s (step  73.0 ms) | cooks  8.3 /s | redraws  8.3 /s | ticks  8.4 /s (gap median 122 ms, max  143 ms) | edge max 1.82 | latency 3 samples, median 530 ms, 90% 643 ms, max 671 ms
+idle, throttle 40 ms         gpu 98 % | solver   8.6 frames/s (step  74.4 ms) | cooks  8.6 /s | redraws  8.6 /s | ticks  9.1 /s (gap median 115 ms, max  130 ms) | edge max 1.80 | latency -
+pull 0.15 m, throttle 40 ms  gpu 95 % | solver   8.5 frames/s (step  75.9 ms) | cooks  8.5 /s | redraws  8.5 /s | ticks  9.4 /s (gap median 114 ms, max  133 ms) | edge max 2.01 | latency 71 samples, median 122 ms, 90% 166 ms, max 205 ms
+released, throttle 40 ms     gpu 92 % | solver   8.6 frames/s (step  74.3 ms) | cooks  8.6 /s | redraws  8.6 /s | ticks  9.5 /s (gap median 112 ms, max  128 ms) | edge max 1.96 | latency 2 samples, median 292 ms, 90% 338 ms, max 350 ms
+hem dz after release: 0.001 m | garment y -0.010..0.583 | repeated reads 1
+
+driver: PySide6 QTimer, 5 ms interval
+done True | phase 3 | error None | link error None | timer active True
+idle, Qt timer driver        gpu 98 % | solver  13.0 frames/s (step  74.8 ms) | cooks 11.8 /s | redraws  9.9 /s | ticks 34.7 /s (gap median  16 ms, max  115 ms) | edge max 1.82 | latency -
+pull 0.15 m, Qt timer driver gpu 98 % | solver  12.7 frames/s (step  77.0 ms) | cooks 11.6 /s | redraws  9.3 /s | ticks 32.0 /s (gap median  16 ms, max  141 ms) | edge max 2.02 | latency 68 samples, median 138 ms, 90% 223 ms, max 258 ms
+released, Qt timer driver    gpu 97 % | solver  12.9 frames/s (step  76.3 ms) | cooks  9.8 /s | redraws  8.6 /s | ticks 28.1 /s (gap median  21 ms, max  129 ms) | edge max 1.87 | latency 2 samples, median 366 ms, 90% 413 ms, max 425 ms
+hem dz after release: -0.003 m | garment y -0.011..0.581
+
+final code (Qt timer in attach), idle check:
+not dragging: 7.7 s | solver 13.0 frames/s (step median 74.9 ms) | Houdini cooks 12.3 /s | redraws 10.1 /s | event loop 35 ticks/s | edge max 1.68 | grabbed 0
+dragging: no samples
+control -> geometry updated: 0 samples | repeated reads 0 | error None

@@ -1,0 +1,76 @@
+Garment Sim in the open Houdini (22.0.466, pid 72196), 2026-11-18.  The Houdini window was on the desktop behind
+other windows; input was posted to it in the background (cua-driver drags), nothing was brought to the front.
+A fresh pair /obj/pattern1 + /obj/garment1 was made for the test and deleted afterwards; the user's /obj/pattern and
+/obj/garment were not touched, both viewers were put back on them (pinned, View tool, frame 40).
+Numbers come from the session's own log (garment_shape.report(), S.events) read through the bridge.
+
+1. garment_tools.make_chain()  (what the shelf tool Garment Chain runs), GPU 29 % before
+   - returned after 0.70 s: pattern view in the sewing tool, garment view on /obj/garment1
+   - solver ready after 4.0 s (first frame 3.94 s after the mesh was sent), seams within 2 mm at 4.05 s
+   - then resting, shape kept in the node, 1209 points, y -0.003..0.611, no warnings
+   - status line: "Garment Sim: the garment is simulated while you work: seams and pattern edits show at once. ..."
+
+2. a seam deleted with the sewing tool (the state's own Edit Sewing select + delete, called on the state object:
+   posted keys do not reach viewer states)
+   - Seams 4 -> 3; the garment view cooked by itself: "seams sent: 35 point pairs", no new model (generation 0)
+   - the open side hangs open in the garment view
+
+3. the seam made again with two posted mouse clicks on the two edges in the pattern view (Segment Sewing)
+   - Seams 3 -> 4, Edge A 6, Edge B 12
+   - "seams sent: 56 point pairs", "seams within 2 mm, 0.08 s after they were sent"; widest seam gap 0.06 mm; resting
+   - GPU 7 %.  Screen: gui_sim_sewn.png
+
+4. a pattern point dragged with the mouse (Edit Pattern tool, front hem corner, posted drag of 1.5 s in 15 steps)
+   FIRST RUN FAILED: the solver stopped ("generation 1 ended after 0.3 s: no file for generation 1").  Each step of the
+   drag changes the mesh; the node deleted the files of a generation the solver had not read yet.  Fixed: the node keeps
+   the last generation's files, and the solver goes on to the newest generation when a file is gone.
+   After the stop the node showed the new mesh on the kept shape with its warning; Drape Again on Garment Sew started
+   the solver again (ready after 3.6 s, from that shape).
+   SECOND RUN (drag back up, 1.5 s, 15 steps):
+   - 10 generations sent in 1.2 s (one every 0.13 to 0.24 s: each is a cook of the pattern and of the garment)
+   - "first frame of generation 10, 1.57 s after it was sent", "seams within 2 mm, 1.60 s after they were sent"
+   - session alive, 1213 points, widest seam gap 0.06 mm, resting, no warnings.  GPU 17 %
+
+5. cloth dragged in the garment view (Shape Garment in Viewport on Garment Sew, then a posted drag of 2.5 s)
+   - 1213 points, 5 points grabbed: solver 57.6 frames/s (step median 9.8 ms), cooks 49.9 /s, redraws 32.2 /s,
+     control -> geometry median 30 ms, 90 % 38 ms, max 41 ms (41 samples).  GPU 8 %.  Screen: gui_sim_drag.png
+   - leaving the tool (state set to View through the bridge): the session stayed on
+
+6. Simulate from Flat Panels (button on Garment Sim)
+   - "first frame of generation 11, 0.77 s after it was sent", "seams within 2 mm, 0.88 s after they were sent"
+
+7. Edge Length 0.0135 (5777 points) while the solver runs
+   - "first frame of generation 12, 1.11 s after it was sent"; seams within 2 mm in that frame (the new mesh lies on the old shape)
+   - posted drag of 3.0 s, 25 points grabbed: solver 50.6 frames/s (step median 16.0 ms), cooks 48.6 /s, redraws 32.5 /s,
+     control -> geometry median 37 ms, 90 % 45 ms, max 64 ms (53 samples).  GPU 7 %
+   - edge max 3.67 while pulled, 1.62 after release
+
+8. Stop (button on Garment Sim)
+   - "Shape kept"; kept shape 5777 points; the node's output equals the last frame (9e-10 m); no warnings
+   - solver process exit code 0; its log: 46 lines, 0 with "overflow", 0 with "Error" or "Traceback";
+     "solver ended (quit request): 1562 frames in 130.8 s"
+
+Not checked here: real keyboard keys, the right mouse button menu, a real hand on the mouse, the buttons clicked on
+screen (they were pressed with parm.pressButton()), the same with the window in front, and all of it while another
+program loads the GPU.
+
+---- second pass, after the fixes that followed (rest threshold, click stamp, answers of a running session), assets rebuilt and reloaded
+
+9. garment_tools.make_chain(): solver ready after 3.58 s, seams within 2 mm at 3.70 s.
+
+10. guide lines in the garment view (the user's first complaint, checked on the new chain)
+   - the left side seam deleted with the sewing tool, garment at rest with that side open
+   - posted click on the front panel's left edge (state: first = prim 5), then the pointer put over the back panel's
+     left edge with a made Located event (hover = prim 11, preview set, length text "0.0 (600.0 / 600.0)")
+   - garment view: cyan lines between the two open edges of the garment.  Screen: gui_sim_guides_rest.png
+   - Simulate from Flat Panels pressed and the screen taken while the cloth moved (viewport 21 fps, flash "From flat
+     panels"): the lines follow the edges.  Screen: gui_sim_guides_moving.png
+
+11. second posted click on the back panel's left edge
+   - "seams sent: 56 point pairs, 0.27 s after the edit in the sewing tool"
+   - "seams within 2 mm, 0.33 s after the edit in the sewing tool"; widest seam gap 0.06 mm
+   - GPU read 96 % just after (the solver was running; other load unknown)
+
+12. Drape Again on Garment Sew while the solver runs: status "Garment Sim: the cloth solver is running: seams and
+    pattern edits show on the garment at once".  Stop: "Shape kept", output equals the last frame (2e-9 m).
+    Test pair deleted, both viewers back on the user's objects (pinned, View tool), frame 40.

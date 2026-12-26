@@ -1,0 +1,17 @@
+SWEEP = [
+    ("defaults (as the chain runs now)", 40, {}),
+    ("defaults again (run-to-run spread)", 40, {}),
+    ("constraint iterations 50", 40, {"niter": 50}),
+    ("constraint iterations 25", 40, {"niter": 25}),
+    ("self collisions off", 40, {"doselfcollisions": 0}),
+    ("resolve all collisions off", 40, {"resolveall": 0}),
+    ("collision passes 4, post 1", 40, {"collisionsiter": 4, "postcollisioniter": 1}),
+    ("iter 25 + self off + resolve off", 40, {"niter": 25, "doselfcollisions": 0, "resolveall": 0}),
+    ("same, 25 frames", 25, {"niter": 25, "doselfcollisions": 0, "resolveall": 0}),
+    ("same, weld delay 5, 20 frames", 20, {"niter": 25, "doselfcollisions": 0, "resolveall": 0, "weldframe": 5}),
+    ("same, time scale 0.5, weld 4, 16 frames", 16, {"niter": 25, "doselfcollisions": 0, "resolveall": 0, "weldframe": 4, "timescale": 0.5}),
+    ("same, time scale 1.0, weld 3, 10 frames", 10, {"niter": 25, "doselfcollisions": 0, "resolveall": 0, "weldframe": 3, "timescale": 1.0}),
+    ("defaults, time scale 0.5, weld 4, 16 frames", 16, {"weldframe": 4, "timescale": 0.5}),
+    ("defaults, time scale 1.0, weld 3, 10 frames", 10, {"weldframe": 3, "timescale": 1.0}),
+    ("defaults (bracket)", 40, {}),
+]

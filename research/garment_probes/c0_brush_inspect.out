@@ -1,0 +1,133 @@
+brush cook errors () warnings ()
+  parm simframe = 1 | raw 1 | menu 
+  parm simmode = 0 | raw damped | menu ('damped', 'settle')
+  parm livesim_settle = 1 | raw on | menu 
+  parm livesim_damped = 0 | raw off | menu 
+  parm postframes = 1 | raw 1 | menu 
+  parm passes_settle = 5 | raw 5 | menu 
+  parm niter_settle = 20 | raw 20 | menu 
+  parm autostash = 1 | raw on | menu 
+  parm usegravity_settle = 1 | raw on | menu 
+REF simframe 7
+     ('/dopnet_miminal/output/render', 'usesimframes', 'ch("../usesimframes")')
+     ('/dopnet_miminal/vellumobject1/emptyobject1', 'activation', 'if(ch("../usesimframe"), $SF == ch("../createframe"), $FF == ch("../createframe"))')
+     ('/dopnet_miminal/vellumobject1/output1/render', 'usesimframes', 'ch("../usesimframes")')
+     ('/dopnet_miminal/vellumsolver1/output1/render', 'usesimframes', 'ch("../usesimframes")')
+     ('/dopnet_miminal/collider/emptyobject1', 'activation', 'if(ch("../usesimframe"), $SF == ch("../createframe"), $FF == ch("../createframe"))')
+     ('/timeshift2', 'frame', 'ch("../simframe")')
+     ('/timeshift3', 'frame', 'ch("../simframe")')
+REF hitpt 15
+     ('/dopnet_miminal/compute_displacement_cl', 'kernelcode', '#include <interpolate.h>  kernel void computeDisplacement(                  int P_length, ')
+     ('/dopnet_miminal/compute_displacement_cl', 'parameter2Name', 'hitpts')
+     ('/dopnet_miminal/compute_displacement_cl', 'parameter2Flt31', 'ch("../../hitptsx")')
+     ('/dopnet_miminal/compute_displacement_cl', 'parameter2Flt32', 'ch("../../hitptsy")')
+     ('/dopnet_miminal/compute_displacement_cl', 'parameter2Flt33', 'ch("../../hitptsz")')
+     ('/dopnet_miminal/compute_displacement_cl', 'parameter2Flt41', 'ch("../../hitptsx")')
+     ('/dopnet_miminal/compute_displacement_cl', 'parameter2Flt42', 'ch("../../hitptsy")')
+     ('/dopnet_miminal/compute_displacement_cl', 'parameter2Flt43', 'ch("../../hitptsz")')
+     ('/dopnet_miminal/compute_displacement_cl', 'parameter2Flt44', 'ch("../../hitptsw")')
+     ('/dopnet_miminal/compute_mask_nearpt', 'kernelcode', 'kernel void nearptMask(                  int P_length,                  global float * P ,')
+     ('/dopnet_miminal/compute_mask_nearpt', 'parameter3Name', 'hitpt')
+     ('/dopnet_miminal/compute_mask_nearpt', 'parameter3Int', 'ch("../../hitpt")')
+REF handle_draggedpoint 2
+     ('/dopnet_miminal/update_handle_drag', 'parameter6Int', 'ch("../../handle_draggedpoint")')
+     ('/dopnet_miminal/set_selected_point', 'draggedpoint', 'ch("../../handle_draggedpoint")')
+NODE /dopnet_miminal Sop/dopnet
+NODE /dopnet_miminal/vellumobject1 Dop/vellumobject
+NODE /dopnet_miminal/vellumobject1/guides/constraint_geometry Sop/dopimport
+NODE /dopnet_miminal/vellumobject1/guides/keep_stitch_and_ptprim Sop/blast
+NODE /dopnet_miminal/vellumobject1/guides/combine_welds Sop/attribwrangle
+NODE /dopnet_miminal/vellumobject1/guides/apply_welds Sop/rewire
+NODE /dopnet_miminal/vellumobject1/guides/switch_welds Sop/switch
+NODE /dopnet_miminal/vellumobject1/guides/CONSTRAINTS Sop/null
+NODE /dopnet_miminal/vellumobject1/guides/clear_non_geo_constraints Sop/attribwrangle
+NODE /dopnet_miminal/compute_surface_mask/combine_welds Sop/attribwrangle
+NODE /dopnet_miminal/compute_surface_mask/apply_welds Sop/rewire
+NODE /dopnet_miminal/vellumrestblend1 Dop/vellumrestblend
+NODE /dopnet_miminal/vellumsolver1 Dop/vellumsolver
+NODE /dopnet_miminal/vellumsolver1/update_constraint_geo Dop/geometrywrangle
+NODE /dopnet_miminal/vellumsolver1/multisolver1 Dop/multisolver
+NODE /dopnet_miminal/vellumsolver1/constraint_update Dop/gasopencl
+NODE /dopnet_miminal/vellumsolver1/graph_color_constraints Dop/sopsolver::2.0
+NODE /dopnet_miminal/vellumsolver1/graph_color_constraints/undo_previous_welding Sop/rewire
+NODE /dopnet_miminal/vellumsolver1/graph_color_constraints/determine_welding_targets Sop/attribwrangle
+NODE /dopnet_miminal/vellumsolver1/graph_color_constraints/weld_constraints Sop/rewire
+NODE /dopnet_miminal/vellumsolver1/graph_color_constraints/find_weld_targets Sop/attribwrangle
+NODE /dopnet_miminal/vellumsolver1/graph_color_constraints/weld_geometry Sop/rewire
+NODE /dopnet_miminal/vellumsolver1/graph_color_constraints/remove_broken_bend_constraints Sop/attribwrangle
+NODE /dopnet_miminal/vellumsolver1/graph_color_constraints/remove_broken_branchweld_constraints Sop/attribwrangle
+NODE /dopnet_miminal/vellumsolver1/graph_color_constraints/create_constraint_defines_smoothing_offsets Sop/attribwrangle
+NODE /dopnet_miminal/vellumsolver1/graph_color_constraints/has_weld_attribute2 Sop/switchif
+NODE /dopnet_miminal/vellumsolver1/graph_color_constraints/has_weld_attribute3 Sop/switchif
+NODE /dopnet_miminal/vellumsolver1/graph_color_constraints/has_branchweld_attribute Sop/switchif
+NODE /dopnet_miminal/vellumsolver1/graph_color_constraints/map_beforeweld_to_pts Sop/attribwrangle
+NODE /dopnet_miminal/vellumsolver1/graph_color_constraints/map_beforeweld_to_ids Sop/attribwrangle
+NODE /dopnet_miminal/vellumsolver1/update_soft_pin_constraints Dop/geometrywrangle
+NODE /dopnet_miminal/vellumsolver1/init_overlap/switch_needs_collisionweld Sop/switch
+NODE /dopnet_miminal/vellumsolver1/init_overlap/create_collisionweld Sop/attribwrangle
+NODE /dopnet_miminal/vellumsolver1/fix_welded_points Dop/geometrywrangle
+NODE /dopnet_miminal/vellumsolver1/fix_welded_points1 Dop/geometrywrangle
+NODE /dopnet_miminal/vellumsolver1/fix_welded_points2 Dop/geometrywrangle
+NODE /dopnet_miminal/vellumsolver1/fix_welded_points3 Dop/geometrywrangle
+NODE /dopnet_miminal/vellumsolver1/set_collisionweld Dop/geometrywrangle
+NODE /dopnet_miminal/vellumsolver1/enable_if_collisionwelds Dop/enablesolver
+NODE /dopnet_miminal/vellumsolver1/enable_breaking_constraints Dop/enablesolver
+NODE /dopnet_miminal/vellumsolver1/break_constraints_from_stress Dop/geometrywrangle
+NODE /dopnet_miminal/vellumsolver1/enable_breaking_welds Dop/enablesolver
+NODE /dopnet_miminal/vellumsolver1/break_welds_from_stress Dop/geometrywrangle
+NODE /dopnet_miminal/vellumsolver1/break_branchwelds_from_stress Dop/geometrywrangle
+NODE /dopnet_miminal/vellumsolver1/enable_breaking_branchwelds Dop/enablesolver
+NODE /dopnet_miminal/vellumsolver1/enable_breaking_constraints1 Dop/enablesolver
+NODE /dopnet_miminal/vellumsolver1/enable_breaking_welds1 Dop/enablesolver
+NODE /dopnet_miminal/vellumsolver1/enable_breaking_branchwelds1 Dop/enablesolver
+NODE /dopnet_miminal/vellumsolver1/constraint_smoothing_update Dop/gasopencl
+NODE /dopnet_miminal/vellumsolver1/remove_broken_constraints Dop/geometrywrangle
+NODE /dopnet_miminal/vellumsolver1/unweld_broken Dop/geometrywrangle
+NODE /dopnet_miminal/vellumsolver1/enable_breaking_constraints2 Dop/enablesolver
+NODE /dopnet_miminal/vellumsolver1/enable_breaking_welds2 Dop/enablesolver
+NODE /dopnet_miminal/vellumsolver1/enable_breaking_branchwelds2 Dop/enablesolver
+NODE /dopnet_miminal/vellumsolver1/enable_breaking_constraints3 Dop/enablesolver
+NODE /dopnet_miminal/vellumsolver1/enable_breaking_welds3 Dop/enablesolver
+NODE /dopnet_miminal/vellumsolver1/enable_breaking_branchwelds3 Dop/enablesolver
+NODE /dopnet_miminal/vellumsolver1/unbranchweld_broken Dop/geometrywrangle
+NODE /dopnet_miminal/vellumsolver1/fix_welded_points4 Dop/geometrywrangle
+NODE /dopnet_miminal/vellumsolver1/fix_welded_points5 Dop/geometrywrangle
+NODE /dopnet_miminal/vellumsolver1/disable_broken_welds Dop/geometrywrangle
+NODE /dopnet_miminal/vellumsolver1/velocity_blend_from_constraints Dop/geometrywrangle
+NODE /dopnet_miminal/vellumsolver1/enable_stitch_sliding Dop/enablesolver
+NODE /dopnet_miminal/vellumsolver1/update_stitch_sliding Dop/geometrywrangle
+NODE /dopnet_miminal/vellumsolver1/multisolver2 Dop/multisolver
+NODE /dopnet_miminal/vellumsolver1/one_time_init/constraint_geometry Sop/dopimport
+NODE /dopnet_miminal/vellumsolver1/one_time_init/constraint_geo_out Sop/compile_end
+NODE /dopnet_miminal/vellumsolver1/secondary_constraint_update Dop/gasopencl
+NODE /dopnet_miminal/vellumsolver1/constraint_detangle_loop Dop/gasinterleavesolver
+NODE /dopnet_miminal/vellumsolver1/constraint_loop Dop/gasinterleavesolver
+NODE /dopnet_miminal/vellumsolver1/update_welds Dop/gasopencl
+NODE /dopnet_miminal/vellumsolver1/enable_welds Dop/enablesolver
+NODE /dopnet_miminal/vellumsolver1/update_constraint_geo_cl Dop/gasopencl
+NODE /dopnet_miminal/vellumsolver1/constraint_update_cl20 Dop/gasopencl
+NODE /dopnet_miminal/vellumsolver1/spatially_sort_grain_fluid/dop_constraints Sop/dopimport
+NODE /dopnet_miminal/vellumsolver1/spatially_sort_grain_fluid/constraints_out Sop/compile_end
+NODE /dopnet_miminal/vellumsolver1/reap_constraint_partciles Dop/geometrywrangle
+NODE /dopnet_miminal/multisolver1 Dop/multisolver
+NODE /snapshot_constraints Sop/stash
+NODE /constraints Sop/object_merge
+NODE /CONSTRAINTS Sop/null
+NODE /combine_welds Sop/attribwrangle
+NODE /apply_welds Sop/rewire
+NODE /dopnet_compile_kernels Sop/dopnet
+NODE /dopnet_compile_kernels/vellumsolver1 Dop/vellumsolver
+NODE /dopnet_compile_kernels/vellumobject1 Dop/vellumobject
+NODE /switchif_welds Sop/switchif
+NODE /set_collisionweld Sop/attribwrangle
+HDA sections ['Contents.gz', 'CreateScript', 'DefaultState', 'DialogScript', 'ExtraFileOptions', 'Help', 'InternalFileOptions', 'PythonModule', 'Tools.shelf', 'TypePropertiesOptions', 'ViewerStateInstall', 'ViewerStateModule', 'ViewerStateName.orig', 'ViewerStateUninstall']
+state module chars 74661
+   STATE: cooknode.cook(force=True, frame_range = (1, 2))
+   STATE: hou.ui.addEventLoopCallback(self._doCompile)
+   STATE: # livesim depends on simmode, so update our live setting.
+   STATE: self.parm = node.parm('simframe')
+   STATE: return node.parm('livesim_' + node.parm('simmode').evalAsString())
+   STATE: frame = node.parm('simframe').evalAsInt()
+   STATE: node.parm('simframe').set(frame)
+   STATE: node.cook()
+   STATE: node.parm('simframe').set(1)

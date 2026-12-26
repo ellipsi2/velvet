@@ -1,0 +1,10 @@
+gpu: 16 %, 4243 MiB
+zs_shape_1k.npz: 1155 points, drape:   0 deeper than 1 mm, deepest  0.0 mm
+ke     10: frame 300  20 deeper than 1 mm, deepest 15.4 mm | y -0.013..0.600 | edge max 1.37 | moved in the last 60 frames max 0.0004 m | step 20.4 ms
+ke    100: frame 300   0 deeper than 1 mm, deepest  0.0 mm | y 0.004..0.617 | edge max 1.36 | moved in the last 60 frames max 0.0004 m | step 19.7 ms
+ke   1000: frame 300   0 deeper than 1 mm, deepest  0.0 mm | y 0.007..0.620 | edge max 1.35 | moved in the last 60 frames max 0.0003 m | step 14.9 ms
+gpu: 16 %, 4227 MiB
+zs_shape_5k.npz: 5197 points, drape:   0 deeper than 1 mm, deepest  0.0 mm
+ke     10: frame 300   6 deeper than 1 mm, deepest  2.6 mm | y 0.001..0.614 | edge max 1.57 | moved in the last 60 frames max 0.0006 m | step 22.5 ms
+ke    100: frame 300   0 deeper than 1 mm, deepest  0.0 mm | y 0.006..0.618 | edge max 1.57 | moved in the last 60 frames max 0.0004 m | step 34.8 ms
+ke   1000: frame 300   0 deeper than 1 mm, deepest  0.0 mm | y 0.007..0.619 | edge max 1.57 | moved in the last 60 frames max 0.0005 m | step 69.0 ms

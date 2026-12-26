@@ -1,0 +1,7 @@
+gpu before newton A: 60 %, 10642 MiB
+gpu before vellum: 72 %, 10626 MiB
+vellum exit 0
+gpu before prototype: 79 %, 7980 MiB
+proto exit 0
+gpu before newton B: 82 %, 7990 MiB
+gpu end: 78 %, 7932 MiB

@@ -1,0 +1,72 @@
+defaults by mode:
+  livesim     damped=0 settle=1
+  timescale   damped=0.2 settle=0.4
+  usegravity  damped=0 settle=1
+  veldamping  damped=1.0 settle=0.05
+  passes      damped=1 settle=5
+  niter       damped=100 settle=20
+  smoothiter  damped=10 settle=2
+  strength    1
+  postframes  1
+  softedge    1
+  radius      0.1
+  freezeoutside off
+  mode        brush
+  shape       screen
+state module lines 1868
+  95             {"id": "strength", "label": "Strength"},
+  96             {"id": "strength_g", "type": "bargraph"},
+  98             {"id": "simmode", "label": "Simulation mode", "key": su.hudHotkeyRef(HK_CTXT + ".simmode_live_key")},
+ 100             {"id": "setrest", "label": "Set rest state", "key": su.hudHotkeyRef(HK_CTXT + ".simmode_blend_key")},
+ 200                         self.node.parm('postframes').evalAsInt() == 0)
+ 215         tickSim(self.node, rundynamics)
+ 287         node.addParmCallback(self.updateParmInfo, ('radius', 'screenradius', 'strength'))
+ 343             tickSim(node, False)
+ 423         node.parmTuple('hitpts').set(pts)
+ 487     def onMouseEvent(self, kwargs):
+ 553         need_cursorpos = False
+ 638             strengthpressure = node.parm('strengthpressure').evalAsFloat()
+ 640             strengthscale = hou.hmath.fit01(strengthpressure, 1, pressure)
+ 642             node.parm('strengthscale').set(strengthscale)
+ 647             node.parm('strengthscale').set(1)
+ 660                 need_cursorpos = True
+ 696                     node.parmTuple('hitpts').set(hou.Vector4(bestidx, -1, -1, -1))
+ 731                 need_cursorpos = True
+ 802             need_cursorpos = True
+ 805         if need_cursorpos:
+ 806             node.parmTuple('cursorpos').set((ui_event.device().mouseX(), ui_event.device().mouseY()))
+ 831         tickSim(node, self.needsDynamics(method) and not calc_mask_only)
+ 876         postframes = node.parm('postframes').evalAsInt()
+ 879         postframes = max(1, postframes)
+ 881         if not self.tickactive and postframes > 0:
+ 884         self.tickdown = postframes
+ 928         elif name == "strength":
+ 929             strength = parmtup[0].evalAsFloat()
+ 930             rows["strength"] = "%0.2f" % strength
+ 931             rows["strength_g"] = strength / 10.0
+ 964         rows['simmode'] = node.parm('simmode').evalAsString().title()
+ 967         strength = node.parm('strength').evalAsFloat()
+ 968         rows["strength"] = "%0.2f" % strength
+ 969         rows["strength_g"] = strength / 10.0
+ 999             menu_item_states['simmode_live']['value'] = self.islive
+1000             menu_item_states['simmode_settle']['value'] = node.parm('simmode').evalAsInt()
+1017         if menu_item == 'simmode_settle':
+1019                 _toggle(node, 'simmode')
+1022         if menu_item == 'simmode_live':
+1024         if menu_item == 'simmode_blend':
+1129             tickSim(node, rundynamics=False)
+1298         tickSim(node)
+1596         node.parm('handle_dragglobal').set(is_global_handle)
+1601         tickSim(node)
+1690     return node.parm('livesim_' + node.parm('simmode').evalAsString())
+1692 def tickSim(node, rundynamics=True):
+1694         _tickSim(node, rundynamics)
+1696 def _tickSim(node, rundynamics):
+1710         node.parm('simmode').set('damped') # Disable live simulation to prevent infinite popup
+1722         tickSim(node, False)
+1767             node.parm('simmode').set('damped')
+1849                          'simmode_live_key', 'g', 'Toggle Settle')
+1850     m.addToggleItem('simmode_settle', 'Settle', False, hotkey = hk)
+1851     m.addToggleItem('simmode_live', 'Live Simulation', False)
+1853                          'simmode_blend_key', 'h', 'Set Rest State')
+1854     m.addActionItem('simmode_blend', 'Set Rest State', hotkey = hk)

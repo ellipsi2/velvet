@@ -1,0 +1,58 @@
+gpu 8 %, 5612 MiB
+mesh points 1209 | garment nodes ['from_pattern', 'pattern_at_simulate', 'cloth', 'place_front', 'place_back', 'body_placeholder', 'drape', 'last_drape', 'last_in_pattern_space', 'start_from_last_drape', 'stretch_check', 'shape', 'OUT'] | self collisions of the chain 0
+
+-- A. nothing changed: does a continued run keep the garment where it is?  (self collisions off)
+first drape                                      from flat  25 frames, weld 10, widest seam 0.000 m |  4.60 s (prepare 0.09) | points 1155 | y 0.059..0.653 | edge max 1.06 (node 1.06) | inside body 0 | 
+continue, nothing changed                        continued  12 frames, weld  4, widest seam 0.000 m |  1.68 s (prepare 0.16) | points 1155 | y 0.059..0.653 | edge max 1.07 (node 1.07) | inside body 0 | 
+continue, nothing changed                        continued   8 frames, weld  3, widest seam 0.000 m |  1.41 s (prepare 0.12) | points 1155 | y 0.058..0.652 | edge max 1.07 (node 1.07) | inside body 0 | 
+continue, nothing changed                        continued   6 frames, weld  2, widest seam 0.000 m |  1.18 s (prepare 0.12) | points 1155 | y 0.058..0.652 | edge max 1.07 (node 1.07) | inside body 0 | 
+
+-- B. the garment draped with one side open, then that side sewn and the run CONTINUED (forced)
+self collisions 1: from flat, side open          from flat  25 frames, weld 10, widest seam 0.000 m |  4.69 s (prepare 0.09) | points 1175 | y 0.068..0.751 | edge max 1.18 (node 1.18) | inside body 0 | 
+   continue with the new side seam               continued  20 frames, weld 10, widest seam 0.387 m |  2.87 s (prepare 0.20) | points 1155 | y 0.061..0.688 | edge max 1.16 (node 1.16) | inside body 0 | 
+self collisions 1: from flat, side open          from flat  25 frames, weld 10, widest seam 0.000 m |  4.65 s (prepare 0.08) | points 1175 | y 0.068..0.751 | edge max 1.18 (node 1.18) | inside body 0 | 
+   continue with the new side seam               continued  16 frames, weld  6, widest seam 0.387 m |  2.51 s (prepare 0.20) | points 1155 | y 0.046..0.677 | edge max 5.96 (node 5.96) | inside body 2 | 
+self collisions 1: from flat, side open          from flat  25 frames, weld 10, widest seam 0.000 m |  4.62 s (prepare 0.09) | points 1175 | y 0.068..0.751 | edge max 1.18 (node 1.18) | inside body 0 | 
+   continue with the new side seam               continued  12 frames, weld  4, widest seam 0.387 m |  2.14 s (prepare 0.20) | points 1155 | y 0.054..0.686 | edge max 10.27 (node 10.27) | inside body 5 | 
+self collisions 1: from flat, side open          from flat  25 frames, weld 10, widest seam 0.000 m |  4.65 s (prepare 0.08) | points 1175 | y 0.068..0.751 | edge max 1.18 (node 1.18) | inside body 0 | 
+   continue with the new side seam               continued   8 frames, weld  3, widest seam 0.387 m |  1.76 s (prepare 0.20) | points 1155 | y 0.063..0.718 | edge max 6.07 (node 6.07) | inside body 16 | 
+self collisions 0: from flat, side open          from flat  25 frames, weld 10, widest seam 0.000 m |  3.95 s (prepare 0.09) | points 1175 | y 0.100..0.766 | edge max 1.01 (node 1.01) | inside body 0 | 
+   continue with the new side seam               continued  20 frames, weld 10, widest seam 0.374 m |  2.30 s (prepare 0.20) | points 1155 | y 0.073..0.711 | edge max 1.08 (node 1.08) | inside body 0 | 
+self collisions 0: from flat, side open          from flat  25 frames, weld 10, widest seam 0.000 m |  3.89 s (prepare 0.08) | points 1175 | y 0.100..0.766 | edge max 1.01 (node 1.01) | inside body 0 | 
+   continue with the new side seam               continued  16 frames, weld  6, widest seam 0.374 m |  2.04 s (prepare 0.20) | points 1155 | y 0.081..0.710 | edge max 10.57 (node 10.57) | inside body 6 | 
+self collisions 0: from flat, side open          from flat  25 frames, weld 10, widest seam 0.000 m |  3.88 s (prepare 0.09) | points 1175 | y 0.100..0.766 | edge max 1.01 (node 1.01) | inside body 0 | 
+   continue with the new side seam               continued  12 frames, weld  4, widest seam 0.374 m |  1.76 s (prepare 0.21) | points 1155 | y 0.091..0.701 | edge max 11.26 (node 11.26) | inside body 10 | 
+self collisions 0: from flat, side open          from flat  25 frames, weld 10, widest seam 0.000 m |  3.83 s (prepare 0.09) | points 1175 | y 0.100..0.766 | edge max 1.01 (node 1.01) | inside body 0 | 
+   continue with the new side seam               continued   8 frames, weld  3, widest seam 0.374 m |  1.54 s (prepare 0.21) | points 1155 | y 0.102..0.740 | edge max 11.62 (node 11.62) | inside body 13 | 
+
+-- C. the mesh changes: Edge Length 0.03 -> 0.024, and a pattern point moved, then continue (12 frames, weld 4)
+first drape                                      from flat  25 frames, weld 10, widest seam 0.000 m |  3.82 s (prepare 0.00) | points 1155 | y 0.059..0.653 | edge max 1.06 (node 1.06) | inside body 0 | 
+continue after Edge Length 0.024                 continued  12 frames, weld  4, widest seam 0.000 m |  1.81 s (prepare 0.23) | points 1774 | y 0.056..0.651 | edge max 1.07 (node 1.07) | inside body 0 | 
+continue after the hem corner moved 10 cm down   continued  12 frames, weld  4, widest seam 0.100 m |  1.85 s (prepare 0.28) | points 1851 | y 0.006..0.655 | edge max 1.12 (node 1.12) | inside body 0 | 
+from flat with the same pattern (reference)      from flat  25 frames, weld 10, widest seam 0.000 m |  2.93 s (prepare 0.11) | points 1851 | y 0.007..0.662 | edge max 1.12 (node 1.12) | inside body 0 | 
+
+-- E. as shipped: self collisions off; continue while every seam is within 0.15 m, else from the flat panels
+first drape                                      from flat  25 frames, weld 10, widest seam 0.000 m |  3.86 s (prepare 0.00) | points 1155 | y 0.059..0.653 | edge max 1.06 (node 1.06) | inside body 0 | 
+nothing changed                                  continued  14 frames, weld  4, widest seam 0.000 m |  1.80 s (prepare 0.11) | points 1155 | y 0.059..0.651 | edge max 1.08 (node 1.08) | inside body 0 | 
+the side seam deleted                            continued  14 frames, weld  4, widest seam 0.000 m |  1.82 s (prepare 0.19) | points 1175 | y 0.034..0.655 | edge max 1.10 (node 1.10) | inside body 0 | 
+the side seam sewn again (it had opened a little) continued  16 frames, weld  6, widest seam 0.107 m |  1.98 s (prepare 0.19) | points 1155 | y 0.055..0.649 | edge max 1.07 (node 1.07) | inside body 0 | 
+once more (settling)                             continued  14 frames, weld  4, widest seam 0.000 m |  1.78 s (prepare 0.11) | points 1155 | y 0.056..0.649 | edge max 1.07 (node 1.07) | inside body 0 | 
+from flat with the side open (wide)              from flat  25 frames, weld 10, widest seam 0.000 m |  2.60 s (prepare 0.20) | points 1175 | y 0.100..0.766 | edge max 1.01 (node 1.01) | inside body 0 | 
+the side seam sewn (wide open)                   from flat  25 frames, weld 10, widest seam 0.374 m |  2.63 s (prepare 0.20) | points 1155 | y 0.060..0.651 | edge max 1.06 (node 1.06) | inside body 0 | 
+once more                                        continued  14 frames, weld  4, widest seam 0.000 m |  1.85 s (prepare 0.11) | points 1155 | y 0.059..0.650 | edge max 1.07 (node 1.07) | inside body 0 | 
+after Edge Length 0.014                          continued  14 frames, weld  4, widest seam 0.000 m |  2.75 s (prepare 0.53) | points 5197 | y 0.042..0.640 | edge max 1.29 (node 1.29) | inside body 0 | 
+from flat at 0.014 with the side open            from flat  25 frames, weld 10, widest seam 0.000 m |  3.46 s (prepare 0.49) | points 5240 | y 0.073..0.686 | edge max 1.07 (node 1.07) | inside body 0 | 
+the side seam sewn (wide open, 5k points)        from flat  25 frames, weld 10, widest seam 0.403 m |  3.74 s (prepare 0.53) | points 5197 | y 0.039..0.637 | edge max 1.38 (node 1.38) | inside body 0 | 
+
+-- F. from the flat panels with fewer frames (self collisions off): the case of a new seam across an opening
+Edge Length 0.030, all four seams                from flat  25 frames, weld 10, widest seam 0.000 m |  4.03 s (prepare 0.09) | points 1155 | y 0.059..0.653 | edge max 1.06 (node 1.06) | inside body 0 | 
+Edge Length 0.030, all four seams                from flat  25 frames, weld 10, widest seam 0.000 m |  4.03 s (prepare 0.08) | points 1155 | y 0.059..0.653 | edge max 1.06 (node 1.06) | inside body 0 | 
+Edge Length 0.030, all four seams                from flat  25 frames, weld 10, widest seam 0.000 m |  4.07 s (prepare 0.08) | points 1155 | y 0.059..0.653 | edge max 1.06 (node 1.06) | inside body 0 | 
+Edge Length 0.030, all four seams                from flat  20 frames, weld 10, widest seam 0.000 m |  3.58 s (prepare 0.08) | points 1155 | y 0.058..0.654 | edge max 1.07 (node 1.07) | inside body 0 | 
+Edge Length 0.030, all four seams                from flat  16 frames, weld 10, widest seam 0.000 m |  3.21 s (prepare 0.08) | points 1155 | y 0.048..0.644 | edge max 1.17 (node 1.17) | inside body 0 | 
+Edge Length 0.014, all four seams                from flat  25 frames, weld 10, widest seam 0.000 m |  5.11 s (prepare 0.40) | points 5197 | y 0.039..0.636 | edge max 1.39 (node 1.39) | inside body 0 | 
+Edge Length 0.014, all four seams                from flat  25 frames, weld 10, widest seam 0.000 m |  5.35 s (prepare 0.43) | points 5197 | y 0.039..0.636 | edge max 1.39 (node 1.39) | inside body 0 | 
+Edge Length 0.014, all four seams                from flat  25 frames, weld 10, widest seam 0.000 m |  4.96 s (prepare 0.41) | points 5197 | y 0.039..0.636 | edge max 1.39 (node 1.39) | inside body 0 | 
+Edge Length 0.014, all four seams                from flat  20 frames, weld 10, widest seam 0.000 m |  4.74 s (prepare 0.39) | points 5197 | y 0.032..0.633 | edge max 1.51 (node 1.51) | inside body 0 | 
+Edge Length 0.014, all four seams                from flat  16 frames, weld 10, widest seam 0.000 m |  4.51 s (prepare 0.43) | points 5197 | y 0.024..0.629 | edge max 1.59 (node 1.59) | inside body 0 | 
+gpu 8 %, 6182 MiB

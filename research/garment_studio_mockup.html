@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>의상 패턴 도구 UI 목업 (노드 기반)</title>
+<style>
+  :root {
+    --bg: #262626; --pane: #333; --line: #1c1c1c; --edge: #4a4a4a; --text: #d2d2d2; --dim: #8f8f8f;
+    --own: #ff8f2b; --sel: #ffd84a; --view: #2a2d31; --expr: #2f4a35;
+    --s1: #4fc3f7; --s2: #4db6ac; --s3: #ffb74d; --s4: #dce775;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #1b1b1b; color: var(--text); font: 12px/1.4 "Segoe UI", system-ui, sans-serif; }
+  button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+  .app { max-width: 1500px; margin: 16px auto; background: var(--bg); border: 1px solid #000; }
+  .menubar { display: flex; gap: 14px; padding: 4px 10px; background: #2f2f2f; border-bottom: 1px solid var(--line); color: var(--dim); }
+  .menubar .r { margin-left: auto; color: var(--text); }
+  .shelf { display: flex; align-items: center; gap: 8px; padding: 5px 10px; background: #3b3b3b; border-bottom: 1px solid var(--line); }
+  .shelf .tab { color: var(--dim); padding: 2px 8px; }
+  .shelf .tab.on { color: var(--text); border-bottom: 2px solid var(--own); }
+  .tool { padding: 4px 10px; border: 1px solid #8a5a22; background: #4d3a24; color: #ffd0a0; border-radius: 3px; }
+  .grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto auto; gap: 1px; background: var(--line); }
+  .pane { background: var(--pane); min-width: 0; display: flex; flex-direction: column; }
+  .head { display: flex; align-items: center; gap: 8px; padding: 4px 8px; background: #2c2c2c; border-bottom: 1px solid var(--line); }
+  .head .t { padding: 2px 10px; background: var(--pane); border: 1px solid var(--edge); border-bottom: 0; border-radius: 3px 3px 0 0; }
+  .head .meta { margin-left: auto; color: var(--dim); }
+  .pin { color: var(--sel); }
+  .view { position: relative; background: var(--view); }
+  .view svg { display: block; width: 100%; height: auto; }
+  .hud { position: absolute; left: 8px; top: 8px; padding: 5px 9px; background: rgba(20,20,20,.75); border: 1px solid #555; border-radius: 3px; max-width: 70%; }
+  .hud b { color: var(--sel); } .hud div { color: #bdbdbd; }
+  .ov { display: none; }
+  .app[data-ov~="draw"] .ov-draw, .app[data-ov~="edges"] .ov-edges, .app[data-ov~="sew"] .ov-sew, .app[data-ov~="mesh"] .ov-mesh,
+  .app[data-ov~="arrange"] .ov-arrange, .app[data-ov~="draped"] .ov-draped, .app[data-ov~="grab"] .ov-grab { display: inline; }
+  .net { background: #2b2b2b; }
+  .net svg { display: block; width: 100%; height: auto; }
+  .node rect { fill: #3f4853; stroke: #6c7a8a; stroke-width: 1.2; }
+  .node.own rect { fill: #55402a; stroke: var(--own); }
+  .node text { fill: #e2e2e2; font-size: 11px; pointer-events: none; }
+  .node .ty { fill: #9aa3ad; font-size: 9px; }
+  .node { cursor: pointer; }
+  .node:hover rect { filter: brightness(1.2); }
+  .node.sel rect { stroke: var(--sel); stroke-width: 2.4; }
+  .node:focus-visible rect { stroke: #fff; stroke-width: 2.4; }
+  .wire { stroke: #8c8c8c; stroke-width: 1.2; fill: none; }
+  .parm { padding: 10px 12px; min-height: 300px; }
+  .parm h3 { margin: 0 0 2px; font-size: 13px; font-weight: 600; }
+  .parm .ty { color: var(--dim); margin-bottom: 10px; }
+  .tag { display: inline-block; padding: 0 6px; border-radius: 9px; font-size: 10px; margin-left: 6px; border: 1px solid; vertical-align: 1px; }
+  .tag.own { color: #ffd0a0; border-color: #8a5a22; background: #4d3a24; }
+  .tag.nat { color: #c5d2e0; border-color: #56616e; background: #39424d; }
+  .f { display: grid; grid-template-columns: 150px 1fr; align-items: center; gap: 8px; padding: 3px 0; }
+  .f label { color: #b5b5b5; text-align: right; }
+  .in { background: #262626; border: 1px solid var(--edge); padding: 3px 6px; border-radius: 2px; min-height: 22px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .in.x { background: var(--expr); border-color: #4d7a57; color: #c8e6c9; font-family: Consolas, monospace; font-size: 11px; }
+  .chk { width: 13px; height: 13px; border: 1px solid #777; background: #262626; display: inline-block; vertical-align: -2px; }
+  .chk.on { background: var(--own); border-color: var(--own); }
+  table.mp { width: 100%; border-collapse: collapse; margin: 6px 0; }
+  table.mp th { text-align: left; color: var(--dim); font-weight: 400; padding: 2px 4px; }
+  table.mp td { padding: 2px 4px; }
+  .sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; }
+  .ev { margin-top: 12px; padding: 8px 10px; background: #2a2a2a; border-left: 3px solid #666; color: #bdbdbd; }
+  .ev b { color: #e0e0e0; }
+  .ev .m { color: #9ccc65; } .ev .g { color: #ffd54f; } .ev .d { color: #81d4fa; } .ev .u { color: #ff8a80; }
+  .status { padding: 6px 10px; background: #202020; border-top: 1px solid var(--line); color: #bdbdbd; }
+  .status b { color: var(--own); margin-right: 8px; }
+  .notes { max-width: 1500px; margin: 0 auto 28px; padding: 0 4px; color: #b0b0b0; font-size: 13px; line-height: 1.6; }
+  .notes h2 { font-size: 14px; color: #e0e0e0; margin: 18px 0 6px; }
+  .lg { display: inline-block; width: 12px; height: 12px; border-radius: 2px; vertical-align: -1px; margin-right: 4px; border: 1px solid; }
+  svg text { font-family: "Segoe UI", system-ui, sans-serif; }
+  @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div class="app" id="app" data-ov="sew draped">
+  <div class="menubar"><span>File</span><span>Edit</span><span>Render</span><span>Assets</span><span>Windows</span><span>Help</span><span class="r">/obj/pattern · /obj/garment</span></div>
+  <div class="shelf"><span class="tab">Create</span><span class="tab">Modify</span><span class="tab">Vellum</span><span class="tab on">Garment</span>
+    <span class="tool" title="직접 만드는 셸프 도구">New Garment Chain</span></div>
+
+  <div class="grid">
+    <!-- viewer A -->
+    <section class="pane">
+      <div class="head"><span class="t">Scene View</span><span class="pin">◆ pinned: /obj/pattern</span><span class="meta">Front (ortho) · Hide Other Objects</span></div>
+      <div class="view">
+        <svg viewBox="0 0 500 330" role="img" aria-label="패턴을 보는 직교 뷰">
+          <defs>
+            <pattern id="g1" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M20 0H0V20" fill="none" stroke="#353a40"/></pattern>
+            <pattern id="tri" width="14" height="12" patternUnits="userSpaceOnUse"><path d="M0 12L7 0L14 12Z M0 0H14" fill="none" stroke="#8fa3b8" stroke-width=".5"/></pattern>
+          </defs>
+          <rect width="500" height="330" fill="url(#g1)"/>
+          <g id="front">
+            <path d="M60 62L104 46Q130 90 156 46L200 62L206 290L54 290Z" fill="#4a5360" fill-opacity=".5" stroke="#aeb7c2" stroke-width="1.2"/>
+            <text x="118" y="190" fill="#dfe5ec" font-size="12">front</text>
+          </g>
+          <g transform="translate(240 0)">
+            <path d="M60 62L104 46Q130 64 156 46L200 62L206 290L54 290Z" fill="#4a5360" fill-opacity=".5" stroke="#aeb7c2" stroke-width="1.2"/>
+            <text x="118" y="190" fill="#dfe5ec" font-size="12">back</text>
+          </g>
+          <g class="ov ov-mesh">
+            <path d="M60 62L104 46Q130 90 156 46L200 62L206 290L54 290Z" fill="url(#tri)"/>
+            <path transform="translate(240 0)" d="M60 62L104 46Q130 64 156 46L200 62L206 290L54 290Z" fill="url(#tri)"/>
+          </g>
+          <g class="ov ov-draw">
+            <path d="M104 46Q130 90 156 46" stroke="var(--sel)" stroke-width="2.5" fill="none"/>
+            <path d="M104 46L130 90L156 46" stroke="var(--sel)" stroke-dasharray="3 3" fill="none"/>
+            <rect x="126" y="86" width="8" height="8" fill="var(--sel)"/>
+            <g fill="var(--sel)"><circle cx="60" cy="62" r="3.5"/><circle cx="104" cy="46" r="4.5"/><circle cx="156" cy="46" r="4.5"/><circle cx="200" cy="62" r="3.5"/><circle cx="206" cy="290" r="3.5"/><circle cx="54" cy="290" r="3.5"/></g>
+          </g>
+          <g class="ov ov-edges" fill="none" stroke-width="3" font-size="10">
+            <path d="M54 290L206 290" stroke="#90a4ae"/><path d="M206 290L200 62" stroke="#4fc3f7"/><path d="M200 62L156 46" stroke="#ffb74d"/>
+            <path d="M156 46Q130 90 104 46" stroke="#f06292"/><path d="M104 46L60 62" stroke="#dce775"/><path d="M60 62L54 290" stroke="#4db6ac"/>
+            <g fill="#e6edf4" stroke="none"><text x="124" y="304">e0</text><text x="212" y="180">e1</text><text x="180" y="44">e2</text><text x="123" y="84">e3</text><text x="66" y="44">e4</text><text x="34" y="180">e5</text></g>
+          </g>
+          <g class="ov ov-sew" fill="none" stroke-width="3.5">
+            <path d="M206 290L200 62" stroke="var(--s1)"/><path d="M446 290L440 62" stroke="var(--s1)"/>
+            <path d="M60 62L54 290" stroke="var(--s2)"/><path d="M300 62L294 290" stroke="var(--s2)"/>
+            <path d="M200 62L156 46" stroke="var(--s3)"/><path d="M440 62L396 46" stroke="var(--s3)"/>
+            <path d="M104 46L60 62" stroke="var(--s4)"/><path d="M344 46L300 62" stroke="var(--s4)"/>
+            <g fill="#fff" stroke="#000" stroke-width=".8"><circle cx="205" cy="252" r="4.5"/><circle cx="445" cy="252" r="4.5"/></g>
+            <path d="M448 258l0 14l4-4l3 7l3-1l-3-7l5 0z" fill="#fff" stroke="#000" stroke-width=".6"/>
+          </g>
+        </svg>
+        <div class="hud"><b id="hudA"></b><div id="hudAb"></div></div>
+      </div>
+    </section>
+
+    <!-- viewer B -->
+    <section class="pane">
+      <div class="head"><span class="t">Scene View</span><span class="pin">◆ pinned: /obj/garment</span><span class="meta">Perspective</span></div>
+      <div class="view">
+        <svg viewBox="0 0 500 330" role="img" aria-label="시뮬레이션을 보는 원근 뷰">
+          <defs>
+            <linearGradient id="bg3" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3a4250"/><stop offset="1" stop-color="#23262b"/></linearGradient>
+            <linearGradient id="cloth" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#b9c9d9"/><stop offset="1" stop-color="#7f95ab"/></linearGradient>
+            <marker id="ao" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#ff8f2b"/></marker>
+          </defs>
+          <rect width="500" height="330" fill="url(#bg3)"/>
+          <g stroke="#4b535e" fill="none"><path d="M40 318H460M90 300H410M130 286H370"/><path d="M250 286V318M190 286L160 318M310 286L340 318"/></g>
+          <g fill="#6a6f78" stroke="#555a62">
+            <circle cx="250" cy="44" r="24"/><rect x="242" y="66" width="16" height="14"/>
+            <path d="M214 80Q250 72 286 80L296 222Q250 234 204 222Z"/>
+            <path d="M214 82L198 88L150 206L168 214L218 106Z"/><path d="M286 82L302 88L350 206L332 214L282 106Z"/>
+            <path d="M208 220L246 220L242 318L216 318Z"/><path d="M292 220L254 220L258 318L284 318Z"/>
+          </g>
+          <g class="ov ov-arrange">
+            <path d="M196 84L304 84L310 250L190 250Z" fill="#9fb4c8" fill-opacity=".28" stroke="#e6edf4" stroke-width="1.2"/>
+            <path d="M206 74L294 74L300 238L200 238Z" fill="none" stroke="#aeb7c2" stroke-dasharray="5 4"/>
+            <g stroke-width="2.5" fill="none"><path d="M250 168H296" stroke="#ff5a4f"/><path d="M250 168V122" stroke="#7ad151"/><path d="M250 168L226 190" stroke="#4f8dff"/></g>
+            <circle cx="250" cy="168" r="4.5" fill="var(--sel)"/>
+          </g>
+          <g class="ov ov-draped">
+            <path d="M224 76Q250 96 276 76L300 86L306 250Q250 264 194 250L200 86Z" fill="url(#cloth)" stroke="#e6edf4"/>
+            <g stroke="#5f738a" fill="none" opacity=".7"><path d="M214 120Q230 136 226 170"/><path d="M284 118Q270 140 278 176"/><path d="M210 200Q230 216 224 244"/><path d="M290 198Q272 220 282 246"/></g>
+            <g fill="none" stroke-width="2" stroke-dasharray="4 3">
+              <path d="M224 76L200 86" stroke="var(--s4)"/><path d="M276 76L300 86" stroke="var(--s3)"/>
+              <path d="M200 86L194 250" stroke="var(--s2)"/><path d="M300 86L306 250" stroke="var(--s1)"/>
+            </g>
+          </g>
+          <g class="ov ov-grab">
+            <path d="M306 250Q332 254 356 274" stroke="#e6edf4" stroke-dasharray="4 3" fill="none"/>
+            <circle cx="306" cy="246" r="20" fill="#ff8f2b" fill-opacity=".14" stroke="#ff8f2b" stroke-width="1.5"/>
+            <path d="M310 250L352 272" stroke="#ff8f2b" stroke-width="2" marker-end="url(#ao)" fill="none"/>
+            <g stroke="#ff5a4f" stroke-width="2"><path d="M224 76V60"/><path d="M276 76V60"/></g>
+            <g fill="#ff5a4f"><circle cx="224" cy="58" r="4"/><circle cx="276" cy="58" r="4"/></g>
+          </g>
+        </svg>
+        <div class="hud"><b id="hudB"></b><div id="hudBb"></div></div>
+      </div>
+    </section>
+
+    <!-- network -->
+    <section class="pane">
+      <div class="head"><span class="t">Network</span><span class="meta">노드를 눌러 보세요</span></div>
+      <div class="net">
+        <svg viewBox="0 0 500 300" id="net" role="group" aria-label="노드 네트워크">
+          <g fill="none" stroke="#4a4a4a" stroke-dasharray="4 4"><rect x="8" y="8" width="236" height="284" rx="6"/><rect x="256" y="8" width="236" height="284" rx="6"/></g>
+          <g fill="#8f8f8f" font-size="10"><text x="16" y="22">/obj/pattern</text><text x="264" y="22">/obj/garment</text></g>
+          <g class="wires">
+            <path class="wire" d="M70 56V64"/><path class="wire" d="M180 56V64"/>
+            <path class="wire" d="M70 92V104H125V112"/><path class="wire" d="M180 92V104H125"/>
+            <path class="wire" d="M125 140V150"/><path class="wire" d="M125 178V188"/>
+            <path class="wire" d="M175 202H260V44H275" stroke-dasharray="3 3"/>
+            <path class="wire" d="M325 58V68"/><path class="wire" d="M325 96V106"/><path class="wire" d="M325 134V144"/>
+            <path class="wire" d="M325 172V182"/><path class="wire" d="M325 210V220"/><path class="wire" d="M325 248V258"/>
+            <path class="wire" d="M435 134V158H375"/><path class="wire" d="M435 158V196H375"/>
+          </g>
+        </svg>
+      </div>
+    </section>
+
+    <!-- parameters -->
+    <section class="pane">
+      <div class="head"><span class="t">Parameters</span><span class="meta" id="pmeta"></span></div>
+      <div class="parm" id="parm"></div>
+    </section>
+  </div>
+  <div class="status"><b id="stN"></b><span id="stP"></span></div>
+</div>
+
+<div class="notes">
+  <h2>이 목업이 보여 주는 것</h2>
+  <ul>
+    <li>별도 앱이나 전용 패널이 없습니다. Houdini의 네트워크 에디터, 파라미터 창, Scene View 두 개가 UI의 전부입니다.</li>
+    <li>네트워크의 노드를 누르면 그 노드의 파라미터와, 뷰포트에서 그 노드가 하는 일이 바뀝니다. 작업 하나가 노드 하나입니다.</li>
+    <li><span class="lg" style="background:#55402a;border-color:#ff8f2b"></span>직접 만드는 노드 3개와 셸프 도구 1개.
+        <span class="lg" style="background:#3f4853;border-color:#6c7a8a"></span>Houdini 네이티브 노드.</li>
+    <li>파라미터 창의 초록색 칸은 채널 참조(표현식)입니다. Vellum Drape의 재봉 칸은 손으로 채우지 않고 Garment Mesh의 출력을 참조합니다.</li>
+    <li>각 노드의 파라미터 아래에 근거 수준을 적었습니다. <span style="color:#9ccc65">실측</span>은 hython으로 돌려 확인한 것, <span style="color:#ffd54f">실측 GUI</span>는 열린 Houdini에서 실제 마우스 입력으로 확인한 것, <span style="color:#81d4fa">문서</span>는 도움말에서만 확인한 것, <span style="color:#ff8a80">미검증</span>은 확인하지 못한 것입니다.</li>
+    <li>패턴과 시뮬레이션을 오브젝트 두 개(/obj/pattern, /obj/garment)로 나눈 것은 뷰어 때문입니다. Scene View는 네트워크의 디스플레이 노드를 보여 주므로, 두 화면을 동시에 보려면 네트워크가 둘이어야 합니다. 이 배치는 열린 Houdini에서 실제로 해 봤습니다. 한 네트워크 안에서 뷰어 하나가 선택한 노드를 따라가게 하는 방법(vieweroption -c)도 있어 보이지만 완전히 확인하지 못했습니다.</li>
+    <li>파라미터 이름은 실제 노드의 것을 썼지만 값과 그림은 예시입니다.</li>
+  </ul>
+</div>
+
+<script>
+const E = (c, t) => `<span class="${c}">${t}</span>`;
+const f = (l, v, x) => `<div class="f"><label>${l}</label><div class="in${x ? ' x' : ''}">${v}</div></div>`;
+const chk = (l, on) => `<div class="f"><label>${l}</label><div><span class="chk${on ? ' on' : ''}"></span></div></div>`;
+const N = [
+  { id: 'curve_front', ty: 'Curve', x: 20, y: 28, ov: 'draw draped', hudA: ['Curve', '클릭: 점 · 드래그: 곡선 핸들 · Enter: 스테이트 진입'], hudB: ['', ''],
+    st: '직교 뷰에서 패널 윤곽을 그립니다. 매듭과 매듭 사이가 변 하나가 됩니다.',
+    p: f('Primitive Type', 'Bezier') + f('Order', '4') + chk('Close', 1),
+    ev: `${E('m', '실측')} 기본 출력이 3차 베지어. ${E('d', '문서')} 펜, Auto-Bezier, 라운드 코너. ${E('g', '실측 GUI')} 직교 뷰에서 클릭 5번으로 닫힌 베지어, 변 4개로 분할. ${E('u', '미검증')} 사람이 핸들을 끌어 그리는 사용감.` },
+  { id: 'curve_back', ty: 'Curve', x: 130, y: 28, ov: 'draw draped', hudA: ['Curve', '클릭: 점 · 드래그: 곡선 핸들'], hudB: ['', ''],
+    st: '패널마다 Curve 노드 하나, 또는 한 노드에 여러 곡선.', p: f('Primitive Type', 'Bezier') + f('Order', '4') + chk('Close', 1),
+    ev: `${E('m', '실측')} Curve SOP 2.0을 통과한 윤곽이 panel 속성을 유지.` },
+  { id: 'name_front', ty: 'Name', x: 20, y: 64, ov: 'draw draped', hudA: ['', ''], hudB: ['', ''],
+    st: '곡선에 패널 이름을 붙입니다. 이 이름이 재봉과 그룹 이름에 쓰입니다.',
+    p: f('Attribute', 'panel') + f('Class', 'Primitives') + f('Name', 'front'), ev: `${E('m', '실측')} Curve SOP 2.0 출력에 Name SOP로 panel 속성 부여.` },
+  { id: 'name_back', ty: 'Name', x: 130, y: 64, ov: 'draw draped', hudA: ['', ''], hudB: ['', ''],
+    st: '곡선에 패널 이름을 붙입니다.', p: f('Attribute', 'panel') + f('Class', 'Primitives') + f('Name', 'back'), ev: `${E('m', '실측')} Name SOP로 panel 속성 부여.` },
+  { id: 'object_merge', ty: 'Object Merge', x: 275, y: 30, ov: 'mesh draped', hudA: ['', ''], hudB: ['', ''],
+    st: '패턴 오브젝트의 메시를 가져옵니다. 패턴과 시뮬레이션을 다른 오브젝트에 두어야 뷰어 두 개가 각각을 보여 줍니다.',
+    p: f('Object 1', '/obj/pattern/garment_mesh'),
+    ev: `${E('m', '실측')} Object Merge를 지나도 순서 있는 재봉 그룹과 속성 유지, 이쪽 오브젝트에서 드레이핑 동작. ${E('d', '문서')} 창을 네트워크에 고정, 오브젝트 안에서 Hide Other Objects. ${E('g', '실측 GUI')} 창을 나눠 두 오브젝트에 고정, 패턴 쪽은 Front 뷰 + 다른 오브젝트 숨김.` },
+  { id: 'garment_edges', ty: 'Garment Edges', own: 1, x: 75, y: 112, ov: 'edges draped', hudA: ['Garment Edges', '변마다 곡선 하나. 속성 panel, edge'], hudB: ['', ''],
+    st: '닫힌 윤곽을 매듭에서 나눠 변마다 곡선 하나로 만듭니다. 안에는 Carve, Resample, Wrangle이 들어 있습니다.',
+    p: '<div style="color:#8f8f8f">파라미터 없음</div>' + f('출력', '변 12개 (front 6, back 6)'),
+    ev: `${E('m', '실측')} 매듭 6개짜리 베지어 2개가 변 12개로 분할. Carve는 Only At Breakpoints와 Cut At All Internal U Breakpoints를 둘 다 켜야 함.` },
+  { id: 'garment_sew', ty: 'Garment Sew', own: 1, x: 75, y: 150, ov: 'sew draped', hudA: ['Garment Sew', '변 A 클릭 → 변 B 클릭. 클릭한 쪽 끝이 시작점'], hudB: ['', ''],
+    st: '재봉할 변 두 개를 지정합니다. 한쪽 = 패널 이름 + 패널 안 상대 위치. 변 번호는 저장하지 않습니다.',
+    p: f('Edge Length', '0.03') + `<table class="mp"><tr><th>Seams</th><th>Panel A</th><th>Position A</th><th>Panel B</th><th>Position B</th></tr>
+      <tr><td><span class="sw" style="background:var(--s1)"></span>1</td><td><div class="in">front</div></td><td><div class="in">1, 0.17</div></td><td><div class="in">back</div></td><td><div class="in">1, 0.17</div></td></tr>
+      <tr><td><span class="sw" style="background:var(--s2)"></span>2</td><td><div class="in">front</div></td><td><div class="in">0, 0.17</div></td><td><div class="in">back</div></td><td><div class="in">0, 0.17</div></td></tr>
+      <tr><td><span class="sw" style="background:var(--s3)"></span>3</td><td><div class="in">front</div></td><td><div class="in">0.94, 1</div></td><td><div class="in">back</div></td><td><div class="in">0.94, 1</div></td></tr>
+      <tr><td><span class="sw" style="background:var(--s4)"></span>4</td><td><div class="in">front</div></td><td><div class="in">0.06, 1</div></td><td><div class="in">back</div></td><td><div class="in">0.06, 1</div></td></tr></table>`,
+    ev: `${E('m', '실측')} 매듭을 추가해 변 번호가 밀려도 재봉 유지. 미러 패널의 방향 자동 판정. 변 하나가 두 재봉에 들어가면 오류. ${E('g', '실측 GUI')} 시제품 스테이트로 변 4번 클릭해 재봉 2개 지정, Drape까지 반영. ${E('u', '미검증')} 멀티파라미터 기록, 실행 취소, 재봉선 색 표시.` },
+  { id: 'garment_mesh', ty: 'Garment Mesh', own: 1, x: 75, y: 188, ov: 'mesh draped', hudA: ['Garment Mesh', '재봉 쌍의 점 개수를 맞추고 패널을 삼각형으로 채움'], hudB: ['', ''],
+    st: '재봉 쌍을 같은 분할 수로 리샘플하고, 패널마다 Planar Patch from Curves로 메싱합니다.',
+    p: f('Edge Length', 'ch("../garment_sew/edgelen")', 1) + f('출력 그룹', 'front_e0 … back_e5 (순서 있음)') + f('디테일 속성', 'numseams, seam0_a, seam0_b, …'),
+    ev: `${E('m', '실측')} 길이 0.15와 0.17인 변이 둘 다 7점. 경계 점 개수 유지, 변마다 순서 있는 그룹. 구멍은 뚫리지 않음(미지원).` },
+  { id: 'cloth', ty: 'Vellum Constraints', x: 275, y: 68, ov: 'mesh draped', hudA: ['', ''], hudB: ['', ''],
+    st: '평평한 메시에서 천 제약을 만듭니다. 원단을 패널별로 다르게 하려면 Group에 @panel=front를 넣은 노드를 따로 둡니다.',
+    p: f('Constraint Type', 'Cloth') + f('Group', '@panel=front') + f('Stretch Stiffness', '1e+10') + f('Bend Stiffness', '0.0001') + chk('Enable Warp/Weft', 0) + f('Material UV', 'materialuv'),
+    ev: `${E('m', '실측')} restlength가 평면 변 길이와 일치. 그룹으로 패널 한정. ${E('d', '문서')} 경사·위사 방향성.` },
+  { id: 'place_panels', ty: 'Transform', x: 275, y: 106, ov: 'arrange', hudA: ['', ''], hudB: ['Transform', '핸들로 패널을 몸 앞뒤로 옮김'],
+    st: '제약을 만든 뒤에 P만 옮깁니다. 감싸야 하는 패널은 Bend를 씁니다.',
+    p: f('Group', '@panel=back') + f('Group Type', 'Primitives') + f('Translate', '-0.7   0   -0.2'),
+    ev: `${E('m', '실측')} 그룹으로 패널 하나만 이동. P를 늘리거나 Bend 180도를 걸어도 원래 길이 유지.` },
+  { id: 'drape', ty: 'Vellum Drape', x: 275, y: 144, ov: 'draped', hudA: ['', ''], hudB: ['Vellum Drape', '타임라인 재생: 재봉선을 당긴 뒤 용접'],
+    st: '재봉 칸은 셸프 도구가 한 번 채워 둔 채널 참조입니다. 재봉을 추가하면 사용 중인 슬롯 수만 바뀝니다.',
+    p: chk('Weld Additional Seams', 1) + f('Seams', '16') + f('Enable 1', '1 <= detail("../object_merge", "numseams", 0)', 1) + f('Group 1', '`details("../object_merge", "seam0_a")`', 1) +
+       f('Target Group 1', '`details("../object_merge", "seam0_b")`', 1) + f('Welding Frame Delay', '10') + chk('Freeze', 0) + f('Freeze at Frame', '60'),
+    ev: `${E('m', '실측')} 60프레임 뒤 재봉선 간격 0, 변 길이 비 0.912~1.313, 몸 침투 0점. 다른 실행에서 1~2점이 1.0~6.6 mm 침투. 점 개수가 다르면 경고 없이 일부만 붙음. ${E('d', '문서')} Freeze, Save to Disk.` },
+  { id: 'brush', ty: 'Vellum Brush', x: 275, y: 182, ov: 'draped grab', hudA: ['', ''], hudB: ['Vellum Brush · Drag', 'LMB 끌기 · Shift+MMB 핀 · MMB 핀 끌기 · H 현재 모양 굳히기'],
+    st: '고정한 드레이핑 결과를 입력으로 받아 천을 잡아끌고 핀을 꽂습니다.',
+    p: f('Shape', 'Surface') + f('Mode', 'Drag') + f('Simulation Mode', 'Settle') + chk('Live Simulation', 1) + f('External Collisions', 'Polygons'),
+    ev: `${E('m', '실측')} 브러시의 시뮬레이션을 스크립트로 진행시켜 재봉선 유지 확인(중력 4배에서도 간격 0). 같은 솔버에서 핀으로 0.25 m 당기면 따라오고 늘어남. ${E('g', '실측 GUI')} 실제 드래그로 천이 따라오고 재봉선 간격 0. 기본 품질(서브스텝 5)은 1,159점 초당 5.6스텝, 21,835점 3.3스텝. 서브스텝 2는 1천 점대에서만 유지되고 초당 약 16스텝. ${E('u', '미검증')} 사람이 끌 때의 조작감, 핀.` },
+  { id: 'postprocess', ty: 'Vellum Post-Process', x: 275, y: 220, ov: 'draped', hudA: ['', ''], hudB: ['', ''],
+    st: '용접된 점을 실제로 합칩니다.', p: chk('Apply Welds', 1), ev: `${E('m', '실측')} 1,179점 → 1,125점. uv 유지.` },
+  { id: 'OUT', ty: 'Null', x: 275, y: 258, ov: 'draped', hudA: ['', ''], hudB: ['', ''],
+    st: '도구의 출력입니다. 이 뒤에 무엇을 붙일지는 사용자가 정합니다.', p: '<div style="color:#8f8f8f">파라미터 없음</div>', ev: '' },
+  { id: 'body', ty: '몸 (아무 SOP)', x: 385, y: 106, ov: 'draped', hudA: ['', ''], hudB: ['', ''],
+    st: '충돌체. Drape와 Brush의 세 번째 입력에 연결합니다.',
+    p: f('예: 패턴 쪽에서 참조', 'bbox("../body", D_XSIZE) / 0.38', 1), ev: `${E('m', '실측')} 몸 메시 폭을 바꾸면 패널 폭이 같은 비율로 따라가고 재봉은 유지. 실제 아바타 메시로는 미확인.` }
+];
+const app = document.getElementById('app'), net = document.getElementById('net');
+N.forEach(n => {
+  const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+  g.setAttribute('class', 'node' + (n.own ? ' own' : '')); g.setAttribute('tabindex', '0'); g.setAttribute('role', 'button');
+  g.setAttribute('aria-label', n.id + ' (' + n.ty + ')'); g.dataset.id = n.id;
+  g.innerHTML = `<rect x="${n.x}" y="${n.y}" width="100" height="28" rx="5"/><text x="${n.x + 8}" y="${n.y + 13}">${n.id}</text><text class="ty" x="${n.x + 8}" y="${n.y + 24}">${n.ty}</text>`;
+  g.addEventListener('click', () => select(n.id));
+  g.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); select(n.id); } });
+  net.appendChild(g);
+});
+function select(id) {
+  const n = N.find(x => x.id === id);
+  net.querySelectorAll('.node').forEach(g => g.classList.toggle('sel', g.dataset.id === id));
+  app.dataset.ov = n.ov;
+  document.getElementById('parm').innerHTML = `<h3>${n.id}<span class="tag ${n.own ? 'own' : 'nat'}">${n.own ? '직접 제작' : '네이티브'}</span></h3><div class="ty">${n.ty}</div>${n.p}` +
+    (n.ev ? `<div class="ev"><b>근거</b> &nbsp;${n.ev}</div>` : '');
+  document.getElementById('pmeta').textContent = n.id;
+  document.getElementById('stN').textContent = n.id; document.getElementById('stP').textContent = n.st;
+  const hud = (a, b, v) => { document.getElementById(a).textContent = v[0]; document.getElementById(b).textContent = v[1];
+    document.getElementById(a).parentElement.style.display = v[0] ? '' : 'none'; };
+  hud('hudA', 'hudAb', n.hudA); hud('hudB', 'hudBb', n.hudB);
+}
+select('garment_sew');
+</script>
+</body>
+</html>

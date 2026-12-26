@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<shelfDocument>
+  <toolshelf name="garment" label="Garment">
+    <memberTool name="garment_chain"/>
+    <memberTool name="garment_workspace"/>
+    <memberTool name="garment_shape"/>
+  </toolshelf>
+  <tool name="garment_chain" label="Garment Chain" icon="SOP_vellumdrape">
+    <helpText><![CDATA[Builds the garment chain: a pattern object (Garment Pattern, Garment Sew, Garment Mesh) and a garment object (the panels placed around a body, and Garment Sim: a cloth solver sews and drapes them and keeps running while you work, so new seams and pattern edits show on the garment at once). Pattern view keys: N Segment Sewing, B Edit Sewing, H Polygon, S Rectangle, A Transform Pattern, Z Edit Pattern, X Add Point, V Edit Curve Point, C Edit Curvature.]]></helpText>
+    <script scriptType="python"><![CDATA[import garment_tools
+garment_tools.make_chain()]]></script>
+  </tool>
+  <tool name="garment_workspace" label="Garment Workspace" icon="SOP_planarpatchfromcurves">
+    <helpText><![CDATA[Arranges the views for an existing garment chain: the pattern in a front view with the seam tool on, the garment beside it. Select the Garment Sew node first, or have the Network Editor inside the pattern object.]]></helpText>
+    <script scriptType="python"><![CDATA[import garment_tools
+garment_tools.workspace()]]></script>
+  </tool>
+  <tool name="garment_shape" label="Garment Shape" icon="SOP_vellumdrape">
+    <helpText><![CDATA[Starts the cloth solver for the draped garment and enters the drag tool in the garment view: press on the cloth and drag. Esc keeps the shape. Uses the selected Garment Sim or Garment Shape node, or the one of the chain the Network Editor shows.]]></helpText>
+    <script scriptType="python"><![CDATA[import garment_tools
+garment_tools.shape()]]></script>
+  </tool>
+</shelfDocument>

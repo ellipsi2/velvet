@@ -1,0 +1,29 @@
+
+=== G1 Sew error reporting
+valid seams         -> errors [] warnings []
+edge in two seams   -> errors ['Invalid source /obj/g1/sew/attribvop1. (Error: seam 4: edge already sewn).']
+unknown panel name  -> errors ["Invalid source /obj/g1/sew/attribvop1. (Error: seam 0: panel 'front' or 'bacc' not found)."]
+downstream mesh node while Sew is in error: geometry is None = True
+    (0.5 s)
+
+=== G2 knot inserted on a sewn edge
+front side R now has a knot at half height. seam 0 joins: [('back', 1, 0.6), ('front', 1, 0.3)]
+Sew errors [] warnings ['seam 0: edge lengths 0.300 and 0.600 differ by more than 1.5x']
+    (0.1 s)
+
+=== G3 seam between two edges of the same panel
+Sew errors [] warnings []
+seam 0: front_e1 (21 pts, ordered True) <-> front_e5 (21 pts, ordered True)
+drape f60: seam gap 0.00000, edge/rest mean 1.001 min 0.734 max 1.591, bbox size (0.496, 0.205, 0.475), errors ()
+    (22.9 s)
+
+=== G4 panel name from a Name SOP after Curve SOP 2.0
+Name SOP parms: class menu ('primitive', 'point', 'vertex') | attribname default name
+after Name SOP: prim attribs ['panel'] values ['front'] errors ()
+    (1.3 s)
+
+=== G5 speed against point count (headless)
+edge length 0.0300 ->   1159 points: Vellum Drape 0.431 s/frame, Vellum Brush 0.174 s/step (errors () ())
+edge length 0.0135 ->   5642 points: Vellum Drape 0.629 s/frame, Vellum Brush 0.319 s/step (errors () ())
+edge length 0.0068 ->  21835 points: Vellum Drape 2.039 s/frame, Vellum Brush 1.324 s/step (errors () ())
+    (106.6 s)

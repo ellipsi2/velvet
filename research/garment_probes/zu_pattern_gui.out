@@ -1,0 +1,114 @@
+Sewing tools and pattern tools in the open Houdini session (22.0.466, pid 72196), 2026-11-18.
+The lines are results of houdini_exec calls, shortened.  The user's own chain (/obj/pattern, /obj/garment, kept shape)
+was left alone: every test ran on a second chain (/obj/pattern1, /obj/garment1) shown in the pattern viewer, deleted
+afterwards; viewers, selection and frame 40 were put back and the user's kept shape and nodes had no errors.
+
+How input was given
+  "made-up event" = the state's handler called with an object that has reason(), ray() and device().
+  "posted"        = cua-driver posted mouse messages to the Houdini window (background, no focus change).
+  cua-driver's click tool answered "UIA pixel click busy"; a one-pixel posted drag was used as a click.
+  A posted key (z) did NOT reach the state's onKeyEvent.  Keys and the right-click menu were only checked by calling
+  onKeyEvent / onMenuPreOpen / onMenuAction directly.
+
+==== 1. Garment Sew state (garment_sew_pick), chain made with Add-node outlines (seams stored by position)
+
+seams read by the state: ((1, 7), ends (0, 0)), ((5, 11), (1, 1)), ((2, 8), (0, 0)), ((4, 10), (1, 1)), lengths 0.6 / 0.6 / 0.15 / 0.15
+positionAtInterior(1) == last vertex: True, (0) == first: True
+key b -> tool edit | click on seam 1's edge (made-up Picked) -> selected 0
+   screen: both halves yellow, each seam in its own colour, notches at the ends that meet
+key Ctrl+b -> posb1 (1.0, 0.17) -> (1.0, 0.75), ends (0, 1), rev attribute 1, no errors | again -> (1.0, 0.25), ends (0, 0)
+key Del -> seams 3, selected None
+key n -> tool sew
+click front side near its start -> first (1, 0)
+hover back side at 0.9 -> hover (7, 1), text "0.0 mm" blue, links [(0.5, 0)-(1.2, 0.6)], [(0.5, 0.6)-(1.2, 0)]  (crossed)
+hover back side at 0.1 -> hover (7, 0), links [(0.5, 0)-(1.2, 0)], [(0.5, 0.6)-(1.2, 0.6)]              (parallel)
+hover front hem (0.5 m against 0.6 m) -> text "100.0 mm" red
+hover a sewn edge -> no preview
+   screen at that time: first edge orange with its notch, hovered edge white with its notch at the far end, dashed
+   lines, the length difference in blue ("0.0 mm"), flash message "Now the other edge".  That picture was REPLACED:
+   gui_sew_md_preview.png now shows the colours and text of section 6.
+right click handlers: onMenuPreOpen while hovering sewn edge 5 -> tool edit, selected 0, Reverse / Delete enabled;
+   radio value "edit"; Check Sewing Length on -> 0 seams flagged; tool by id "sew" and by index 1 both work
+click a sewn edge in Segment Sewing -> bad 5, first None ("Already sewn")
+click a free edge, Esc -> first None (consumed); Esc again -> not consumed
+posted press on the front side (window pixel 191, 520): trace hit ('front', 1, 0.191), first (1, 0)
+posted press on the back side (397, 520): seams 4, seam 4 = front (1.0, 0.25) <-> back (1.0, 0.25), no errors
+   drape ran by itself: frame 40, OUT 1155 points, y 0.059 .. 0.65, numseams 4   (gui_sew_md_seam.png)
+The first screenshot showed the length text cut off at the edge of the view; it now flips to the other side.
+
+==== 2. Garment Pattern state (garment_pattern_edit), chain made with a Garment Pattern node
+
+entered with garment_pattern.edit(node): state garment_pattern_edit, tool edit, panels front 6 / back 6 points,
+   pick radius 0.018 m (9 pixels)
+made-up events, starting from the starter pattern:
+E1 Z, drag corner 2 from (0.5, 0) to (0.6, -0.1): point (0.6, -0.1), selected [2], seams (by edge id) unchanged, no errors
+E2 drag the hem segment up 0.05: points 1 and 2 at (0.0, 0.05), (0.6, -0.05), selected [1, 2]
+E3 press corner 3, then drag with Shift to (0.62, 0.63): (0.62, 0.6) (kept horizontal); points 1 and 2 did not move
+   (pressing WITH Shift adds the point to the selection instead, as in MD)
+E4 X, click on the left side: front 8 points, 7 edges, new point selected, seams unchanged,
+   warning "seam 2: edge lengths 0.275 and 0.600 differ by more than 1.5x"
+E5 V, press on the hem and drag down 0.08: curve point id 13 at (0.3, -0.08), kind 1, the hem has 3 control points
+E6 C, press on the back hem and drag down 0.08: one curve point at (0.95, -0.08); a second drag elsewhere on that
+   line moved the same point to (0.95, -0.13) and added none
+   edge lengths then: hem 0.631, back hem 0.57; no errors on Garment Pattern or Garment Sew; seams unchanged
+E8 H, clicks (1.5, 0) (1.9, 0) Ctrl+(2.0, 0.2) (1.9, 0.4) (1.7, 0.5): 5 draft points, text "22.4 cm";
+   Del -> 4; pointer at (1.5, 0.4) with Shift -> cursor (1.5, 0.4), "40.0 cm"; click; click near the first point ->
+   panel1 with 5 points, kinds [0, 0, 1, 0, 0], area 0.18 (counter-clockwise), draft empty
+E9 S, drag (2.3, 0) -> (2.6, 0.3): text "30.0 x 30.0 cm", panel (2.3, 0) (2.6, 0) (2.6, 0.3) (2.3, 0.3);
+   with Shift (3.0, 0) -> (3.3, 0.2): square 0.3; with Ctrl from (4.0, 0.5) to (4.1, 0.6): (3.9, 0.4) .. (4.1, 0.6)
+E7 A, hover -> ('panel', 5); drag by (0, 0.4): panel moved; Del -> 6 panels -> 5 (front, back, panel1, panel2, panel3)
+   stored in the node; no errors on Garment Pattern, Garment Sew, Garment Mesh
+   screen at that time: panels with white corner squares and cyan curve points, the curved hems, the unfinished
+   polygon in orange with its curve point and the line to the pointer, "30.4 cm" next to the pointer.  That picture
+   was REPLACED: gui_pattern_polygon.png now shows the labels of section 6.
+posted drag in the Rectangle tool, window pixels (100, 250) -> (200, 330): panel4 (0.516, 1.504) .. (1.452, 2.253) stored
+posted key z: tool stayed "rect" (the key did not arrive)
+undo: corner 3 dragged (0.62, 0.6) -> (0.72, 0.8); undo -> stored (0.62, 0.6) and the tool shows (0.62, 0.6) after the
+   next pointer move; redo -> (0.72, 0.8)
+
+==== 3. Going between the two states by key (handlers called directly; the switch itself is deferred)
+
+pattern state, key b -> viewer state garment_sew_pick, tool edit
+sewing state, key h   -> viewer state garment_pattern_edit, tool polygon, Garment Pattern selected
+Houdini created the state object twice on entry (by name, then for the selected node).  The first version reset the
+requested tool after the first entry, so the second object started in the default tool; the request is now valid
+for two seconds.  A test must drive the newest state object: the older one still answers but is not drawn.
+
+==== 4. The route the shelf tool takes: garment_tools.make_chain()
+
+/obj/pattern1 (garment_pattern -> garment_sew -> garment_mesh) and /obj/garment1; pattern view in Garment Sew with
+coloured seams and notches, garment view draped (gui_pattern_chain.png)
+frame 40, drape timer stopped, OUT 1155 points, y 0.058 .. 0.651, no errors or warnings on Garment Sew, Vellum Drape, Garment Shape
+
+==== 5. Garment Sew state on the Garment Pattern chain (seams stored by edge id); made-up events on the newest state object
+
+edge ids of the input prims: 1 .. 12
+Del with no seam selected: consumed (it would otherwise go to Houdini), seams still 4
+select the seam of prim 1, Del: seams 3
+N, click prim 1 near its start, click prim 7 near its END: seam 4 = edgea 2, edgeb 8, flip 1, posa (1.0, 0.25), posb (1.0, 0.75);
+   output attributes (seamidx, side, edgeid, rev): (3, 0, 2, 0), (3, 1, 8, 1); the state shows ends (0, 1); no errors
+B, select it, Ctrl+b: flip 0, posb (1.0, 0.25), rev 0, ends (0, 0)
+corner 2 of the pattern moved to (0.8, -0.2): seam attributes unchanged, no errors, the state still finds the seam on prim 1
+
+==== 6. After the changes taken from the real Marvelous Designer (md_observed.out); made-up events, newest state objects
+
+Polygon: 5 points (one with Ctrl); labels at the middle of every line: 400.0, 452.1, 400.0, 400.0 (mm)
+   pointer 10.8 px from the first point: not closing, cursor (0.122, 0.8); 4.5 px: closing, cursor ON the first point
+   (gui_pattern_polygon.png: the labels and the ring on the first point); click -> panel1, shown selected, labels gone
+Edit Pattern: pointer on the front hem -> label 500.0 at its middle; hem selected, pointer away -> label stays
+Segment Sewing: pointer on a free edge before any click -> notch on it, text "500.0 (500.0 / 0.0)" red;
+   first picked, pointer on the back hem -> "0.0 (500.0 / 500.0)" blue; on the 0.2 m neck -> "300.0 (500.0 / 200.0)" red
+   (gui_sew_md_preview.png: both hems cyan, notches a fifth from the ends, dashed line, the text)
+
+Rectangle: Start (0.1, 0.8), Active to (0.4, 1.05): labels 300.0 (bottom) and 250.0 (right side) while dragging;
+   release -> panel1, shown selected.  (It then showed the lengths of all four sides; changed so that a panel that
+   is only shown selected has no labels, as in MD.  That last change was compiled but not run again.)
+Segment Sewing text position: now where the pointer's ray meets the pattern plane (the same call the made-up events
+   use), not device.mouseX/mouseY, which had never been run.  Checked: text at (582.8, 422.6) = mapToScreen of the pointer.
+Parameter pane in the window pictures: it showed "Edge A -1, Edge B -1" for the test chain while the parameters
+   evaluate to 2 and 8.  The pane's picture is stale: with the pane set to Garment Mesh it still showed the Garment
+   Sew parameters.  Houdini does not repaint that pane while its window is behind others, so pictures of the
+   parameter pane taken this way prove nothing.
+
+After: test objects deleted, both viewers back on /obj/pattern and /obj/garment (state select), frame 40,
+the user's kept shape still present, no errors on /obj/garment/OUT.

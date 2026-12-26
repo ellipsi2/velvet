@@ -1,0 +1,33 @@
+gpu 8 %, 5455 MiB
+solver ready after 3.9 s: 1209 points
+1. four seams from the flat panels              3.27 s, 192 frames (59 /s, step 8.3 ms) | seams within 2 mm after 0.06 s (4 frames) | gap max 0.0001 m | edge max 1.42 | inside body 0 | y -0.001..0.613 | resting 0 | gpu 56 %, 5798 MiB
+   until the cloth rests                        2.85 s, 166 frames (58 /s, step 9.6 ms) | seams within 2 mm after 0.01 s (1 frames) | gap max 0.0001 m | edge max 1.38 | inside body 0 | y 0.003..0.616 | resting 1 | gpu 55 %, 5798 MiB
+   resting: 0 frames in the next second, gpu 8 %, 5798 MiB
+2. the right side seam removed                  2.19 s, 128 frames (58 /s, step 8.3 ms) | seams within 2 mm after 0.02 s (1 frames) | gap max 0.0001 m | edge max 1.35 | inside body 0 | y -0.006..0.617 | resting 0 | gpu 58 %, 5811 MiB
+   the open side: gap max 0.0968 m
+   sewn again                                   2.19 s, 127 frames (58 /s, step 8.3 ms) | seams within 2 mm after 0.01 s (1 frames) | gap max 0.0001 m | edge max 1.33 | inside body 0 | y 0.006..0.619 | resting 0 | gpu 52 %, 5811 MiB
+3. 9 points at a shoulder seam pulled 18 cm     1.64 s,  95 frames (58 /s, step 9.4 ms) | seams within 2 mm after 0.01 s (1 frames) | gap max 0.0000 m | edge max 1.25 | inside body 0 | y 0.126..0.745 | resting 0 | gpu 56 %, 5811 MiB
+   the grabbed points moved 0.180 m; control -> frame latency median 28 ms (1 samples)
+   released                                    18.92 s, 1105 frames (58 /s, step 9.0 ms) | seams within 2 mm after 0.02 s (1 frames) | gap max 0.0001 m | edge max 1.32 | inside body 0 | y 0.007..0.620 | resting 1 | gpu 56 %, 5807 MiB
+4. mesh replaced: generation 1 with 5307 points ready after 0.96 s; old generation's state 2
+   5.3k points from the flat panels             3.30 s, 193 frames (58 /s, step 12.7 ms) | seams within 2 mm after 0.07 s (5 frames) | gap max 0.0001 m | edge max 1.66 | inside body 0 | y 0.001..0.614 | resting 0 | gpu 75 %, 5813 MiB
+   until the cloth rests                       25.85 s, 1482 frames (57 /s, step 12.8 ms) | seams within 2 mm after 0.02 s (1 frames) | gap max 0.0001 m | edge max 1.56 | inside body 0 | y 0.006..0.618 | resting 1 | gpu 76 %, 5817 MiB
+5. generation 2 (1.2k points, starting from its earlier shape) ready after 0.71 s
+   from the earlier shape                       0.53 s,  31 frames (58 /s, step 8.3 ms) | seams within 2 mm after 0.01 s (1 frames) | gap max 0.0001 m | edge max 1.32 | inside body 0 | y 0.007..0.620 | resting 1 | gpu 57 %, 5817 MiB
+quit: process ended yes
+solver log: 44 lines, 0 with 'overflow', 0 with 'Error' or 'Traceback'
+   | generation 0 frame 1200, last 300 frames 9.2 ms median, 0 grabbed, 56 seam pairs (widest 0.0001 m), edge max 1.31, y 0.006..0.622
+   | generation 0 frame 1500, last 300 frames 9.3 ms median, 0 grabbed, 56 seam pairs (widest 0.0001 m), edge max 1.32, y 0.007..0.621
+   | generation 0 frame 1800, last 300 frames 9.2 ms median, 0 grabbed, 56 seam pairs (widest 0.0001 m), edge max 1.32, y 0.007..0.620
+   | generation 0 ended after 34.8 s: generation 1 wanted
+   | solver ready: generation 1, 5307 points, device cuda:0
+   | generation 1 frame 300, last 300 frames 12.7 ms median, 0 grabbed, 112 seam pairs (widest 0.0001 m), edge max 1.64, y 0.003..0.615
+   | generation 1 frame 600, last 300 frames 12.7 ms median, 0 grabbed, 112 seam pairs (widest 0.0001 m), edge max 1.59, y 0.005..0.617
+   | generation 1 frame 900, last 300 frames 12.7 ms median, 0 grabbed, 112 seam pairs (widest 0.0001 m), edge max 1.58, y 0.006..0.617
+   | generation 1 frame 1200, last 300 frames 12.7 ms median, 0 grabbed, 112 seam pairs (widest 0.0001 m), edge max 1.57, y 0.006..0.618
+   | generation 1 frame 1500, last 300 frames 12.7 ms median, 0 grabbed, 112 seam pairs (widest 0.0001 m), edge max 1.56, y 0.006..0.618
+   | generation 1 ended after 30.4 s: generation 2 wanted
+   | solver ready: generation 2, 1209 points, device cuda:0
+   | generation 2 ended after 1.4 s: quit request
+   | solver ended (quit request): 3570 frames in 66.6 s = 53.6 frames/s, step median 11.5 ms
+gpu 7 %, 5468 MiB

@@ -1,0 +1,6 @@
+{
+    "env": [
+        { "VELVET_ROOT": "J:/Dev/velvet" }
+    ],
+    "hpath": "$VELVET_ROOT/houdini"
+}

@@ -1,0 +1,244 @@
+Objects, Cook - ms, Cook (Self) - ms, Cook Count, Cook (Avg) - ms, Cook (Min) - ms, Cook (Max) - ms, Time - ms, Time (Self) - ms, Solve - ms, Solve (Self) - ms, Solve Count, Solve (Avg) - ms, Solve (Min) - ms, Solve (Max) - ms
+Total Statistics, 504.579, , , , , , 839.728, , 335.149, , , , , 
+Nodes, 504.579, , , , , , 839.728, , 335.149, , , , , 
+/obj, 504.579, , , , , , 839.728, , 335.149, , , , , 
+/obj/garment, 504.579, , , , , , 839.728, , 335.149, , , , , 
+/obj/garment/brush, 504.579, 0.124, 5, 0.0248, 0.022, 0.028, 839.728, 0.124, 335.149, , , , , 
+/obj/garment/brush/output0, 0.103, 0.103, 5, 0.0206, 0.019, 0.022, 0.103, 0.103, , , , , , 
+/obj/garment/brush/show_cook_selection, 0.208, 0.208, 5, 0.0416, 0.038, 0.048, 0.208, 0.208, , , , , , 
+/obj/garment/brush/attribdelete1, 2.757, 0.075, 5, 0.015, 0.014, 0.017, 2.757, 0.075, , , , , , 
+/obj/garment/brush/attribdelete1/output0, 0.142, 0.142, 5, 0.0284, 0.023, 0.034, 0.142, 0.142, , , , , , 
+/obj/garment/brush/attribdelete1/attribute1, 2.54, 2.54, 5, 0.508, 0.457, 0.615, 2.54, 2.54, , , , , , 
+/obj/garment/brush/geo_cache, 0.736, 0.736, 5, 0.1472, 0.124, 0.184, 0.736, 0.736, , , , , , 
+/obj/garment/brush/timeshift2, 0.393, 0.393, 5, 0.0786, 0.067, 0.087, 0.393, 0.393, , , , , , 
+/obj/garment/brush/dopnet_miminal, 500.258, 441.702, 10, 44.1702, 0.4, 92.636, 835.407, 441.702, 335.149, , , , , 
+/obj/garment/brush/dopnet_miminal/output, 0.16, 0.072, 10, 0.0072, 0.001, 0.021, 0.16, 0.072, , , , , , 
+/obj/garment/brush/dopnet_miminal/output/merge1, 0.088, 0.088, 10, 0.0088, 0.005, 0.015, 0.088, 0.088, , , , , , 
+/obj/garment/brush/dopnet_miminal/merge3, 0.194, 0.194, 10, 0.0194, 0.013, 0.031, 0.194, 0.194, , , , , , 
+/obj/garment/brush/dopnet_miminal/multisolver1, 0.803, 0.803, 10, 0.0803, 0.056, 0.113, 1.346, 0.803, 0.543, , , , , 
+/obj/garment/brush/dopnet_miminal/multisolver1/{SIM_SolverMulti}, , , , , , , 0.543, 0.543, 0.543, 0.543, 5, 0.1086, 0.087, 0.15
+/obj/garment/brush/dopnet_miminal/enable_update_handles, 0.057, 0.057, 10, 0.0057, 0.003, 0.01, 0.058, 0.057, 0.001, , , , , 
+/obj/garment/brush/dopnet_miminal/enable_update_handles/{SIM_SolverEnable}, , , , , , , 0.001, 0.001, 0.001, 0.001, 5, 0.0002, 0, 0.001
+/obj/garment/brush/dopnet_miminal/enable_freeze_outside1, 0.058, 0.058, 10, 0.0058, 0.004, 0.009, 0.058, 0.058, 0, , , , , 
+/obj/garment/brush/dopnet_miminal/enable_freeze_outside1/{SIM_SolverEnable}, , , , , , , 0, 0, 0, 0, 5, 0, 0, 0
+/obj/garment/brush/dopnet_miminal/enable_unscale_mass, 0.082, 0.082, 10, 0.0082, 0.005, 0.012, 0.083, 0.082, 0.001, , , , , 
+/obj/garment/brush/dopnet_miminal/enable_unscale_mass/{SIM_SolverEnable}, , , , , , , 0.001, 0.001, 0.001, 0.001, 5, 0.0002, 0, 0.001
+/obj/garment/brush/dopnet_miminal/enablesolver_disabled, 0.052, 0.052, 10, 0.0052, 0.003, 0.008, 0.052, 0.052, 0, , , , , 
+/obj/garment/brush/dopnet_miminal/enablesolver_disabled/{SIM_SolverEnable}, , , , , , , 0, 0, 0, 0, 5, 0, 0, 0
+/obj/garment/brush/dopnet_miminal/enablesolver_set_stopped, 0.074, 0.074, 10, 0.0074, 0.005, 0.011, 0.075, 0.074, 0.001, , , , , 
+/obj/garment/brush/dopnet_miminal/enablesolver_set_stopped/{SIM_SolverEnable}, , , , , , , 0.001, 0.001, 0.001, 0.001, 5, 0.0002, 0, 0.001
+/obj/garment/brush/dopnet_miminal/enable_dynamics, 0.137, 0.137, 10, 0.0137, 0.01, 0.017, 0.178, 0.137, 0.041, , , , , 
+/obj/garment/brush/dopnet_miminal/enable_dynamics/{SIM_SolverEnable}, , , , , , , 0.041, 0.041, 0.041, 0.041, 5, 0.0082, 0.007, 0.009
+/obj/garment/brush/dopnet_miminal/set_fallback, 0.104, 0.104, 10, 0.0104, 0.007, 0.016, 0.704, 0.104, 0.6, , , , , 
+/obj/garment/brush/dopnet_miminal/set_fallback/{GAS_OpenCL}, , , , , , , 0.6, 0.6, 0.6, 0.6, 5, 0.12, 0.101, 0.161
+/obj/garment/brush/dopnet_miminal/merge1, 0.132, 0.132, 10, 0.0132, 0.01, 0.021, 0.132, 0.132, , , , , , 
+/obj/garment/brush/dopnet_miminal/enable_any_method_non_sim, 0.046, 0.046, 10, 0.0046, 0.003, 0.006, 0.048, 0.046, 0.002, , , , , 
+/obj/garment/brush/dopnet_miminal/enable_any_method_non_sim/{SIM_SolverEnable}, , , , , , , 0.002, 0.002, 0.002, 0.002, 5, 0.0004, 0, 0.001
+/obj/garment/brush/dopnet_miminal/damp_velocity_cl, 0.068, 0.068, 10, 0.0068, 0.005, 0.01, 2.505, 0.068, 2.437, , , , , 
+/obj/garment/brush/dopnet_miminal/damp_velocity_cl/{GAS_OpenCL}, , , , , , , 2.437, 2.437, 2.437, 2.437, 5, 0.4874, 0.35, 0.617
+/obj/garment/brush/dopnet_miminal/vellumsolver1, 52.257, 0.11, 10, 0.011, 0.003, 0.018, 366.307, 0.11, 314.05, , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/output1, 0.208, 0.104, 10, 0.0104, 0.006, 0.021, 0.208, 0.104, , , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/output1/merge1, 0.104, 0.104, 10, 0.0104, 0.008, 0.013, 0.104, 0.104, , , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/switch_minimal, 0.142, 0.142, 10, 0.0142, 0.01, 0.022, 0.142, 0.142, , , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/multisolver2, 0.509, 0.509, 10, 0.0509, 0.032, 0.073, 0.859, 0.509, 0.35, , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/multisolver2/{SIM_SolverMulti}, , , , , , , 0.35, 0.35, 0.35, 0.35, 5, 0.07, 0.057, 0.1
+/obj/garment/brush/dopnet_miminal/vellumsolver1/per_frame_post_solve, 0.276, 0.276, 10, 0.0276, 0.019, 0.045, 0.276, 0.276, , , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/enable_sorting, 0.058, 0.058, 10, 0.0058, 0.003, 0.01, 0.058, 0.058, 0, , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/enable_sorting/{SIM_SolverEnable}, , , , , , , 0, 0, 0, 0, 5, 0, 0, 0
+/obj/garment/brush/dopnet_miminal/vellumsolver1/enable_autofreeze, 0.067, 0.067, 10, 0.0067, 0.004, 0.012, 0.068, 0.067, 0.001, , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/enable_autofreeze/{SIM_SolverEnable}, , , , , , , 0.001, 0.001, 0.001, 0.001, 5, 0.0002, 0, 0.001
+/obj/garment/brush/dopnet_miminal/vellumsolver1/enable_reaping, 0.129, 0.129, 10, 0.0129, 0.008, 0.02, 0.134, 0.129, 0.005, , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/enable_reaping/{SIM_SolverEnable}, , , , , , , 0.005, 0.005, 0.005, 0.005, 5, 0.001, 0.001, 0.001
+/obj/garment/brush/dopnet_miminal/vellumsolver1/reap_geometry_partciles, 0.409, 0.133, 10, 0.0133, 0.008, 0.023, 0.409, 0.133, , , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/reap_geometry_partciles/geometryvop1, 0.276, 0.276, 10, 0.0276, 0.01, 0.058, 0.276, 0.276, , , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/reap_constraint_partciles, 0.231, 0.133, 10, 0.0133, 0.006, 0.021, 0.231, 0.133, , , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/reap_constraint_partciles/geometryvop1, 0.098, 0.098, 10, 0.0098, 0.002, 0.022, 0.098, 0.098, , , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/enablesolver3, 0.083, 0.083, 10, 0.0083, 0.004, 0.012, 0.085, 0.083, 0.002, , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/enablesolver3/{SIM_SolverEnable}, , , , , , , 0.002, 0.002, 0.002, 0.002, 5, 0.0004, 0, 0.001
+/obj/garment/brush/dopnet_miminal/vellumsolver1/compute_stress_cl, 0.067, 0.067, 10, 0.0067, 0.004, 0.01, 0.221, 0.067, 0.154, , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/compute_stress_cl/{GAS_OpenCL}, , , , , , , 0.154, 0.154, 0.154, 0.154, 5, 0.0308, 0.026, 0.034
+/obj/garment/brush/dopnet_miminal/vellumsolver1/update_constraint_geo_cl, 0.071, 0.071, 10, 0.0071, 0.004, 0.012, 0.206, 0.071, 0.135, , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/update_constraint_geo_cl/{GAS_OpenCL}, , , , , , , 0.135, 0.135, 0.135, 0.135, 5, 0.027, 0.025, 0.028
+/obj/garment/brush/dopnet_miminal/vellumsolver1/gassubstep3, 0.981, 0.981, 10, 0.0981, 0.076, 0.15, 4.999, 0.981, 4.018, , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/gassubstep3/{GAS_SubStep}, , , , , , , 4.018, 4.018, 4.018, 4.018, 5, 0.8036, 0.656, 1.07
+/obj/garment/brush/dopnet_miminal/vellumsolver1/enable_autofreeze1, 0.061, 0.061, 10, 0.0061, 0.004, 0.011, 0.066, 0.061, 0.005, , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/enable_autofreeze1/{SIM_SolverEnable}, , , , , , , 0.005, 0.005, 0.005, 0.005, 25, 0.0002, 0, 0.001
+/obj/garment/brush/dopnet_miminal/vellumsolver1/enable_welds, 0.134, 0.134, 10, 0.0134, 0.008, 0.027, 0.366, 0.134, 0.232, , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/enable_welds/{SIM_SolverEnable}, , , , , , , 0.232, 0.232, 0.232, 0.232, 25, 0.00928, 0.004, 0.024
+/obj/garment/brush/dopnet_miminal/vellumsolver1/update_welds, 0.12, 0.12, 10, 0.012, 0.005, 0.021, 6.695, 0.12, 6.575, , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/update_welds/{GAS_OpenCL}, , , , , , , 6.575, 6.575, 6.575, 6.575, 25, 0.263, 0.045, 1.606
+/obj/garment/brush/dopnet_miminal/vellumsolver1/enable_fluid_forces, 0.317, 0.317, 10, 0.0317, 0.014, 0.142, 0.387, 0.317, 0.07, , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/enable_fluid_forces/{SIM_SolverEnable}, , , , , , , 0.07, 0.07, 0.07, 0.07, 25, 0.0028, 0.001, 0.01
+/obj/garment/brush/dopnet_miminal/vellumsolver1/restore_colvisc_adhesion, 0.407, 0.407, 10, 0.0407, 0.009, 0.284, 0.407, 0.407, , , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/gasparticlefluidforcescl1, 0.694, 0.694, 10, 0.0694, 0.008, 0.567, 0.694, 0.694, , , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/scale_colvisc_adhesion, 0.107, 0.107, 10, 0.0107, 0.002, 0.064, 0.107, 0.107, , , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/enablesolver_sdf_collisions1, 0.2, 0.2, 10, 0.02, 0.014, 0.032, 0.2, 0.2, , , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/for_each_collider_hit_volume_withvel, 1.363, 1.363, 10, 0.1363, 0.007, 0.353, 1.363, 1.363, , , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/compute_hit_volume_with_vel, 4.122, 4.122, 10, 0.4122, 0.025, 0.868, 4.122, 4.122, , , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/clear_hitvol1, 0.047, 0.047, 10, 0.0047, 0.002, 0.009, 0.047, 0.047, , , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/calc_v_w_cl, 0.124, 0.124, 10, 0.0124, 0.006, 0.027, 83.158, 0.124, 83.034, , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/calc_v_w_cl/{GAS_OpenCL}, , , , , , , 83.034, 83.034, 83.034, 83.034, 25, 3.32136, 0.039, 17.507
+/obj/garment/brush/dopnet_miminal/vellumsolver1/smoothing_detangle_loop, 0.459, 0.459, 10, 0.0459, 0.035, 0.072, 2.417, 0.459, 1.958, , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/smoothing_detangle_loop/{GAS_InterleaveSolver}, , , , , , , 1.958, 1.958, 1.958, 1.958, 25, 0.07832, 0.056, 0.125
+/obj/garment/brush/dopnet_miminal/vellumsolver1/update_P_from_dP, 0.054, 0.054, 10, 0.0054, 0.004, 0.008, 1.893, 0.054, 1.839, , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/update_P_from_dP/{GAS_OpenCL}, , , , , , , 1.839, 1.839, 1.839, 1.839, 50, 0.03678, 0.022, 0.15
+/obj/garment/brush/dopnet_miminal/vellumsolver1/secondary_smoothing_update, 0.122, 0.122, 10, 0.0122, 0.004, 0.03, 0.786, 0.122, 0.664, , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/secondary_smoothing_update/{GAS_OpenCL}, , , , , , , 0.664, 0.664, 0.664, 0.664, 25, 0.02656, 0.012, 0.194
+/obj/garment/brush/dopnet_miminal/vellumsolver1/constraint_smoothing_update, 0.145, 0.145, 10, 0.0145, 0.006, 0.04, 8.347, 0.145, 8.202, , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/constraint_smoothing_update/{GAS_OpenCL}, , , , , , , 8.202, 8.202, 8.202, 8.202, 50, 0.16404, 0.124, 0.443
+/obj/garment/brush/dopnet_miminal/vellumsolver1/clear_dP, 0.057, 0.057, 10, 0.0057, 0.003, 0.009, 1.857, 0.057, 1.8, , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/clear_dP/{GAS_OpenCL}, , , , , , , 1.8, 1.8, 1.8, 1.8, 50, 0.036, 0.017, 0.142
+/obj/garment/brush/dopnet_miminal/vellumsolver1/constraint_detangle_loop, 0.689, 0.689, 10, 0.0689, 0.051, 0.086, 14.824, 0.689, 14.135, , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/constraint_detangle_loop/{GAS_InterleaveSolver}, , , , , , , 14.135, 14.135, 14.135, 14.135, 25, 0.5654, 0.383, 1.093
+/obj/garment/brush/dopnet_miminal/vellumsolver1/detangle_collision, 0.186, 0.186, 20, 0.0093, 0.001, 0.028, 0.186, 0.186, , , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/ground_plane_collide, 0.186, 0.186, 20, 0.0093, 0.002, 0.023, 0.186, 0.186, , , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/enable_grain_fluid_sdf_collide, 0.444, 0.444, 10, 0.0444, 0.011, 0.096, 0.85, 0.444, 0.406, , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/enable_grain_fluid_sdf_collide/{SIM_SolverEnable}, , , , , , , 0.406, 0.406, 0.406, 0.406, 500, 0.000812, 0, 0.008
+/obj/garment/brush/dopnet_miminal/vellumsolver1/for_each_collider, 1.423, 1.423, 10, 0.1423, 0.007, 0.556, 1.423, 1.423, , , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/sdf_grain_fluid_sdf_collide, 4.246, 4.246, 10, 0.4246, 0.024, 1.585, 4.246, 4.246, , , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/enable_sdf_collide, 0.186, 0.186, 20, 0.0093, 0.002, 0.019, 1.692, 0.186, 1.506, , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/enable_sdf_collide/{SIM_SolverEnable}, , , , , , , 1.506, 1.506, 1.506, 1.506, 125, 0.012048, 0.006, 0.044
+/obj/garment/brush/dopnet_miminal/vellumsolver1/for_each_collider_poly, 3.778, 3.778, 15, 0.251867, 0.007, 0.866, 3.778, 3.778, , , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/merge13, 0.291, 0.291, 15, 0.0194, 0.013, 0.035, 0.291, 0.291, , , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/enable_sdf_resolve, 0.321, 0.321, 15, 0.0214, 0.009, 0.037, 1.325, 0.321, 1.004, , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/enable_sdf_resolve/{SIM_SolverEnable}, , , , , , , 1.004, 1.004, 1.004, 1.004, 125, 0.008032, 0.004, 0.036
+/obj/garment/brush/dopnet_miminal/vellumsolver1/sdf_resolve_collisions, 0.53, 0.53, 15, 0.0353333, 0.011, 0.067, 2.205, 0.53, 1.675, , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/sdf_resolve_collisions/{GAS_RepeatSolver}, , , , , , , 1.675, 1.675, 1.675, 1.675, 125, 0.0134, 0.006, 0.045
+/obj/garment/brush/dopnet_miminal/vellumsolver1/sdf_resolve_update_from_dP, 2.553, 2.553, 10, 0.2553, 0.018, 0.685, 9.284, 2.553, 6.731, , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/sdf_resolve_update_from_dP/{GAS_OpenCL}, , , , , , , 6.731, 6.731, 6.731, 6.731, 125, 0.053848, 0.035, 0.261
+/obj/garment/brush/dopnet_miminal/vellumsolver1/sdf_resolve_vdb, 2.99, 2.99, 10, 0.299, 0.016, 0.816, 9.49, 2.99, 6.5, , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/sdf_resolve_vdb/{GAS_OpenCL}, , , , , , , 6.5, 6.5, 6.5, 6.5, 125, 0.052, 0.034, 0.228
+/obj/garment/brush/dopnet_miminal/vellumsolver1/sdf_collide_update_from_dP, 4.106, 4.106, 15, 0.273733, 0.019, 0.664, 11.765, 4.106, 7.659, , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/sdf_collide_update_from_dP/{GAS_OpenCL}, , , , , , , 7.659, 7.659, 7.659, 7.659, 125, 0.061272, 0.037, 0.25
+/obj/garment/brush/dopnet_miminal/vellumsolver1/sdf_collide_vdb, 6.78, 6.78, 15, 0.452, 0.02, 1.341, 24.705, 6.78, 17.925, , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/sdf_collide_vdb/{GAS_OpenCL}, , , , , , , 17.925, 17.925, 17.925, 17.925, 125, 0.1434, 0.041, 3.839
+/obj/garment/brush/dopnet_miminal/vellumsolver1/update_orients_quasistatic, 0.1, 0.1, 10, 0.01, 0.005, 0.022, 6.101, 0.1, 6.001, , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/update_orients_quasistatic/{GAS_OpenCL}, , , , , , , 6.001, 6.001, 6.001, 6.001, 500, 0.012002, 0.008, 0.162
+/obj/garment/brush/dopnet_miminal/vellumsolver1/secondary_constraint_update, 0.13, 0.13, 10, 0.013, 0.006, 0.023, 29.86, 0.13, 29.73, , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/secondary_constraint_update/{GAS_OpenCL}, , , , , , , 29.73, 29.73, 29.73, 29.73, 125, 0.23784, 0.177, 0.776
+/obj/garment/brush/dopnet_miminal/vellumsolver1/enable_fluid, 0.173, 0.173, 10, 0.0173, 0.015, 0.021, 0.492, 0.173, 0.319, , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/enable_fluid/{SIM_SolverEnable}, , , , , , , 0.319, 0.319, 0.319, 0.319, 500, 0.000638, 0, 0.013
+/obj/garment/brush/dopnet_miminal/vellumsolver1/gasparticlefluiddensitycl1, 0.076, 0.076, 10, 0.0076, 0.003, 0.016, 0.076, 0.076, , , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/enablesolver_sdf_collisions, 0.162, 0.162, 10, 0.0162, 0.014, 0.02, 0.162, 0.162, , , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/for_each_collider_hit_volume_novel, 1.477, 1.477, 10, 0.1477, 0.008, 0.424, 1.477, 1.477, , , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/compute_hit_volume_no_vel, 3.494, 3.494, 10, 0.3494, 0.027, 0.78, 3.494, 3.494, , , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/clear_hitvol, 0.05, 0.05, 10, 0.005, 0.004, 0.008, 0.05, 0.05, , , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/enable_grains, 0.096, 0.096, 10, 0.0096, 0.008, 0.013, 0.64, 0.096, 0.544, , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/enable_grains/{SIM_SolverEnable}, , , , , , , 0.544, 0.544, 0.544, 0.544, 500, 0.001088, 0, 0.009
+/obj/garment/brush/dopnet_miminal/vellumsolver1/update_P_grains_ocl, 0.116, 0.116, 10, 0.0116, 0.008, 0.014, 0.116, 0.116, , , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/calc_dP_grains_ocl, 0.162, 0.162, 10, 0.0162, 0.007, 0.029, 0.162, 0.162, , , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/switch_use_cl20, 0.257, 0.257, 10, 0.0257, 0.018, 0.035, 0.257, 0.257, , , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/constraint_update_cl20, 0.181, 0.181, 10, 0.0181, 0.009, 0.028, 76.843, 0.181, 76.662, , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/constraint_update_cl20/{GAS_OpenCL}, , , , , , , 76.662, 76.662, 76.662, 76.662, 500, 0.153324, 0.116, 0.649
+/obj/garment/brush/dopnet_miminal/vellumsolver1/compute_pressure_vals_cl20, 0.09, 0.09, 10, 0.009, 0.006, 0.012, 8.354, 0.09, 8.264, , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/compute_pressure_vals_cl20/{GAS_OpenCL}, , , , , , , 8.264, 8.264, 8.264, 8.264, 500, 0.016528, 0.011, 0.087
+/obj/garment/brush/dopnet_miminal/vellumsolver1/merge9, 0.129, 0.129, 10, 0.0129, 0.008, 0.022, 0.129, 0.129, , , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/enablesolver49, 0.09, 0.09, 10, 0.009, 0.008, 0.012, 0.14, 0.09, 0.05, , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/enablesolver49/{SIM_SolverEnable}, , , , , , , 0.05, 0.05, 0.05, 0.05, 25, 0.002, 0.001, 0.007
+/obj/garment/brush/dopnet_miminal/vellumsolver1/init_tetarap_rotations, 0.064, 0.064, 10, 0.0064, 0.004, 0.009, 0.064, 0.064, , , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/clear_L, 0.047, 0.047, 10, 0.0047, 0.003, 0.007, 1.641, 0.047, 1.594, , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/clear_L/{GAS_OpenCL}, , , , , , , 1.594, 1.594, 1.594, 1.594, 25, 0.06376, 0.021, 0.362
+/obj/garment/brush/dopnet_miminal/vellumsolver1/enablesolver42, 0.205, 0.205, 10, 0.0205, 0.013, 0.028, 0.281, 0.205, 0.076, , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/enablesolver42/{SIM_SolverEnable}, , , , , , , 0.076, 0.076, 0.076, 0.076, 25, 0.00304, 0.001, 0.008
+/obj/garment/brush/dopnet_miminal/vellumsolver1/switch1, 0.128, 0.128, 10, 0.0128, 0.008, 0.017, 0.128, 0.128, , , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/merge12, 0.13, 0.13, 10, 0.013, 0.009, 0.02, 0.13, 0.13, , , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/enable_fluid_neighbors, 0.107, 0.107, 10, 0.0107, 0.008, 0.019, 0.107, 0.107, , , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/ocl_neighborsearch_fluid, 0.053, 0.053, 10, 0.0053, 0.002, 0.01, 0.053, 0.053, , , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/enable_grain_neighbors, 0.099, 0.099, 10, 0.0099, 0.008, 0.012, 0.099, 0.099, , , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/ocl_neighborsearch_grains, 0.059, 0.059, 10, 0.0059, 0.003, 0.01, 0.059, 0.059, , , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/enable_fluid_hit_attribs, 0.129, 0.129, 10, 0.0129, 0.007, 0.018, 0.129, 0.129, , , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/ensure_fluid_hit_attributes, 0.155, 0.092, 10, 0.0092, 0.007, 0.013, 0.155, 0.092, , , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/ensure_fluid_hit_attributes/geometryvop1, 0.063, 0.063, 10, 0.0063, 0.002, 0.012, 0.063, 0.063, , , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/enablesolver7, 0.099, 0.099, 10, 0.0099, 0.008, 0.012, 0.099, 0.099, , , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/ensure_grain_attributes, 0.197, 0.101, 10, 0.0101, 0.008, 0.013, 0.197, 0.101, , , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/ensure_grain_attributes/geometryvop1, 0.096, 0.096, 10, 0.0096, 0.003, 0.025, 0.096, 0.096, , , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/integration_cl, 0.16, 0.16, 10, 0.016, 0.008, 0.024, 4.355, 0.16, 4.195, , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/integration_cl/{GAS_OpenCL}, , , , , , , 4.195, 4.195, 4.195, 4.195, 25, 0.1678, 0.041, 0.797
+/obj/garment/brush/dopnet_miminal/vellumsolver1/force_integrator, 0.121, 0.121, 10, 0.0121, 0.008, 0.016, 4.555, 0.121, 4.434, , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/force_integrator/{GAS_OpenCL}, , , , , , , 4.434, 4.434, 4.434, 4.434, 25, 0.17736, 0.036, 0.714
+/obj/garment/brush/dopnet_miminal/vellumsolver1/enable_forces_per_substep, 0.045, 0.045, 10, 0.0045, 0.003, 0.006, 0.056, 0.045, 0.011, , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/enable_forces_per_substep/{SIM_SolverEnable}, , , , , , , 0.011, 0.011, 0.011, 0.011, 25, 0.00044, 0, 0.001
+/obj/garment/brush/dopnet_miminal/vellumsolver1/enable_gravity, 0.104, 0.104, 10, 0.0104, 0.008, 0.015, 0.285, 0.104, 0.181, , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/enable_gravity/{SIM_SolverEnable}, , , , , , , 0.181, 0.181, 0.181, 0.181, 25, 0.00724, 0.004, 0.012
+/obj/garment/brush/dopnet_miminal/vellumsolver1/update_gravity, 0.047, 0.047, 10, 0.0047, 0.003, 0.006, 1.131, 0.047, 1.084, , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/update_gravity/{GAS_OpenCL}, , , , , , , 1.084, 1.084, 1.084, 1.084, 25, 0.04336, 0.02, 0.111
+/obj/garment/brush/dopnet_miminal/vellumsolver1/enable_angvel_damping1, 0.053, 0.053, 10, 0.0053, 0.004, 0.008, 0.057, 0.053, 0.004, , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/enable_angvel_damping1/{SIM_SolverEnable}, , , , , , , 0.004, 0.004, 0.004, 0.004, 25, 0.00016, 0, 0.001
+/obj/garment/brush/dopnet_miminal/vellumsolver1/enable_damping1, 0.131, 0.131, 10, 0.0131, 0.008, 0.023, 0.332, 0.131, 0.201, , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/enable_damping1/{SIM_SolverEnable}, , , , , , , 0.201, 0.201, 0.201, 0.201, 25, 0.00804, 0.004, 0.015
+/obj/garment/brush/dopnet_miminal/vellumsolver1/damp_velocity_cl, 0.053, 0.053, 10, 0.0053, 0.004, 0.006, 1.127, 0.053, 1.074, , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/damp_velocity_cl/{GAS_OpenCL}, , , , , , , 1.074, 1.074, 1.074, 1.074, 25, 0.04296, 0.021, 0.163
+/obj/garment/brush/dopnet_miminal/vellumsolver1/store_prev_attributes_cl, 0.09, 0.09, 10, 0.009, 0.005, 0.017, 5.659, 0.09, 5.569, , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/store_prev_attributes_cl/{GAS_OpenCL}, , , , , , , 5.569, 5.569, 5.569, 5.569, 25, 0.22276, 0.038, 2.318
+/obj/garment/brush/dopnet_miminal/vellumsolver1/merge1, 0.241, 0.241, 10, 0.0241, 0.013, 0.054, 0.241, 0.241, , , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/enable_forces_per_frame, 0.126, 0.126, 10, 0.0126, 0.008, 0.02, 0.246, 0.126, 0.12, , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/enable_forces_per_frame/{SIM_SolverEnable}, , , , , , , 0.12, 0.12, 0.12, 0.12, 5, 0.024, 0.015, 0.03
+/obj/garment/brush/dopnet_miminal/vellumsolver1/merge14, 0.143, 0.143, 10, 0.0143, 0.01, 0.022, 0.143, 0.143, , , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/if_attrib_exists, 0.098, 0.098, 10, 0.0098, 0.007, 0.014, 0.18, 0.098, 0.082, , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/if_attrib_exists/{SIM_SolverEnable}, , , , , , , 0.082, 0.082, 0.082, 0.082, 5, 0.0164, 0.011, 0.02
+/obj/garment/brush/dopnet_miminal/vellumsolver1/clear_force_airresist_targetv, 0.07, 0.07, 10, 0.007, 0.005, 0.01, 7.258, 0.07, 7.188, , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/clear_force_airresist_targetv/{GAS_OpenCL}, , , , , , , 7.188, 7.188, 7.188, 7.188, 5, 1.4376, 0.633, 2.136
+/obj/garment/brush/dopnet_miminal/vellumsolver1/merge_sdf_sourcing, 0.148, 0.148, 10, 0.0148, 0.008, 0.032, 0.148, 0.148, , , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/enablesolver8, 0.23, 0.23, 10, 0.023, 0.016, 0.045, 0.235, 0.23, 0.005, , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/enablesolver8/{SIM_SolverEnable}, , , , , , , 0.005, 0.005, 0.005, 0.005, 5, 0.001, 0.001, 0.001
+/obj/garment/brush/dopnet_miminal/vellumsolver1/enablesolver16, 0.097, 0.097, 10, 0.0097, 0.006, 0.014, 0.097, 0.097, , , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/enablesolver53, 0.1, 0.1, 10, 0.01, 0.008, 0.017, 0.1, 0.1, , , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/init_fluid_collision_attrs, 0.265, 0.175, 10, 0.0175, 0.007, 0.082, 0.265, 0.175, , , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/init_fluid_collision_attrs/geometryvop1, 0.09, 0.09, 10, 0.009, 0.002, 0.021, 0.09, 0.09, , , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/enablesolver15, 0.105, 0.105, 10, 0.0105, 0.007, 0.027, 0.105, 0.105, , , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/enablesolver17, 0.096, 0.096, 10, 0.0096, 0.007, 0.013, 0.096, 0.096, , , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/init_dead, 0.184, 0.112, 10, 0.0112, 0.007, 0.021, 0.184, 0.112, , , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/init_dead/geometryvop1, 0.072, 0.072, 10, 0.0072, 0.002, 0.015, 0.072, 0.072, , , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/set_frame_start, 0.272, 0.116, 10, 0.0116, 0.008, 0.026, 0.272, 0.116, , , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/set_frame_start/geometryvop1, 0.156, 0.156, 10, 0.0156, 0.006, 0.025, 0.156, 0.156, , , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/enablesolver5, 0.151, 0.151, 10, 0.0151, 0.008, 0.03, 0.211, 0.151, 0.06, , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/enablesolver5/{SIM_SolverEnable}, , , , , , , 0.06, 0.06, 0.06, 0.06, 5, 0.012, 0.009, 0.017
+/obj/garment/brush/dopnet_miminal/vellumsolver1/gasintermittentsolve2, 0.14, 0.14, 10, 0.014, 0.009, 0.022, 0.157, 0.14, 0.017, , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/gasintermittentsolve2/{GAS_IntermittentSolve}, , , , , , , 0.017, 0.017, 0.017, 0.017, 5, 0.0034, 0.003, 0.004
+/obj/garment/brush/dopnet_miminal/vellumsolver1/sopsolver1, 0.108, 0.108, 20, 0.0054, 0, 0.012, 0.108, 0.108, , , , , , 
+/obj/garment/brush/dopnet_miminal/vellumsolver1/switch_disable_init, 0.041, 0.041, 10, 0.0041, 0.002, 0.007, 0.041, 0.041, , , , , , 
+/obj/garment/brush/dopnet_miminal/merge5, 0.407, 0.407, 10, 0.0407, 0.025, 0.087, 0.407, 0.407, , , , , , 
+/obj/garment/brush/dopnet_miminal/enable_freeze_outside, 0.05, 0.05, 10, 0.005, 0.003, 0.008, 0.052, 0.05, 0.002, , , , , 
+/obj/garment/brush/dopnet_miminal/enable_freeze_outside/{SIM_SolverEnable}, , , , , , , 0.002, 0.002, 0.002, 0.002, 5, 0.0004, 0, 0.001
+/obj/garment/brush/dopnet_miminal/enable_scale_mass, 0.113, 0.113, 10, 0.0113, 0.003, 0.035, 0.114, 0.113, 0.001, , , , , 
+/obj/garment/brush/dopnet_miminal/enable_scale_mass/{SIM_SolverEnable}, , , , , , , 0.001, 0.001, 0.001, 0.001, 5, 0.0002, 0, 0.001
+/obj/garment/brush/dopnet_miminal/switchsolver_brush_style, 0.386, 0.386, 10, 0.0386, 0.012, 0.212, 0.482, 0.386, 0.096, , , , , 
+/obj/garment/brush/dopnet_miminal/switchsolver_brush_style/{SIM_SolverSwitch}, , , , , , , 0.096, 0.096, 0.096, 0.096, 5, 0.0192, 0.017, 0.023
+/obj/garment/brush/dopnet_miminal/compute_displacement_cl, 0.108, 0.108, 10, 0.0108, 0.004, 0.03, 0.108, 0.108, , , , , , 
+/obj/garment/brush/dopnet_miminal/store_displacement_cl, 0.056, 0.056, 10, 0.0056, 0.003, 0.008, 0.783, 0.056, 0.727, , , , , 
+/obj/garment/brush/dopnet_miminal/store_displacement_cl/{GAS_OpenCL}, , , , , , , 0.727, 0.727, 0.727, 0.727, 5, 0.1454, 0.124, 0.177
+/obj/garment/brush/dopnet_miminal/enablesolver_restblend, 0.056, 0.056, 10, 0.0056, 0.004, 0.01, 0.056, 0.056, 0, , , , , 
+/obj/garment/brush/dopnet_miminal/enablesolver_restblend/{SIM_SolverEnable}, , , , , , , 0, 0, 0, 0, 5, 0, 0, 0
+/obj/garment/brush/dopnet_miminal/enable_method_any, 0.06, 0.06, 10, 0.006, 0.004, 0.01, 0.062, 0.06, 0.002, , , , , 
+/obj/garment/brush/dopnet_miminal/enable_method_any/{SIM_SolverEnable}, , , , , , , 0.002, 0.002, 0.002, 0.002, 5, 0.0004, 0, 0.001
+/obj/garment/brush/dopnet_miminal/enable_method_none, 0.289, 0.289, 10, 0.0289, 0.019, 0.048, 0.549, 0.289, 0.26, , , , , 
+/obj/garment/brush/dopnet_miminal/enable_method_none/{SIM_SolverEnable}, , , , , , , 0.26, 0.26, 0.26, 0.26, 5, 0.052, 0.035, 0.075
+/obj/garment/brush/dopnet_miminal/clear_handle_selectedpt, 0.254, 0.121, 10, 0.0121, 0.008, 0.019, 11.146, 0.121, 10.892, , , , , 
+/obj/garment/brush/dopnet_miminal/clear_handle_selectedpt/geometryvop1, 0.133, 0.133, 10, 0.0133, 0.005, 0.03, 11.025, 0.133, 10.892, , , , , 
+/obj/garment/brush/dopnet_miminal/clear_handle_selectedpt/geometryvop1/{GAS_GeometryVex}, , , , , , , 10.892, 10.892, 10.892, 10.892, 5, 2.1784, 0.941, 3.43
+/obj/garment/brush/dopnet_miminal/enable_clear_mask_set_sop, 0.109, 0.109, 10, 0.0109, 0.007, 0.017, 0.127, 0.109, 0.018, , , , , 
+/obj/garment/brush/dopnet_miminal/enable_clear_mask_set_sop/{SIM_SolverEnable}, , , , , , , 0.018, 0.018, 0.018, 0.018, 5, 0.0036, 0.002, 0.005
+/obj/garment/brush/dopnet_miminal/clear_mask_set_sop, 0.078, 0.078, 10, 0.0078, 0.003, 0.015, 0.078, 0.078, , , , , , 
+/obj/garment/brush/dopnet_miminal/clearMaskSet_cl, 0.147, 0.147, 10, 0.0147, 0.011, 0.027, 0.49, 0.147, 0.343, , , , , 
+/obj/garment/brush/dopnet_miminal/clearMaskSet_cl/{GAS_OpenCL}, , , , , , , 0.343, 0.343, 0.343, 0.343, 5, 0.0686, 0.044, 0.116
+/obj/garment/brush/dopnet_miminal/clearMask, 0.082, 0.082, 10, 0.0082, 0.005, 0.015, 5.214, 0.082, 5.132, , , , , 
+/obj/garment/brush/dopnet_miminal/clearMask/{GAS_OpenCL}, , , , , , , 5.132, 5.132, 5.132, 5.132, 5, 1.0264, 0.69, 1.277
+/obj/garment/brush/dopnet_miminal/modify_collisiongeo_soppath, 0.082, 0.082, 10, 0.0082, 0.006, 0.011, 0.082, 0.082, , , , , , 
+/obj/garment/brush/dopnet_miminal/vellumobject1, 1.866, 0.055, 10, 0.0055, 0.001, 0.013, 1.866, 0.055, , , , , , 
+/obj/garment/brush/dopnet_miminal/vellumobject1/output1, 0.138, 0.053, 10, 0.0053, 0.001, 0.014, 0.138, 0.053, , , , , , 
+/obj/garment/brush/dopnet_miminal/vellumobject1/output1/merge1, 0.085, 0.085, 10, 0.0085, 0.005, 0.013, 0.085, 0.085, , , , , , 
+/obj/garment/brush/dopnet_miminal/vellumobject1/guides, 0.169, 0.169, 10, 0.0169, 0.011, 0.029, 0.169, 0.169, , , , , , 
+/obj/garment/brush/dopnet_miminal/vellumobject1/vdb_geo, 0.184, 0.184, 10, 0.0184, 0.012, 0.028, 0.184, 0.184, , , , , , 
+/obj/garment/brush/dopnet_miminal/vellumobject1/renderparmsvolatile8, 0.048, 0.048, 10, 0.0048, 0.001, 0.01, 0.048, 0.048, , , , , , 
+/obj/garment/brush/dopnet_miminal/vellumobject1/sopgeo4, 0.182, 0.182, 10, 0.0182, 0.013, 0.028, 0.182, 0.182, , , , , , 
+/obj/garment/brush/dopnet_miminal/vellumobject1/renderparmsvolatile6, 0.053, 0.053, 10, 0.0053, 0.002, 0.01, 0.053, 0.053, , , , , , 
+/obj/garment/brush/dopnet_miminal/vellumobject1/sopgeo3, 0.194, 0.194, 10, 0.0194, 0.015, 0.031, 0.194, 0.194, , , , , , 
+/obj/garment/brush/dopnet_miminal/vellumobject1/renderparmsvolatile5, 0.045, 0.045, 10, 0.0045, 0.002, 0.01, 0.045, 0.045, , , , , , 
+/obj/garment/brush/dopnet_miminal/vellumobject1/sopgeo2, 0.191, 0.191, 10, 0.0191, 0.015, 0.025, 0.191, 0.191, , , , , , 
+/obj/garment/brush/dopnet_miminal/vellumobject1/renderparmsvolatile4, 0.051, 0.051, 10, 0.0051, 0.002, 0.01, 0.051, 0.051, , , , , , 
+/obj/garment/brush/dopnet_miminal/vellumobject1/sopgeo1, 0.35, 0.35, 10, 0.035, 0.016, 0.071, 0.35, 0.35, , , , , , 
+/obj/garment/brush/dopnet_miminal/vellumobject1/renderparmsvolatile3, 0.088, 0.088, 10, 0.0088, 0.003, 0.022, 0.088, 0.088, , , , , , 
+/obj/garment/brush/dopnet_miminal/vellumobject1/emptyobject1, 0.118, 0.118, 10, 0.0118, 0.001, 0.03, 0.118, 0.118, , , , , , 
+/obj/garment/brush/dopnet_miminal/switch1, 0.062, 0.062, 10, 0.0062, 0, 0.014, 0.062, 0.062, , , , , , 
+/obj/garment/brush/dopnet_miminal/null1, 0.127, 0.094, 10, 0.0094, 0, 0.045, 0.127, 0.094, , , , , , 
+/obj/garment/brush/dopnet_miminal/null1/null, 0.033, 0.033, 10, 0.0033, 0.002, 0.007, 0.033, 0.033, , , , , , 

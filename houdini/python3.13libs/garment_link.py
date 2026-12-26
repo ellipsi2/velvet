@@ -1,0 +1,346 @@
+"""Shared-file link between Houdini and the cloth solver process of Garment Sim / Garment Shape, and that process.
+
+Houdini imports this module for the file layout (numpy only).  The Python of the Newton environment runs it:
+    <newton_env>/Scripts/python.exe garment_link.py <prefix> [--idle 25] [--mu 0.45] [--ke 100]
+The solver reads <prefix>_<generation>.npz (written by garment_shape: the garment and the body), simulates it with
+Newton's Style3D solver and shares every frame.  Points named in the control file become kinematic and follow their
+targets, at most MAXSTEP per frame.  The seam file names pairs of points that are sewn: each pair is a spring inside
+the solve whose rest length shrinks to zero, so seams can be added and removed while the simulation runs.  A new
+generation number in the control file makes the solver drop its model and build the one of that generation (a changed
+mesh) without leaving the process.  It ends by itself on a quit request or when Houdini's heartbeat stops for --idle
+seconds.  Evidence: research/garment_performance.md 9 (probes u_link.py, u_newton_server.py), research/garment_probes/
+zn_sew.py (seams, model replacement).
+
+Files of the whole session, made by Houdini before the solver starts:
+  <prefix>.ctl  int32[8+MAXG]  Houdini -> solver.  [0] write counter (odd while writing), [1] heartbeat, [2] number of
+                    grabbed points, [3] 1 = quit, [4] generation wanted, [8:] grabbed point numbers
+  <prefix>.tgt  float32[MAXG,3]  Houdini -> solver.  target position per grabbed point
+  <prefix>.sew  int32[4+2*MAXP]  Houdini -> solver.  [0] write counter, [1] number of pairs, [2] generation the point
+                    numbers belong to, [4:] the pairs
+Files of one generation, made by the solver:
+  <prefix>_<g>.hdr  int32[16]  [0] write counter (odd while the solver is writing), [1] frame, [2] step time in
+                    microseconds, [3] control counter that this frame used, [4] point count, [5] edge/rest max * 1000,
+                    [6] 1 while the solver runs this generation, 2 after it has ended or moved on, [7] widest seam in
+                    1/10 mm, [8] 1 while the cloth rests (the solver sleeps until something changes), [9] write
+                    counter of the seam file that this frame used
+  <prefix>_<g>.pos  float32[N,3]  point positions of frame hdr[1]
+Both sides read with the counter checked before and after, so a half-written frame is never used."""
+import os, time
+import numpy as np
+
+MAXG = 512
+MAXP = 4096                                                 # seam point pairs; more are not sewn (garment_shape warns)
+HDR, CTL, SEW = 16, 8 + MAXG, 4 + 2 * MAXP
+
+
+def control(prefix, create=False):
+    """(ctl, tgt, sew) of a session.  Houdini creates them before it starts the solver."""
+    mode = "w+" if create else "r+"
+    return (np.memmap(prefix + ".ctl", dtype=np.int32, mode=mode, shape=(CTL,)),
+            np.memmap(prefix + ".tgt", dtype=np.float32, mode=mode, shape=(MAXG, 3)),
+            np.memmap(prefix + ".sew", dtype=np.int32, mode=mode, shape=(SEW,)))
+
+
+def stable(counter_arr, copy):
+    """Read with the write counter checked before and after.  Returns the value or None."""
+    for _ in range(200):
+        a = int(counter_arr[0])
+        if a & 1:
+            continue
+        v = copy()
+        if int(counter_arr[0]) == a:
+            return v
+    return None
+
+
+def attach(prefix, gen=0):
+    """Houdini side: the Client once the solver has written the first frame of this generation, None before that.
+    Never waits."""
+    hdr, pos = "%s_%d.hdr" % (prefix, gen), "%s_%d.pos" % (prefix, gen)
+    if not os.path.exists(pos) or os.path.getsize(hdr) != HDR * 4:
+        return None
+    hdr = np.memmap(hdr, dtype=np.int32, mode="r", shape=(HDR,))
+    return Client(prefix, hdr, pos) if int(hdr[6]) == 1 else None
+
+
+class Client:
+    """Houdini side of a running solver."""
+
+    def __init__(self, prefix, hdr, pos):
+        self.hdr, self.n = hdr, int(hdr[4])
+        self.pos = np.memmap(pos, dtype=np.float32, mode="r", shape=(self.n, 3))
+        self.ctl, self.tgt, self.sew = control(prefix)
+        self.sent = {}                                      # control counter -> time it was written
+        self.latency = []                                   # seconds from a control write to the first frame using it
+
+    def read(self):
+        """Positions (N,3) of one whole frame, or None."""
+        v = stable(self.hdr, lambda: (int(self.hdr[3]), np.array(self.pos)))
+        if v is None:
+            return None
+        now = time.perf_counter()
+        for s in [s for s in self.sent if s <= v[0]]:
+            self.latency.append(now - self.sent.pop(s))
+        return v[1]
+
+    def beat(self):
+        self.ctl[1] += 1
+
+    def send(self, idx, targets, quit=False):
+        """Grab the points idx and pull them to targets (N,3).  An empty idx releases."""
+        n = min(len(idx), MAXG)
+        self.ctl[0] += 1
+        self.ctl[2] = n
+        self.ctl[3] = int(quit)
+        if n:
+            self.ctl[8:8 + n] = np.asarray(idx[:n], dtype=np.int32)
+            self.tgt[:n] = np.asarray(targets[:n], dtype=np.float32)
+        self.ctl[0] += 1
+        self.sent[int(self.ctl[0])] = time.perf_counter()
+
+
+def write_sew(sew, pairs, gen):
+    """Houdini side: the seams of generation gen are these point pairs (K,2).  Returns how many were dropped."""
+    pairs = np.asarray(pairs, dtype=np.int32).reshape(-1, 2)
+    n = min(len(pairs), MAXP)
+    sew[0] += 1
+    sew[1], sew[2] = n, gen
+    sew[4:4 + 2 * n] = pairs[:n].reshape(-1)
+    sew[0] += 1
+    return len(pairs) - n
+
+
+def write_generation(ctl, gen):
+    """Houdini side: ask the solver for the model of <prefix>_<gen>.npz; nothing is grabbed in it yet."""
+    ctl[0] += 1
+    ctl[2], ctl[4] = 0, gen
+    ctl[0] += 1
+
+
+def solve(prefix, idle, mu, ke):
+    import gc
+    import warp as wp
+    import newton
+    from newton.solvers import style3d
+
+    wp.config.quiet = True
+    wp.init()
+    FPS, SUB = 60, 10
+    DT = 1.0 / FPS / SUB
+    MAXSTEP = 0.015                                         # metres a grabbed point may move per frame
+    SPRING, CLOSE = 1.0e4, 4.0                              # seam spring N/m; m/s its rest length shrinks (zn_sew_*.out)
+    CLOSED, GATE = 0.02, 30                                 # gravity waits until the seams are within CLOSED m, GATE frames at most
+    REST, RESTFRAMES = 2.0e-5, 30                           # the cloth rests when no point moved REST m in a frame (1.2 mm/s) for RESTFRAMES frames
+    ACTIVE = int(newton.ParticleFlags.ACTIVE)
+
+    @wp.kernel
+    def seam_force(q: wp.array(dtype=wp.vec3), flags: wp.array(dtype=wp.int32), pa: wp.array(dtype=wp.int32), pb: wp.array(dtype=wp.int32),
+                   count: wp.array(dtype=wp.int32), length: wp.array(dtype=float), w: float, step: float, first: int, active: int,
+                   rhs: wp.array(dtype=wp.vec3), diags: wp.array(dtype=float)):
+        # a spring per seam pair whose rest length follows the gap down, at most `step` per substep, to zero:
+        # its force goes into the right-hand side of the solve, its diagonal into the matrix once per substep
+        i = wp.tid()
+        if i >= count[0]:
+            return
+        a = pa[i]
+        b = pb[i]
+        d = q[b] - q[a]
+        dist = wp.length(d)
+        rest = length[i]
+        if first != 0:
+            rest = wp.max(0.0, wp.min(rest, dist) - step)
+            length[i] = rest
+            if (flags[a] & active) != 0:
+                wp.atomic_add(diags, a, w)
+            if (flags[b] & active) != 0:
+                wp.atomic_add(diags, b, w)
+        if dist > 1.0e-9:
+            f = d * (w * (dist - rest) / dist)
+            wp.atomic_add(rhs, a, f)
+            wp.atomic_sub(rhs, b, f)
+
+    @wp.kernel
+    def seam_mul(x: wp.array(dtype=wp.vec3), pa: wp.array(dtype=wp.int32), pb: wp.array(dtype=wp.int32), count: wp.array(dtype=wp.int32),
+                 w: float, hx: wp.array(dtype=wp.vec3)):
+        # the springs' off-diagonal part of matrix * x
+        i = wp.tid()
+        if i >= count[0]:
+            return
+        a = pa[i]
+        b = pb[i]
+        wp.atomic_sub(hx, a, x[b] * w)
+        wp.atomic_sub(hx, b, x[a] * w)
+
+    ctl, tgt, sew = control(prefix)
+    state = {"beat": -1, "beat_time": time.time(), "frames": 0, "times": []}
+
+    def run(gen):
+        """Simulate generation gen until a quit (-> reason) or another generation is wanted (-> its number).  Model,
+        solver and graph live in this call only: two models alive in one process break the body contact."""
+        with np.load("%s_%d.npz" % (prefix, gen)) as f:
+            d = {k: f[k] for k in f.files}
+        uv, uvidx, tris = d["panel_verts"], d["panel_indices"].copy(), d["indices"].copy()
+        t = uv[uvidx]
+        neg = ((t[:, 1, 0] - t[:, 0, 0]) * (t[:, 2, 1] - t[:, 0, 1]) - (t[:, 2, 0] - t[:, 0, 0]) * (t[:, 1, 1] - t[:, 0, 1])) < 0
+        tris[neg] = tris[neg][:, [0, 2, 1]]; uvidx[neg] = uvidx[neg][:, [0, 2, 1]]   # counter-clockwise in pattern space
+        rest = np.linalg.norm(uv[uvidx] - uv[np.roll(uvidx, 1, axis=1)], axis=2)
+
+        b = newton.ModelBuilder(up_axis=newton.Axis.Y)
+        newton.solvers.SolverStyle3D.register_custom_attributes(b)
+        # fabric values of Newton's Style3D example, not fitted to a real cloth (garment_performance.md 9.1)
+        style3d.add_cloth_mesh(
+            b, pos=wp.vec3(0, 0, 0), rot=wp.quat_identity(), vel=wp.vec3(0, 0, 0),
+            panel_verts=uv.tolist(), panel_indices=uvidx.reshape(-1).tolist(),
+            vertices=d["vertices"].tolist(), indices=tris.reshape(-1).tolist(),
+            density=0.3, scale=1.0, particle_radius=5.0e-3,
+            tri_aniso_ke=wp.vec3(1.0e2, 1.0e2, 1.0e1), edge_aniso_ke=wp.vec3(2.0e-5, 1.0e-5, 5.0e-6))
+        b.add_shape_mesh(body=b.add_body(), xform=wp.transform(p=wp.vec3(0, 0, 0), q=wp.quat_identity()),
+                         mesh=newton.Mesh(d["body_vertices"], d["body_indices"].reshape(-1)))
+        model = b.finalize()
+        model.soft_contact_ke, model.soft_contact_kd, model.soft_contact_mu = ke, 1.0e-5, mu
+        model.shape_material_mu.fill_(mu)
+        model.set_gravity((0.0, -9.81, 0.0))
+        solver = newton.solvers.SolverStyle3D(model=model, config=newton.solvers.SolverStyle3D.Config(iterations=4))
+        col = solver.collision
+        if not int(d.get("selfcollide", 1)):                # cloth against cloth off, the body contact stays
+            col.stiff_vf = col.stiff_ee = col.stiff_ef = 0.0
+        pa, pb = wp.zeros(MAXP, dtype=wp.int32), wp.zeros(MAXP, dtype=wp.int32)
+        count, length = wp.zeros(1, dtype=wp.int32), wp.full(MAXP, 1.0e9, dtype=float)
+        # The seams have to be part of the solve: pairs put together after each step stretched the cloth beside
+        # them 2 to 3 times (zn_stitch_*.out).  SolverStyle3D has no place for extra terms, so they ride on the two
+        # collision calls it makes once per iteration (newton 1.8.0: solver_style3d.py step()).
+        acc, mul = col.accumulate_contact_force, col.hessian_multiply
+
+        def accumulate(dt, it, s_in, s_out, contacts, rhs, x_prev, diags=None):
+            acc(dt, it, s_in, s_out, contacts, rhs, x_prev, diags)
+            wp.launch(seam_force, dim=MAXP, inputs=[s_in.particle_q, solver._particle_flags, pa, pb, count, length,
+                                                    SPRING, CLOSE * dt, int(it == 0), ACTIVE], outputs=[rhs, diags])
+
+        def multiply(x):
+            hx = mul(x)
+            wp.launch(seam_mul, dim=MAXP, inputs=[x, pa, pb, count, SPRING], outputs=[hx])
+            return hx
+        col.accumulate_contact_force, col.hessian_multiply = accumulate, multiply
+
+        s0, s1 = model.state(), model.state()
+        control_ = model.control()
+        pipe = newton.CollisionPipeline(model)
+        contacts = pipe.contacts()
+        with wp.ScopedCapture() as cap:                     # one frame = SUB substeps, replayed as a CUDA graph
+            pipe.collide(s0, contacts)
+            for _ in range(SUB):
+                s0.clear_forces()
+                solver.step(s0, s1, control_, contacts, DT)
+                (s0, s1) = (s1, s0)
+        flags0 = model.particle_flags.numpy().copy()
+        n = model.particle_count
+
+        hdr = np.memmap("%s_%d.hdr" % (prefix, gen), dtype=np.int32, mode="w+", shape=(HDR,))
+        pos = np.memmap("%s_%d.pos" % (prefix, gen), dtype=np.float32, mode="w+", shape=(n, 3))
+        hdr[4] = n
+        print("solver ready: generation %d, %d points, device %s" % (gen, n, wp.get_device()), flush=True)
+
+        P = s0.particle_q.numpy()
+        grab = np.zeros(0, dtype=np.int32)
+        pairs = np.zeros((0, 2), dtype=np.int32)
+        pins = target = np.zeros((0, 3), dtype=np.float32)
+        frame, cseq, sseq, gate, still, why = 0, -1, -1, 0, 0, None
+        gravity = True
+        while why is None:
+            c = stable(ctl, lambda: (ctl[:8].copy(), ctl[8:8 + int(ctl[2])].copy(), tgt[:int(ctl[2])].copy()))
+            now = time.time()
+            woke = False
+            if c is not None:
+                head, idx, target = c
+                if head[1] != state["beat"]:
+                    state["beat"], state["beat_time"] = int(head[1]), now
+                if head[3]:
+                    why = "quit request"; break
+                if head[4] != gen:
+                    why = int(head[4]); break
+                if not np.array_equal(idx, grab):           # the grabbed set changed: make it kinematic, free the rest
+                    fl = flags0.copy(); fl[idx] &= ~ACTIVE
+                    model.particle_flags.assign(fl)
+                    grab, pins = idx, P[idx].copy()
+                woke = int(head[0]) != cseq
+                cseq = int(head[0])
+            if now - state["beat_time"] > idle:
+                why = "no heartbeat for %.0f s" % idle; break
+            if int(sew[0]) != sseq:                         # the seams changed
+                v = stable(sew, lambda: (int(sew[0]), int(sew[2]), sew[4:4 + 2 * int(sew[1])].copy()))
+                if v is not None and v[1] == gen:
+                    sseq, pairs = v[0], v[2].reshape(-1, 2)
+                    pairs = pairs[(pairs >= 0).all(axis=1) & (pairs < n).all(axis=1)]
+                    a = np.zeros(MAXP, dtype=np.int32); bb = np.zeros(MAXP, dtype=np.int32)
+                    a[:len(pairs)], bb[:len(pairs)] = pairs[:, 0], pairs[:, 1]
+                    pa.assign(a); pb.assign(bb); count.assign(np.array([len(pairs)], dtype=np.int32))
+                    length.fill_(1.0e9)
+                    gate, woke = GATE, True
+            if woke or len(grab):
+                still = 0
+            if still >= RESTFRAMES:                         # nothing moves and nothing changed: leave the GPU alone
+                if not hdr[8]:
+                    hdr[0] += 1; hdr[8] = 1; hdr[0] += 1
+                time.sleep(0.01)
+                continue
+            t0 = time.perf_counter()
+            if len(grab):
+                step = target - pins
+                dist = np.linalg.norm(step, axis=1, keepdims=True)
+                pins = pins + step * np.minimum(1.0, MAXSTEP / np.maximum(dist, 1e-9))
+                P[grab] = pins
+                s0.particle_q.assign(P); s1.particle_q.assign(P)
+            widest = float(np.linalg.norm(P[pairs[:, 0]] - P[pairs[:, 1]], axis=1).max()) if len(pairs) else 0.0
+            # panels that are not joined yet would fall past the body: no gravity while new seams close
+            gate = gate - 1 if gate > 0 and widest > CLOSED else 0
+            if (gate == 0) != gravity:
+                gravity = gate == 0
+                model.set_gravity((0.0, -9.81 if gravity else 0.0, 0.0))
+            wp.capture_launch(cap.graph)
+            Q = s0.particle_q.numpy()
+            ms = (time.perf_counter() - t0) * 1000
+            still = still + 1 if gate == 0 and float(np.abs(Q - P).max()) < REST else 0
+            P = Q
+            edge = np.linalg.norm(P[tris] - P[np.roll(tris, 1, axis=1)], axis=2) / np.maximum(rest, 1e-9)
+            frame += 1
+            hdr[0] += 1
+            pos[:] = P
+            hdr[1], hdr[2], hdr[3], hdr[5], hdr[6], hdr[7], hdr[8], hdr[9] = frame, int(ms * 1000), cseq, int(edge.max() * 1000), 1, int(widest * 1e4), 0, sseq
+            hdr[0] += 1
+            state["frames"] += 1
+            state["times"].append(ms)
+            if frame % 300 == 0:
+                print("generation %d frame %d, last 300 frames %.1f ms median, %d grabbed, %d seam pairs (widest %.4f m), edge max %.2f, y %.3f..%.3f" % (
+                    gen, frame, float(np.median(state["times"][-300:])), len(grab), len(pairs), widest, edge.max(), P[:, 1].min(), P[:, 1].max()), flush=True)
+            spare = 1.0 / FPS - (time.perf_counter() - t0)   # no faster than the display: the GPU is shared with Houdini
+            if spare > 0:
+                time.sleep(spare)
+        hdr[0] += 1; hdr[6] = 2; hdr[0] += 1
+        return why
+
+    t_start = time.time()
+    why = int(ctl[4])
+    while not isinstance(why, str):
+        t0 = time.perf_counter()
+        gen = why
+        try:
+            why = run(gen)
+        except FileNotFoundError:                           # while the pattern is dragged the generations follow each other
+            why = int(ctl[4]) if int(ctl[4]) != gen else "no file for generation %d" % gen   # faster than they are built
+        gc.collect()
+        print("generation %d ended after %.1f s: %s" % (gen, time.perf_counter() - t0, why if isinstance(why, str) else "generation %d wanted" % why), flush=True)
+    wall, times = time.time() - t_start, state["times"]
+    print("solver ended (%s): %d frames in %.1f s = %.1f frames/s, step median %.1f ms" % (
+        why, state["frames"], wall, state["frames"] / max(wall, 1e-9), float(np.median(times)) if times else 0.0), flush=True)
+
+
+if __name__ == "__main__":
+    import argparse
+    ap = argparse.ArgumentParser()
+    ap.add_argument("prefix")
+    ap.add_argument("--idle", type=float, default=25.0)
+    ap.add_argument("--mu", type=float, default=0.45)
+    ap.add_argument("--ke", type=float, default=100.0)   # contact stiffness: at 10 (Newton's example) the cloth sank up to 15 mm into the body (zs_contact.out)
+    a = ap.parse_args()
+    solve(a.prefix, a.idle, a.mu, a.ke)
+    os._exit(0)                                             # skip the interpreter's teardown of Warp and CUDA (2 to 10 s)

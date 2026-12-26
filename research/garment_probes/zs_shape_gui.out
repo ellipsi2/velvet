@@ -1,0 +1,126 @@
+Garment Shape in the open Houdini session (22.0.466, pid 72196, empty untitled scene), 2026-11-17.
+The Houdini window was minimised the whole time: nothing below was seen on screen and no mouse input was used.
+The lines are output of houdini_exec calls; the session(...) lines are the printed tuples with their fields named,
+and repeated or irrelevant lines are left out.  Calls marked (thread) ran from a non-main thread, like the Python Shell.
+
+Before: Houdini had been restarted by the user. Without any install call:
+loaded files with garment: ['G:/Dev/HoudiniAI/houdini/otls/garment_tools.hdalc']
+states: ['garment_sew_pick', 'garment_shape_drag']
+shelf <hou.Shelf 'garment'> ['garment_chain', 'garment_workspace']
+(the asset file was rebuilt after that start, so hou.hda.reloadFile and module reloads were needed for garment_shape)
+
+-- garment_tools.make_chain() (thread)
+{'pattern': '/obj/pattern', 'garment': '/obj/garment', ..., 'shape': '/obj/garment/shape', 'out': '/obj/garment/OUT'} frame 40.0
+[('panetab1', '/obj/pattern', True, 'garment_sew_pick'), ('panetab4', '/obj/garment', True, 'sopview')]
+shape errors () () OUT points 1155 [0.0180933, 0.486071, 0.0578998, 0.650641, -0.120231, 0.120001]
+
+-- hou.node("/obj/garment/shape").parm("shape").pressButton() (thread), gpu 17 %, 7015 MiB
+[('panetab1', '/obj/pattern', 'garment_sew_pick'), ('panetab4', '/obj/garment', 'garment_shape_drag')]
+session ('/obj/garment/shape', proc running, client attached, ready 4.29 s, frame 178, cooks 133, draws 76, timer active, error None)
+selected ['/obj/garment/shape']
+
+-- the drag state's onMouseEvent called with made-up events (a second State object on the same node; rays along -z)
+miss -> False | hit -> True grabbed 6 radius 0.03 | drag -> True ngrab 6 frame 856
+frame 1186 | grabbed points moved x by [0.12 0.12 0.12 0.12 0.12 0.12] | y range -0.005..0.611 | edge max 1.469
+release -> True ngrab 0
+1155 points, solver ready after 4.3 s
+not dragging: 19.4 s | solver 44.0 frames/s (step median 23.1 ms) | cooks 33.9 /s | redraws 19.2 /s | timer 54 ticks/s | edge max 1.38 | grabbed 0
+dragging: 7.6 s | solver 43.5 frames/s (step median 23.0 ms) | cooks 34.8 /s | redraws 19.8 /s | timer 59 ticks/s | edge max 1.50 | grabbed 6
+control -> geometry: 2 samples, median 43 ms, 90% 43 ms, max 43 ms
+
+-- leaving the tool: viewer.setCurrentState("select")
+session None | states [('panetab1', 'garment_sew_pick'), ('panetab4', 'select')]
+kept (1155, '1155 943b06a0') | output vs last live frame max 0.00000 | vs drape max 0.0649 | errors () ()
+OUT y 0.005..0.618
+solver process exit code 0 | log: solver ended (quit request): 1766 frames in 40.2 s = 43.9 frames/s, step median 22.4 ms
+
+-- undo, redo, Drape Again (deferred to the main thread, outside an undo group)
+undo stack top: ('Claude', 'Parameter Callback', 'Change Selection')
+after undo: kept False
+after redo: kept True
+Drape Again pressed: kept False
+frame 40.0 | points 1155 1155 | output equals the drape: True | y 0.058..0.651 | warnings ()
+
+-- Edge Length 0.014 on Garment Sew, Drape Again, then Shape in Viewport (thread); gpu before 14 %, 10043 MiB
+frame 40.0 OUT points 5197 errors () ()
+session (5197 points, client attached, ready 5.96 s, frame 112, cooks 86, error None)
+hit True grabbed 25
+drag True
+frame 348 | grabbed moved x 0.12 .. 0.12 | y -0.004..0.611 | edge max 1.741
+release True
+5197 points, solver ready after 6.0 s
+not dragging: 8.1 s | solver 13.8 frames/s (step median 71.0 ms) | cooks 10.7 /s | redraws 8.1 /s | timer 25 ticks/s | edge max 1.54 | grabbed 0
+dragging: 17.8 s | solver 13.3 frames/s (step median 73.5 ms) | cooks 10.8 /s | redraws 8.2 /s | timer 26 ticks/s | edge max 1.74 | grabbed 25
+control -> geometry: 2 samples, median 130 ms, 90% 130 ms, max 130 ms
+gpu 97 %, 10819 MiB   (with the solver running)
+leaving the tool: session None | kept 5197 5197 7bdbbf37 | vs drape max 0.040 m | errors () ()
+(a flipbook picture of the garment view was saved as gui_shape_kept.png; the later window screenshot replaced it)
+
+-- shelf tool Garment Shape: its function garment_tools.shape() (thread) on a second fresh chain, from the state the
+   workspace leaves (Garment Sew selected, Network Editor in /obj/pattern); the shelf button itself was not clicked
+shelf tools ['garment_chain', 'garment_workspace', 'garment_shape']
+/obj/garment/shape frame 40.0 selected ['/obj/pattern/garment_sew'] NE ['/obj/pattern']
+returned /obj/garment/shape
+[('panetab1', '/obj/pattern', 'garment_sew_pick'), ('panetab4', '/obj/garment', 'garment_shape_drag')]
+session ('/obj/garment/shape', client attached, ready 4.91 s, frame 60, cooks 45, error None) | selected ['/obj/garment/shape']
+tool script: import garment_tools / garment_tools.shape()
+
+==== Later the same day, with the Houdini window shown (behind other windows; another program was using the GPU)
+
+-- garment_tools.make_chain() (thread): workspace on screen, frame 40, OUT 1155 points
+-- Garment Sew got a new button, Shape Garment in Viewport (asset file rebuilt, hou.hda.reloadFile).
+-- cua-driver posted a click on that button in the parameter pane: Houdini stopped answering (two houdini_exec
+   calls timed out, the window picture did not change, no session files were written, no modal window existed).
+   A posted Escape key freed it; the callback had not run (session None, selection unchanged).
+-- the same button pressed with parm.pressButton() on the main thread; gpu before: 100 %, 10680 MiB
+[('panetab1', 'garment_sew_pick'), ('panetab4', 'garment_shape_drag')] session /obj/garment/shape selected ['/obj/garment/shape']
+   screen: parameter pane and Network Editor moved to the Garment Shape node (gui_shape_start.png)
+session (client attached, ready 8.84 s, frame 72, cooks 29, draws 26, error None)
+   screen after garment_shape._say(...): large "Drag the cloth" with the cloth icon at the top of the garment view
+-- cua-driver posted drag in the garment view, window pixels (715, 797) -> (857, 775), 5000 ms, 100 steps
+frame 203 ngrab 0 | max move from drape 0.093 m | y 0.006..0.619 | edge max 1.334 | error None
+1155 points, solver ready after 8.8 s
+not dragging: 43.5 s | solver 4.2 frames/s (step median 229.3 ms) | cooks 1.8 /s | redraws 1.5 /s | timer 6 ticks/s | edge max 2.09 | grabbed 0
+dragging: 2.4 s | solver 4.9 frames/s (step median 155.5 ms) | cooks 1.6 /s | redraws 2.5 /s | timer 8 ticks/s | edge max 2.14 | grabbed 5
+control -> geometry: 9 samples, median 596 ms, 90% 1558 ms, max 1698 ms
+   screen: the garment is wider at the hem than before the drag (gui_shape_drag.png); viewport statistics 2.3 fps, 433 ms
+-- a posted Escape key did not leave the tool (state still garment_shape_drag, kept None)
+-- viewer.setCurrentState("view") (not a state name: raised, and the viewer went to 'sopview')
+state sopview | session None
+kept 1155 | output vs last live 0.00000 | vs drape 0.067 | errors () ()
+   screen: the garment view is back in the View tool with the pulled shape, status line "Garment Shape: Shape kept"
+   (gui_shape_kept.png); gpu after: 81 %, 10019 MiB
+solver exit 0
+
+==== Third pass (window shown), after the fixes that pass called for
+
+-- entering from Garment Sew no longer changes the selection (pressButton on the main thread)
+[('panetab1', 'garment_sew_pick'), ('panetab4', 'garment_shape_drag')] session /obj/garment/shape selected ['/obj/pattern/garment_sew']
+session (client attached, ready 5.39 s, frame 205, error None)
+   screen: parameter pane still on Garment Sew with its three buttons, garment view headed "Garment Shape / OUT" (gui_shape_start.png)
+1155 points, solver ready after 5.4 s
+not dragging: 35.6 s | solver 22.8 frames/s (step median 47.6 ms) | cooks 20.2 /s | redraws 15.0 /s | timer 51 ticks/s | edge max 1.38 | grabbed 0
+gpu 96 %, 11369 MiB
+left: select None kept True selected ['/obj/pattern/garment_sew']
+-- pressed again, two window pictures at once: the automatic message shows as "Starting the cloth" (cut at the
+   viewport's width; the text was "Starting the cloth solver...") (gui_shape_starting.png).  Messages shortened after this.
+
+-- messages shortened, modules reloaded; Edge Length 0.0135 (5619 welded points), Drape Again, Shape Garment button
+   screen: the automatic "Drag the cloth" with the icon is whole in the garment view (seen while it faded)
+-- cua-driver posted drag in the garment view, window pixels (710, 802) -> (835, 781), 6000 ms, 120 steps
+frame 31 ngrab 0 | max move from drape 0.048 m | y 0.008..0.620 | edge max 1.52 | error None
+5619 points, solver ready after 7.3 s
+not dragging: 26.5 s | solver 0.9 frames/s (step median 1874.1 ms) | cooks 1.0 /s | redraws 0.9 /s | timer 63 ticks/s | edge max 2.66 | grabbed 0
+dragging: 5.9 s | solver 0.9 frames/s (step median 1316.1 ms) | cooks 0.9 /s | redraws 11.8 /s | timer 28 ticks/s | edge max 2.29 | grabbed 24
+control -> geometry: 71 samples, median 2126 ms, 90% 4329 ms, max 4905 ms
+gpu 99 %, 10648 MiB
+   (solver alone, no Houdini, minutes earlier: zs_contact.py zs_shape_1k.npz 100 -> step 305.5 ms at gpu 100 %, 11322 MiB;
+    the same run at gpu 16 % was 19.7 ms)
+
+==== 2026-11-18, the user's own hand test (reported in chat, not measured here)
+"Esc 누르면 그대로 멈춤. 재시작도 가능."  (Esc stops it as it is; starting again works.)
+Asked whether the speed while dragging was workable, the user answered "쓸 만함" (workable).
+Not reported: which entry point was used, point count, frames per second, GPU load.
+
+After: the test objects /obj/pattern and /obj/garment were deleted, the second Scene View closed, the first set back
+to /obj, frame 1.  The scene is empty as before but is now marked as changed.

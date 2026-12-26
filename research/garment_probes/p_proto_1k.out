@@ -1,0 +1,22 @@
+points 1159, errors () (), neighbours per point avg 5.7 max 10, welded points 108
+start: {'ymin': 0.068, 'ymax': 0.659, 'edge_mean': 1.003, 'edge_max': 1.257, 'inside': 0, 'seam_gap': 0.0}
+
+=== P1 hold and speed after 60 steps (timescale 0.4 like Vellum Brush Settle)
+  substeps  5 iter  20 omega 1.0   14.03 ms/step (median)  {'ymin': -0.024, 'ymax': 0.587, 'edge_mean': 1.013, 'edge_max': 1.677, 'inside': 0, 'seam_gap': 0.0}  errors ()
+  substeps  5 iter  40 omega 1.0   20.24 ms/step (median)  {'ymin': 0.002, 'ymax': 0.604, 'edge_mean': 1.009, 'edge_max': 1.448, 'inside': 0, 'seam_gap': 0.0}  errors ()
+  substeps  5 iter 100 omega 1.0   37.13 ms/step (median)  {'ymin': 0.032, 'ymax': 0.619, 'edge_mean': 1.003, 'edge_max': 1.153, 'inside': 0, 'seam_gap': 0.0}  errors ()
+  substeps  5 iter  40 omega 1.9   20.18 ms/step (median)  {'ymin': 0.022, 'ymax': 0.617, 'edge_mean': 1.005, 'edge_max': 1.229, 'inside': 0, 'seam_gap': 0.0}  errors ()
+  substeps  5 iter 100 omega 1.9   37.44 ms/step (median)  {'ymin': 0.039, 'ymax': 0.626, 'edge_mean': 1.002, 'edge_max': 1.09, 'inside': 0, 'seam_gap': 0.0}  errors ()
+  substeps  1 iter 200 omega 1.9   19.25 ms/step (median)  {'ymin': -1.231, 'ymax': -0.909, 'edge_mean': 1.0, 'edge_max': 1.076, 'inside': 0, 'seam_gap': 0.0}  errors ()
+  substeps 20 iter   2 omega 1.0   11.92 ms/step (median)  {'ymin': 0.003, 'ymax': 0.604, 'edge_mean': 1.008, 'edge_max': 1.448, 'inside': 0, 'seam_gap': 0.0}  errors ()
+  substeps 40 iter   1 omega 1.0   14.75 ms/step (median)  {'ymin': 0.024, 'ymax': 0.616, 'edge_mean': 1.004, 'edge_max': 1.238, 'inside': 0, 'seam_gap': 0.0}  errors ()
+  substeps 40 iter   2 omega 1.0   17.85 ms/step (median)  {'ymin': 0.034, 'ymax': 0.622, 'edge_mean': 1.003, 'edge_max': 1.146, 'inside': 0, 'seam_gap': 0.0}  errors ()
+  substeps 80 iter   1 omega 1.0   23.11 ms/step (median)  {'ymin': 0.043, 'ymax': 0.629, 'edge_mean': 1.001, 'edge_max': 1.079, 'inside': 0, 'seam_gap': 0.0}  errors ()
+  substeps 80 iter   2 omega 1.0   27.35 ms/step (median)  {'ymin': 0.046, 'ymax': 0.637, 'edge_mean': 1.001, 'edge_max': 1.075, 'inside': 0, 'seam_gap': 0.0}  errors ()
+  substeps 160 iter   1 omega 1.0   33.30 ms/step (median)  {'ymin': 0.049, 'ymax': 0.645, 'edge_mean': 1.0, 'edge_max': 1.075, 'inside': 0, 'seam_gap': 0.0}  errors ()
+
+=== P2 pull: hem points pinned to a target that moves 0.25 m in +z, held, then released
+   40 x 2, pull over 20 steps: 11 grabbed points moved 0.250..0.250 m | while held {'ymin': -0.049, 'ymax': 0.579, 'edge_mean': 1.059, 'edge_max': 1.874, 'inside': 0, 'seam_gap': 0.0} | 60 steps after release {'ymin': 0.037, 'ymax': 0.622, 'edge_mean': 1.002, 'edge_max': 1.115, 'inside': 0, 'seam_gap': 0.0} | 19.0 ms/step | errors () ()
+   80 x 2, pull over 20 steps: 11 grabbed points moved 0.250..0.250 m | while held {'ymin': -0.046, 'ymax': 0.582, 'edge_mean': 1.059, 'edge_max': 1.878, 'inside': 0, 'seam_gap': 0.0} | 60 steps after release {'ymin': 0.133, 'ymax': 0.534, 'edge_mean': 1.0, 'edge_max': 1.068, 'inside': 0, 'seam_gap': 0.0} | 28.4 ms/step | errors () ()
+  160 x 1, pull over 20 steps: 11 grabbed points moved 0.250..0.250 m | while held {'ymin': -0.041, 'ymax': 0.585, 'edge_mean': 1.059, 'edge_max': 1.885, 'inside': 0, 'seam_gap': 0.0} | 60 steps after release {'ymin': -0.226, 'ymax': 0.215, 'edge_mean': 1.0, 'edge_max': 1.067, 'inside': 0, 'seam_gap': 0.0} | 35.0 ms/step | errors () ()
+  160 x 1, pull over 60 steps: 11 grabbed points moved 0.250..0.250 m | while held {'ymin': -0.041, 'ymax': 0.585, 'edge_mean': 1.059, 'edge_max': 1.886, 'inside': 0, 'seam_gap': 0.0} | 60 steps after release {'ymin': -0.324, 'ymax': 0.02, 'edge_mean': 1.0, 'edge_max': 1.068, 'inside': 0, 'seam_gap': 0.0} | 34.6 ms/step | errors () ()

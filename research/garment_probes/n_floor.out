@@ -1,0 +1,7 @@
+opencl parms: ['atbinding', 'bindings', 'bindings1_name', 'bindings1_type', 'bindings1_ramp', 'bindings1_rampsize', 'bindings1_input', 'bindings1_volume', 'bindings1_vdbtype', 'bindings1_forcealign', 'bindings1_resolution', 'bindings1_voxelsize']
+points   5625: one cook of the OpenCL SOP  iterations 1: 1.19 ms | 20: 2.10 | 100: 4.45 | 500: 15.47   -> 0.0286 ms per extra iteration (kernel ran: dy -0.000100, expected -0.000100)
+              Solver SOP feedback loop with that OpenCL SOP inside: 2.70 ms per frame (state carried: y -0.06660 after 36 frames, errors ())
+points  22500: one cook of the OpenCL SOP  iterations 1: 1.59 ms | 20: 2.69 | 100: 5.01 | 500: 15.24   -> 0.0274 ms per extra iteration (kernel ran: dy -0.000100, expected -0.000100)
+              Solver SOP feedback loop with that OpenCL SOP inside: 3.78 ms per frame (state carried: y -0.06660 after 36 frames, errors ())
+points  90000: one cook of the OpenCL SOP  iterations 1: 3.14 ms | 20: 3.20 | 100: 7.67 | 500: 18.61   -> 0.0310 ms per extra iteration (kernel ran: dy -0.000100, expected -0.000100)
+              Solver SOP feedback loop with that OpenCL SOP inside: 7.77 ms per frame (state carried: y -0.06660 after 36 frames, errors ())

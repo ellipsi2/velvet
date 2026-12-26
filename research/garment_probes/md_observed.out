@@ -1,0 +1,52 @@
+Marvelous Designer Personal 2026.1.237 (r58920), operated on 2026-11-18 with the user's permission.
+Input: cua-driver in the foreground (real pointer and keys).  Posted (background) input reached neither MD's menu
+actions nor its keys, and there is no posted pointer move, so hover could not be shown in the background.
+MD opened the user's last project by itself; it was left untouched: a new project (Ctrl+N) was made first, all
+of the following was done there, and MD was closed with "No" to the save question.  No screenshots were kept.
+Window screenshots were 1567 px wide for a 2402 px window: 1 screenshot pixel = 1.53 real pixels.
+
+1. Polygon (H)
+   - Placed points are small black dots, lines thin and dark, the point under the pointer is a yellow dot.
+   - The length of EVERY line of the unfinished polygon, the one to the pointer included, is written at the middle
+     of that line, in mm with one decimal and no unit ("746.8", "517.8").  Nothing is written next to the pointer.
+   - Closing: with the pointer 12 real pixels from the first point a click added a new point.  With the pointer 3
+     real pixels from it, the pointer dot sat ON the first point (which turned yellow), the line to it was exactly
+     vertical, and the click closed the polygon.  So the snap distance is between 3 and 12 pixels.
+   - Delete took the last point back.  After closing, the lengths disappear; the panel is white with a dark outline.
+2. Rectangle (S): press, drag, release.  The new panel is shown SELECTED (yellow outline and yellow corner points)
+   and the Property Editor shows it.
+3. Segment Sewing (N)
+   - Already before the first click, the segment under the pointer turns cyan (thick) and carries a notch: a short
+     tick across the line, about a fifth of the segment's length from the end the pointer is nearer to.  Pointer in
+     the upper part of a vertical segment: notch near the top; in the lower part: near the bottom.
+   - Text next to the pointer: "993.5 (993.5 / 0.0)" in red before the first click; with the first half picked and
+     the pointer on the other segment "0.0 (993.5 / 993.5)" in blue; on a shorter segment "246.8 (993.5 / 746.8)"
+     in red.  So the format is: difference (first length / second length), mm, blue up to an inch, red above.
+     Each of the two segments also has its own length at its middle, in black.
+   - With the first half picked: both segments cyan, a notch on each, two dotted cyan lines joining the ends that
+     will meet.  Notches at opposite ends: the dotted lines cross (and the 3D window shows a crossed fan of lines).
+     Notches at the same ends: the lines are parallel.
+   - After the second click the new seam stays highlighted in cyan with its notches, dotted lines and the text.
+   - A segment that is already sewn CAN be clicked again: MD starts another seam on it (the old seam's notch stays,
+     in grey).  One segment can be in several seams.  Esc dropped the unfinished seam.
+4. Edit Sewing (B)
+   - Unselected seams: a grey notch on each half and blue dots at the ends of the sewn segments; grey lines
+     between the panels in the 3D window.
+   - Clicked seam: both halves thick and dark, dotted lines between their ends, the notches, each half's length at
+     its middle, and "0.0 (993.5 / 993.5)" in blue.  The Property Editor shows the seam.
+5. Transform Pattern (A): the clicked panel gets a yellow outline and a dotted box around it, a little larger than
+   the panel, with eight small square handles (corners and middles of the sides), a round handle above the top
+   middle joined to the box by a dotted line (rotation), and a round pivot in the centre with dotted cross lines.
+   Seam notches are not drawn in this tool.  The 3D window shows a move/rotate gizmo on the panel.
+6. Edit Pattern (Z)
+   - Clicked segment: thick yellow, its length at the middle WITH the unit ("746.8 mm"), and the angle at each of
+     its two end points ("90.0°") in green.
+   - Pointer on a point: the point turns blue and a length is written near the pointer.
+   - What is shown WHILE dragging was not seen: a drag is one call, and no picture can be taken during it.
+7. Edit Curvature (C): the top side of the rectangle was pressed at its middle and dragged 50 screenshot pixels up.
+   Result: a smooth symmetric arc between the two unchanged corners whose top is where the pointer was released,
+   i.e. the curve passes through the pointer.  Label "933.2 mm" and the two end angles (142.6°, 142.4°).  No
+   visible point was added on the line.
+
+Not looked at: Free Sewing, M:N, Internal Line, Cut & Sew, Add Point, Edit Curve Point, pins, arrangement points,
+simulation, right-click menus, Shift/Ctrl behaviour, what is drawn during a drag.

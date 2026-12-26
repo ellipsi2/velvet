@@ -1,0 +1,35 @@
+1 outlines: prims 2 types {'BezierCurve'} attribs ['panel']
+2 carve at all breakpoints: prims 12 errors () types {'BezierCurve'} panel kept ['back', 'front']
+  edge index per panel {'front': [0, 1, 2, 3, 4, 5], 'back': [0, 1, 2, 3, 4, 5]}
+  edge lengths {('front', 0): 0.5, ('front', 1): 0.6, ('front', 2): 0.15, ('front', 3): 0.2408, ('front', 4): 0.15, ('front', 5): 0.6, ('back', 0): 0.5, ('back', 1): 0.6, ('back', 2): 0.17, ('back', 3): 0.1681, ('back', 4): 0.17, ('back', 5): 0.6}
+3 sew attrs: errors () {('front', 0): (-1, 17), ('front', 1): (0, 20), ('front', 2): (2, 6), ('front', 3): (-1, 9), ('front', 4): (3, 6), ('front', 5): (1, 20), ('back', 0): (-1, 17), ('back', 1): (0, 20), ('back', 2): (2, 6), ('back', 3): (-1, 6), ('back', 4): (3, 6), ('back', 5): (1, 20)}
+4 resample: errors () prims 12 points per edge {('front', 0): 18, ('front', 1): 21, ('front', 2): 7, ('front', 3): 10, ('front', 4): 7, ('front', 5): 21, ('back', 0): 18, ('back', 1): 21, ('back', 2): 7, ('back', 3): 7, ('back', 4): 7, ('back', 5): 21}
+   seam 0 [('front', 1, 21, 0.6), ('back', 1, 21, 0.6)]
+   seam 1 [('front', 5, 21, 0.6), ('back', 5, 21, 0.6)]
+   seam 2 [('front', 2, 7, 0.15), ('back', 2, 7, 0.17)]
+   seam 3 [('front', 4, 7, 0.15), ('back', 4, 7, 0.17)]
+   Resample SOP segs=7 on Bezier spans: vertices per prim [8] neck lowest y 0.5417 (flat would be 0.6) attribs kept ['seam', 'seamside', 'panel', 'edge', 'segs']
+5 block menus begin.method ('feedback', 'piece', 'metadata', 'input') end.itermethod ('auto', 'pieces', 'count') end.method ('feedback', 'merge') end.class ('primitive', 'point')
+  materialuv vs P [((0.7, 0.0, 0.0), (0.7, 0.0, 0.0)), ((0.034, 0.269, 0.0), (0.034, 0.269, 0.0))]
+  mesh errors () () pts 1179 prims 2201 prim attribs ['seam', 'seamside', 'panel', 'edge', 'segs'] point attribs ['patch', 'materialuv', 'P', 'uv', 'pattern']
+  groups {'back_e0': 18, 'back_e1': 21, 'back_e2': 7, 'back_e3': 7, 'back_e4': 7, 'back_e5': 21, 'front_e0': 18, 'front_e1': 21, 'front_e2': 7, 'front_e3': 10, 'front_e4': 7, 'front_e5': 21}
+  area by patch {'front': 0.2921, 'back': 0.2977}
+   seam 0 front_e1 21 <-> back_e1 21
+   seam 1 front_e5 21 <-> back_e5 21
+   seam 2 front_e2 7 <-> back_e2 7
+   seam 3 front_e4 7 <-> back_e4 7
+  SEAM COUNTS EQUAL: True
+6 constraints 6603 distance 3378
+   group '@panel=front' restricts constraints: 3282 of 6603 ()
+7 arrange: z per panel {'front': [0.2], 'back': [-0.2]} () ()
+  body prims 1560
+8 drape: 60 frames, 0.126 s/frame after warmup, errors () warnings ()
+   seam 0 21 21 max gap 0.00000
+   seam 1 21 21 max gap 0.00000
+   seam 2 7 7 max gap 0.00000
+   seam 3 7 7 max gap 0.00000
+  edge length / rest: mean 1.003 min 0.903 max 1.168
+  min implicit distance to body 1.033 (>=1 is outside) bbox y 0.066..0.658 z -0.120..0.121
+  attribs kept through drape: point ['weld', 'pattern', 'uv'] prim ['panel']
+9 post-process: pts 1179 -> 1125 uv kept True ()
+DONE saved prototype.hiplc

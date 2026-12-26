@@ -1,0 +1,77 @@
+
+=== D0 OpenCL device, Curve SOP 2.0 output
+OpenCL API in hou: ['OpenCLDevice', 'openCLDeviceType', 'opencl']
+hou.opencl: ['devices', 'this', 'thisown']
+   devices(CPU) -> {'driverVersion': '6.4.0.37', 'label': '0: AMD Ryzen 9 3900X 12-Core Processor            ', 'number': 0, 'platformVendor': 'Intel(R) Corporation', 'vendor': 'Intel(R) Corporation'}
+   devices(GPU) -> {'driverVersion': '610.88', 'label': '0: NVIDIA GeForce RTX 3080 Ti', 'number': 0, 'platformVendor': 'NVIDIA Corporation', 'vendor': 'NVIDIA Corporation'}
+env {'HOUDINI_OCL_DEVICETYPE': None, 'HOUDINI_OCL_VENDOR': None, 'HOUDINI_OCL_DEVICENUMBER': None}
+Curve SOP 2.0 defaults: outputtype bezier of ('polygon', 'nurbs', 'bezier'), order 4, mode 1 of ('BUTTONS_curve_mode_select', 'BUTTONS_curve_mode_draw', 'BUTTONS_curve_mode_auto', 'SOP_twist')
+outlines piped through Curve SOP 2.0: prims 2 types {'BezierCurve'} prim attribs ['panel'] point attribs ['P'] errors ()
+Carve after Curve SOP: prims 12 (12 = one per edge)
+Carve on a closed 6-vertex polygon: prims 6 vertices per prim [2] ()
+PolyCut menus: type ('points', 'edges') strategy ('remove', 'cut')
+PolyCut (cut at every point) on the polygon: prims 1 vertices per prim [6] ()
+    (1.4 s)
+
+=== D1 anchor-based seams, stable group names, Drape driven by channel references
+sew errors () | seam attrs on edges [('back', 1, 0, 1, 0), ('back', 2, 2, 1, 0), ('back', 4, 3, 1, 0), ('back', 5, 1, 1, 0), ('front', 1, 0, 0, 0), ('front', 2, 2, 0, 0), ('front', 4, 3, 0, 0), ('front', 5, 1, 0, 0)]
+mesh pts 1159 errors () () numseams 4
+   seam0: front_e1 <-> back_e1 ordered True, 21/21 pts, A pattern x 0.5..0.5, B pattern x 1.2..1.2, max pairing error 0.0000
+   seam1: front_e5 <-> back_e5 ordered True, 21/21 pts, A pattern x 0.0..0.0, B pattern x 0.7..0.7, max pairing error 0.0000
+   seam2: front_e2 <-> back_e2 ordered True, 7/7 pts, A pattern x 0.35..0.5, B pattern x 1.03..1.2, max pairing error 0.0200
+   seam3: front_e4 <-> back_e4 ordered True, 7/7 pts, A pattern x 0.0..0.15, B pattern x 0.7..0.87, max pairing error 0.0200
+drape slots: numseam 16 enabled [1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+drape slot 1..5 group parms evaluate to [('front_e1', 'back_e1'), ('front_e5', 'back_e5'), ('front_e2', 'back_e2'), ('front_e4', 'back_e4'), ('', '')] | raw `details("../panel_on_prims", "seam0_a")`
+drape f60: edge/rest mean 1.003 min 0.912 max 1.313 | max seam gap 0.00000 | points inside body mesh 0 (max depth 0.0000 m) | 0.37 s/frame | errors () warnings ()
+welded points 54
+    (24.0 s)
+
+=== D2 knot inserted upstream: do the seams stay on the same edges?
+edges per panel 6 -> 7 ; sewn edge indices before [('back', 1), ('back', 2), ('back', 4), ('back', 5), ('front', 1), ('front', 2), ('front', 4), ('front', 5)]
+                          sewn edge indices after  [('back', 2), ('back', 3), ('back', 5), ('back', 6), ('front', 2), ('front', 3), ('front', 5), ('front', 6)]
+   seam0: front_e2 <-> back_e2 ordered True, 21/21 pts, A pattern x 0.5..0.5, B pattern x 1.2..1.2, max pairing error 0.0000
+   seam1: front_e6 <-> back_e6 ordered True, 21/21 pts, A pattern x 0.0..0.0, B pattern x 0.7..0.7, max pairing error 0.0000
+   seam2: front_e3 <-> back_e3 ordered True, 7/7 pts, A pattern x 0.35..0.5, B pattern x 1.03..1.2, max pairing error 0.0200
+   seam3: front_e5 <-> back_e5 ordered True, 7/7 pts, A pattern x 0.0..0.15, B pattern x 0.7..0.87, max pairing error 0.0200
+drape f60 (Sew and Drape untouched): edge/rest mean 1.003 min 0.883 max 1.276 | max seam gap 0.00000 | points inside body mesh 2 (max depth 0.0066 m) ()
+    (22.4 s)
+
+=== D3 mirrored panel: seam direction
+Mirror reversenml=1: panels ['front', 'front_m'], edges reversed by Sew [], errors () ()
+   seam0: front_e1 <-> front_m_e0 ordered True, 21/21 pts, A pattern x 0.5..0.5, B pattern x 1.2..1.2, max pairing error 0.0000
+   seam1: front_e5 <-> front_m_e4 ordered True, 21/21 pts, A pattern x 0.0..0.0, B pattern x 0.7..0.7, max pairing error 0.0000
+   seam2: front_e2 <-> front_m_e1 ordered True, 7/7 pts, A pattern x 0.35..0.5, B pattern x 1.05..1.2, max pairing error 0.0000
+   seam3: front_e4 <-> front_m_e3 ordered True, 7/7 pts, A pattern x 0.0..0.15, B pattern x 0.7..0.85, max pairing error 0.0000
+   drape f40: edge/rest mean 1.003 min 0.934 max 1.266 | max seam gap 0.00000 | points inside body mesh 1 (max depth 0.0010 m) ()
+Mirror reversenml=0: panels ['front', 'front_m'], edges reversed by Sew [('front_m', 1), ('front_m', 2), ('front_m', 4), ('front_m', 5)], errors () ()
+   seam0: front_e1 <-> front_m_e5 ordered True, 21/21 pts, A pattern x 0.5..0.5, B pattern x 1.2..1.2, max pairing error 0.0000
+   seam1: front_e5 <-> front_m_e1 ordered True, 21/21 pts, A pattern x 0.0..0.0, B pattern x 0.7..0.7, max pairing error 0.0000
+   seam2: front_e2 <-> front_m_e4 ordered True, 7/7 pts, A pattern x 0.35..0.5, B pattern x 1.05..1.2, max pairing error 0.0000
+   seam3: front_e4 <-> front_m_e2 ordered True, 7/7 pts, A pattern x 0.0..0.15, B pattern x 0.7..0.85, max pairing error 0.0000
+   drape f40: edge/rest mean 1.004 min 0.945 max 1.195 | max seam gap 0.00000 | points inside body mesh 2 (max depth 0.0027 m) ()
+    (35.3 s)
+
+=== D4 parametric: outline width from bbox() of the body mesh
+body mesh x size 0.380 -> front panel width 0.4996, pts 1165, errors ()
+   seam0: front_e1 <-> back_e1 ordered True, 21/21 pts, A pattern x 0.5..0.5, B pattern x 1.2..1.2
+   seam1: front_e5 <-> back_e5 ordered True, 21/21 pts, A pattern x 0.0..0.0, B pattern x 0.7..0.7
+   seam2: front_e2 <-> back_e2 ordered True, 7/7 pts, A pattern x 0.35..0.5, B pattern x 1.03..1.2
+   seam3: front_e4 <-> back_e4 ordered True, 7/7 pts, A pattern x 0.0..0.15, B pattern x 0.7..0.87
+body mesh x size 0.480 -> front panel width 0.6311, pts 1470, errors ()
+   seam0: front_e1 <-> back_e1 ordered True, 21/21 pts, A pattern x 0.63..0.63, B pattern x 1.51..1.51
+   seam1: front_e5 <-> back_e5 ordered True, 21/21 pts, A pattern x 0.0..0.0, B pattern x 0.88..0.88
+   seam2: front_e2 <-> back_e2 ordered True, 9/9 pts, A pattern x 0.44..0.63, B pattern x 1.3..1.51
+   seam3: front_e4 <-> back_e4 ordered True, 9/9 pts, A pattern x 0.0..0.19, B pattern x 0.88..1.1
+width ratio 1.2632, body size ratio 1.2632
+    (0.7 s)
+
+=== D5 pull: pinned hem points dragged away from the sewn garment
+pin menus: pintype ('hard', 'stopped', 'soft') | matchanimation default 0
+pin grouptype menu ('prims', 'points', 'edges')
+pin constraints created: ['bend', 'distance'] | pintype hard
+pin type soft: constraint types ['bend', 'distance', 'pin', 'pinorient'] | target at frame 40 moved 0.250 m | tz 0.25 frame 40.0 group grab points () ()
+grabbed 11 hem points, pulled 0.25 m in +z: they moved 0.236..0.249 m
+after pull: edge/rest mean 1.071 min 0.802 max 1.982 | max seam gap 0.00000 | points inside body mesh 0 (max depth 0.0000 m) | edge/rest next to the grabbed points max 1.757 | errors ()
+    (36.4 s)
+
+DONE saved prototype_v2.hiplc

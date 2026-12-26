@@ -1,0 +1,32 @@
+OpenCL device in use: 0.0 | HOUDINI_OCL_DEVICETYPE = None
+points 1159, drape 40 frames 17.2 s
+start: {'ymin': 0.068, 'ymax': 0.659, 'edge_mean': 1.003, 'edge_max': 1.257, 'inside': 0, 'seam_gap': 0.0}
+
+=== M1 brush step time (ms), Dense Volume, self collisions off; median of 3 x 8 steps
+ substeps   niter=5    niter=10   niter=20   niter=40 
+        1      72.0      74.7      80.8      91.9 
+        2     105.7     110.4     118.0     143.4 
+        5     180.8     199.1     209.6      76.4 
+slopes: 0.57 ms per constraint iteration, 69.1 ms per substep besides iterations; 5 substeps x 20 iter predicted 403 ms, measured 210 ms
+
+=== M2 per-step log, Dense Volume, self off, 1 substep, 20 iterations (the setting that 'fell')
+  step   0  {'ymin': 0.068, 'ymax': 0.659, 'edge_mean': 1.003, 'edge_max': 1.257, 'inside': 0, 'seam_gap': 0.0}
+  step   1  {'ymin': 0.067, 'ymax': 0.658, 'edge_mean': 1.002, 'edge_max': 1.114, 'inside': 0, 'seam_gap': 0.0}
+  step   2  {'ymin': 0.064, 'ymax': 0.655, 'edge_mean': 1.003, 'edge_max': 1.11, 'inside': 0, 'seam_gap': 0.0}
+  step   3  {'ymin': 0.06, 'ymax': 0.651, 'edge_mean': 1.004, 'edge_max': 1.147, 'inside': 0, 'seam_gap': 0.0}
+  step   5  {'ymin': 0.048, 'ymax': 0.637, 'edge_mean': 1.006, 'edge_max': 1.252, 'inside': 0, 'seam_gap': 0.0}
+  step   8  {'ymin': 0.023, 'ymax': 0.622, 'edge_mean': 1.012, 'edge_max': 1.439, 'inside': 0, 'seam_gap': 0.0}
+  step  12  {'ymin': -0.007, 'ymax': 0.606, 'edge_mean': 1.02, 'edge_max': 1.722, 'inside': 0, 'seam_gap': 0.0}
+  step  16  {'ymin': -0.021, 'ymax': 0.605, 'edge_mean': 1.025, 'edge_max': 1.799, 'inside': 0, 'seam_gap': 0.0}
+  step  20  {'ymin': -0.016, 'ymax': 0.604, 'edge_mean': 1.022, 'edge_max': 1.767, 'inside': 0, 'seam_gap': 0.0}
+  step  30  {'ymin': -0.009, 'ymax': 0.604, 'edge_mean': 1.019, 'edge_max': 1.761, 'inside': 0, 'seam_gap': 0.0}
+  step  40  {'ymin': -0.008, 'ymax': 0.605, 'edge_mean': 1.019, 'edge_max': 1.76, 'inside': 0, 'seam_gap': 0.0}
+  step  60  {'ymin': -0.008, 'ymax': 0.605, 'edge_mean': 1.019, 'edge_max': 1.76, 'inside': 0, 'seam_gap': 0.0}
+
+=== M3 hold test after 60 steps: 5 substeps with fewer iterations, and 2 substeps with more
+  volume   substeps 5 niter 5      57.4 ms/step  {'ymin': 0.053, 'ymax': 0.641, 'edge_mean': 1.005, 'edge_max': 1.159, 'inside': 0, 'seam_gap': 0.0}  errors ()
+  volume   substeps 5 niter 10     69.2 ms/step  {'ymin': 0.063, 'ymax': 0.656, 'edge_mean': 1.003, 'edge_max': 1.108, 'inside': 0, 'seam_gap': 0.0}  errors ()
+  volume   substeps 5 niter 20     56.7 ms/step  {'ymin': 0.068, 'ymax': 0.661, 'edge_mean': 1.003, 'edge_max': 1.114, 'inside': 0, 'seam_gap': 0.0}  errors ()
+  volume   substeps 2 niter 40     39.8 ms/step  {'ymin': 0.061, 'ymax': 0.653, 'edge_mean': 1.004, 'edge_max': 1.117, 'inside': 0, 'seam_gap': 0.0}  errors ()
+  volume   substeps 1 niter 100    57.2 ms/step  {'ymin': 0.043, 'ymax': 0.637, 'edge_mean': 1.006, 'edge_max': 1.28, 'inside': 0, 'seam_gap': 0.0}  errors ()
+  polygon  substeps 5 niter 10     52.7 ms/step  {'ymin': 0.062, 'ymax': 0.655, 'edge_mean': 1.003, 'edge_max': 1.107, 'inside': 0, 'seam_gap': 0.0}  errors ()

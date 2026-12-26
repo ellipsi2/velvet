@@ -1,0 +1,17 @@
+gpu 9 %, 7584 MiB | mesh points 1209
+defaults (as the chain runs now)             40 frames  7.06 s | first two 2.13 s | later 0.130 s/frame | points 1155 y 0.058..0.651 | edge max 1.19 | inside body 0 | 
+defaults again (run-to-run spread)           40 frames  0.09 s | first two 0.01 s | later 0.002 s/frame | points 1155 y 0.058..0.651 | edge max 1.19 | inside body 0 | 
+constraint iterations 50                     40 frames  4.27 s | first two 0.42 s | later 0.101 s/frame | points 1155 y 0.047..0.646 | edge max 1.19 | inside body 0 | 
+constraint iterations 25                     40 frames  4.29 s | first two 0.40 s | later 0.102 s/frame | points 1155 y 0.039..0.641 | edge max 1.18 | inside body 0 | 
+self collisions off                          40 frames  3.39 s | first two 0.37 s | later 0.079 s/frame | points 1155 y 0.059..0.653 | edge max 1.06 | inside body 0 | 
+resolve all collisions off                   40 frames  4.76 s | first two 0.43 s | later 0.114 s/frame | points 1155 y 0.057..0.650 | edge max 1.20 | inside body 0 | 
+collision passes 4, post 1                   40 frames  3.90 s | first two 0.41 s | later 0.092 s/frame | points 1155 y 0.051..0.646 | edge max 1.17 | inside body 0 | 
+iter 25 + self off + resolve off             40 frames  2.76 s | first two 0.38 s | later 0.063 s/frame | points 1155 y 0.041..0.642 | edge max 1.17 | inside body 0 | 
+same, 25 frames                              25 frames  1.92 s | first two 0.37 s | later 0.068 s/frame | points 1155 y 0.051..0.647 | edge max 1.07 | inside body 0 | 
+same, weld delay 5, 20 frames                20 frames  1.85 s | first two 0.40 s | later 0.081 s/frame | points 1155 y 0.043..0.643 | edge max 1.14 | inside body 0 | 
+same, time scale 0.5, weld 4, 16 frames      16 frames  1.42 s | first two 0.36 s | later 0.076 s/frame | points 1155 y -0.037..0.603 | edge max 1.79 | inside body 0 | 
+same, time scale 1.0, weld 3, 10 frames      10 frames  1.12 s | first two 0.34 s | later 0.097 s/frame | points 1155 y -0.181..0.524 | edge max 2.72 | inside body 4 | 
+defaults, time scale 0.5, weld 4, 16 frames  16 frames  2.22 s | first two 0.43 s | later 0.128 s/frame | points 1155 y 0.020..0.627 | edge max 1.54 | inside body 0 | 
+defaults, time scale 1.0, weld 3, 10 frames  10 frames  1.64 s | first two 0.45 s | later 0.149 s/frame | points 1155 y -0.053..0.586 | edge max 2.24 | inside body 6 | 
+defaults (bracket)                           40 frames  4.89 s | first two 0.43 s | later 0.117 s/frame | points 1155 y 0.058..0.651 | edge max 1.19 | inside body 0 | 
+gpu 10 %, 7748 MiB

@@ -1,0 +1,135 @@
+ 260             cooknode = None
+ 261         if cooknode:
+ 262             cooknode.cook(force=True, frame_range = (1, 2))
+ 263         hou.ui.removeEventLoopCallback(self._doCompile)
+ 264 
+ 265     def onEnter(self, kwargs):
+ 266         """ Start of state
+ 267         """
+ 268         node = kwargs['node']
+ 279             sv = self.scene_viewer
+ 280             if sv:
+ 281                 sv.flashMessage("COMMON_opencl", "Compiling OpenCL Kernels...")
+ 282             hou.ui.addEventLoopCallback(self._doCompile)
+ 283 
+ 284         state_parms = kwargs['state_parms']
+ 285         rad = self.radiusParm(node).eval()
+ 286         
+ 287         node.addParmCallback(self.updateParmInfo, ('radius', 'screenradius', 'strength'))
+ 353         self.cursor.hide()
+ 354 	
+ 355     def onResume(self, kwargs):
+ 356         """ Called whenever the state is resumes from an interruption,
+ 357             such as by switching back from a volatile state.
+ 358         """
+ 359         node = kwargs['node']
+ 360 
+ 361         self.cursor.show()
+ 370         hou.ui._setActiveRadialMenu("vellumbrush")
+ 371 
+ 372     def onInterrupt(self, kwargs):
+ 373         """ Called whenever the state is temporary interrupted,
+ 374             such as by switching to a volatile state.
+ 375         """
+ 376         self.cursor.hide()
+ 377 
+ 378         # Enable cook selection before we enter select state, so that
+ 379         # it picks up the pinned points as the initial selection
+ 380         next_state = kwargs['interrupt_state']
+ 381         node = kwargs['node']
+ 382         if next_state == 'select':
+ 383             self.setCookSelectionVisible(node, True)
+ 384 
+ 385         if self._prev_radial_menu is not None:
+ 484             if ui_event.device().isKeyUp():
+ 485                 self.remove_handle_key_pressed = False
+ 486 
+ 487     def onMouseEvent(self, kwargs):
+ 488         """ Process mouse events
+ 489         """
+ 490         
+ 491         result = False
+ 492         with hou.undos.disabler():
+1017         if menu_item == 'simmode_settle':
+1018             with hou.undos.group('Toggle Simulation Mode'):
+1019                 _toggle(node, 'simmode')
+1020                 # livesim depends on simmode, so update our live setting.
+1021                 self.setIsLive(liveSimParm(node).evalAsInt())
+1022         if menu_item == 'simmode_live':
+1023             self.toggleLiveSim(node)
+1024         if menu_item == 'simmode_blend':
+1025             setNewRestState(node)
+1200 class HandleManager:
+1201     """
+1202     The handles code is a bit convoluted, so I'll do my best to explain it here.
+1203     The handles are stored as a dict detail attribute on the stashed geometry.
+1204     When handles are added or removed, this dictionary is updated.
+1205 
+1206     However, note that the handles are sometimes updated from the python state
+1207     and sometimes from inside the vellum brush network itself, depending on
+1208     performance requirements. There are two main code paths where handles
+1225         After the user has added pinned points, the python state queries some
+1226         dead paths in the node network to determine which pinned points need
+1227         handles added. setHandlePointDict() is called to forcibly override
+1228         the handle dict that is stashed. It uses a flag in the parameters
+1229         to tell the network it wants to override the dictionary.
+1230 
+1231 
+1232     Other than that, two notable functions are:
+1233         refreshAllHandlesVisibility() which is called to keep the python
+1265 
+1266     def onEnter(self, node):
+1267         node.addParmCallback(self.refreshAllHandlesVisibility, (
+1268             'handle_enabled', 'clothstash', 'handle_globalvisible'
+1269         ))
+1270 
+1271         self.refreshAllHandlesVisibility(node=node)
+1272         self.refreshAllHandlesRotation(node)
+1273         self.refreshGlobalHandleVisibility(node=node)
+1636 
+1637 class ResetSimFrameUndoClass():
+1638     def __init__(self, node, islive):
+1639         self.parm = node.parm('simframe')
+1640         self.islive = islive
+1641 
+1642     def undo(self):
+1643         self.parm.set(1)
+1644         # Update the Live Simulation state if needed
+1687     return rotation
+1688 
+1689 def liveSimParm(node):
+1690     return node.parm('livesim_' + node.parm('simmode').evalAsString())
+1691 
+1692 def tickSim(node, rundynamics=True):
+1693     with hou.undos.disabler():
+1694         _tickSim(node, rundynamics)
+1695 
+1697     """ Moves simulation forward one frame.
+1698     """
+1699     node.parm('omitdynamics').set(not rundynamics)
+1700     frame = node.parm('simframe').evalAsInt()
+1701     frame = frame + 1
+1702     node.parm('simframe').set(frame)
+1703     try:
+1704         node.cook()
+1705     except hou.Error:
+1706         msg = 'Cook Error: Please press Reset All Changes to reset the simulation.'
+1707         hou.ui.displayMessage(msg, title = "Vellum Brush", severity=hou.severityType.Error,
+1758             con = node.node('CONSTRAINTS').geometry()
+1759             con.freeze(True, True)
+1760 
+1761         node.parm('clothstash').set(cloth)
+1762         node.parm('constraintstash').set(con)
+1763         # Clear is True when called by Reset All Changes button.
+1764         if clear:
+1765             # Turn off settle mode and rewind.
+1766             resetHandles()
+1767             node.parm('simmode').set('damped')
+1768             node.parm('simframe').set(1)
+1769             node.parm('clothstashfile').set('')
+1770             node.parm('constraintstashfile').set('')
+1771             node.parm('handle_draggedpoint').set(-1)
+1772             updateIsLive()
+1773         else:
+1774             # If not clearing, do not immediately reset the sim frame,
+1775             # but ensure if we undo we reset it.

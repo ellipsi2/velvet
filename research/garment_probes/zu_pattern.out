@@ -1,0 +1,49 @@
+types ['garment_pattern', 'garment_sew']
+
+-- P1 output contract, against the Add-node chain
+edges 12 12 same panel / edge / length: True
+attributes ['edge', 'edgeid', 'panel'] edge ids [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+points per edge [76, 77, 101, 251, 252, 301] errors ()
+
+-- P2 sewing by edge id
+seams [(0, 0, 'front', 1, 0), (0, 1, 'back', 1, 0), (1, 0, 'front', 5, 0), (1, 1, 'back', 5, 0), (2, 0, 'front', 2, 0), (2, 1, 'back', 2, 0), (3, 0, 'front', 4, 0), (3, 1, 'back', 4, 0)]
+same as by position: True errors () ()
+mesh points 1209 1209 numseams 4 4
+
+-- P3 drape, 40 frames (points, y min, y max)
+pattern node: (1155, 0.058, 0.651)  Add nodes: (1155, 0.058, 0.651)
+
+-- P4 one point moved (the moves of zt_seam_identity.out); front ids: 1 (0,0) 2 (0.5,0) 3 (0.5,0.6) 4 (0.35,0.6) 5 (0.15,0.6) 6 (0,0.6)
+hem right corner out 0.3 / down 0.2      same edges and directions: True  errors () warnings []
+hem right corner far out 1.0             same edges and directions: True  errors () warnings ['seam 1: edge lengths 1.166 and 0.600 differ by more than 1']
+hem left corner down 0.6                 same edges and directions: True  errors () warnings ['seam 2: edge lengths 1.200 and 0.600 differ by more than 1']
+shoulder tip up 0.3                      same edges and directions: True  errors () warnings ['seam 3: edge lengths 0.335 and 0.150 differ by more than 1']
+neck point up 0.4                        same edges and directions: True  errors () warnings ['seam 3: edge lengths 0.427 and 0.150 differ by more than 1']
+restored True
+
+-- P5 a sewn corner deleted (front shoulder tip, id 3: the shoulder edge 3 is gone, the side edge 2 now ends at id 4)
+seams [(0, 0, 'front', 1, 0), (0, 1, 'back', 1, 0), (1, 0, 'front', 4, 0), (1, 1, 'back', 5, 0), (3, 0, 'front', 3, 0), (3, 1, 'back', 4, 0)]
+errors () warnings ('seam 3: its edge was deleted from the pattern; the seam is ignored',)
+mesh errors () numseams 3 edge ids [1, 2, 4, 5, 6]
+put back: True
+
+-- P6 a point added on a sewn edge (front side, id 2 -> 3), and P7 a curve point on the hem
+seams [(0, 0, 'front', 1, 0), (0, 1, 'back', 1, 0), (1, 0, 'front', 6, 0), (1, 1, 'back', 5, 0), (2, 0, 'front', 3, 0), (2, 1, 'back', 2, 0), (3, 0, 'front', 5, 0), (3, 1, 'back', 4, 0)]
+warnings ('seam 1: edge lengths 0.300 and 0.600 differ by more than 1.5x',) front edges [(1, 0.5), (2, 0.3), (13, 0.3), (3, 0.15), (4, 0.2), (5, 0.15), (6, 0.6)]
+hem with a curve point 5 cm below its middle: length 0.5111 (straight 0.5), edges of front 7, seams unchanged True
+mesh errors () mesh points 1234
+
+-- P8 add_panel: clockwise input is stored counter-clockwise, names are unique
+names ['front', 'back', 'panel1', 'front1'] areas [0.3125, 0.3, 0.12, 0.02]
+edges now 20 errors () ()
+
+-- P9 saved with the scene
+same after save and load: True seams 4
+
+-- P10 hold=True: the garment reads the pattern through a Stash node that is refreshed only when it is simulated
+garment nodes ['from_pattern', 'pattern_at_simulate', 'cloth', 'place_front', 'place_back', 'body_placeholder', 'drape', 'last_drape', 'last_in_pattern_space', 'start_from_last_drape', 'stretch_check', 'shape', 'OUT']
+first drape (1155, 0.059, 0.653)
+after a seam and a point edit: mesh numseams 5 | Drape slots on 4 | stash / drape need a cook (False, False) | cook counts unchanged True
+garment still (1155,)
+_restash pressed 1 | Drape slots on 5
+second drape (1137, -0.028, 0.588) errors ()

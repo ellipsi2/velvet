@@ -1,0 +1,22 @@
+PLANE MENU ('xy', 'yz', 'zx')
+A(resample off) pts 190 prims 344 area 0.2500 groups {'A_seam0': 11, 'A_seam1': 7, 'A_seam2': 11, 'A_seam3': 9} warn ()
+    A_seam0 11 first (0.0, 0.0, 0.0) last (0.0, 0.5, 0.0) ordered? True
+    A_seam1 7 first (0.0, 0.5, 0.0) last (0.5, 0.5, 0.0) ordered? True
+    A_seam2 11 first (0.5, 0.5, 0.0) last (0.5, 0.0, 0.0) ordered? True
+    A_seam3 9 first (0.5, 0.0, 0.0) last (0.0, 0.0, 0.0) ordered? True
+A2(resample on) pts 185 prims 327 area 0.2500 groups {'A2_seam0': 11, 'A2_seam1': 11, 'A2_seam2': 12, 'A2_seam3': 11} warn ()
+B hole (full area 0.25, with hole 0.24) pts 181 prims 326 area 0.2500 groups {'H_seam0': 11, 'H_seam1': 7, 'H_seam2': 11, 'H_seam3': 9, 'H_seam4': 3, 'H_seam5': 3, 'H_seam6': 3, 'H_seam7': 3} warn ()
+B internal open line pts 190 prims 344 area 0.2500 groups {'L_seam0': 11, 'L_seam1': 7, 'L_seam2': 11, 'L_seam3': 9, 'L_seam4': 7} warn ()
+C constraints prims 2064 prim attribs ['constraint_tag', 'type', 'restlength', 'stiffness', 'dampingratio', 'restlengthorig']
+C restlength kept by separate constraint stream: True
+drape_equal per-frame after warmup 0.251s
+drape_equal weldframe 10 cook 12.9s errors () warn ()
+   seam PA_seam0 11 <-> PB_seam0 11 max gap 0.00000
+   seam PA_seam2 11 <-> PB_seam2 11 max gap 0.00000
+   welded pts 22 of 380
+   postprocess applied welds: pts 380 -> 358 ()
+drape_unequal_11v7 per-frame after warmup 0.252s
+drape_unequal_11v7 weldframe 10 cook 11.8s errors () warn ()
+   seam PA_seam0 11 <-> PB_seam1 7 max gap 0.00000
+   welded pts 7 of 380
+DONE

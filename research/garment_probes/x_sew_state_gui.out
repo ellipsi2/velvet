@@ -1,0 +1,15 @@
+state garment_sew_pick | seams 4 [('front', (1.0, 0.25), 'back', (1.0, 0.25)), ('front', (0.0, 0.25), 'back', (0.0, 0.25)), ('front', (0.925, 1.0), 'back', (0.925, 1.0)), ('front', (0.075, 1.0), 'back', (0.075, 1.0))] | sew errors () warnings () | mesh numseams 4 [('front_e1', 'back_e1'), ('front_e5', 'back_e5'), ('front_e2', 'back_e2'), ('front_e4', 'back_e4')] | drape slots enabled 4 | rev flags [('back', 1, 0), ('back', 2, 0), ('back', 4, 0), ('back', 5, 0), ('front', 1, 0), ('front', 2, 0), ('front', 4, 0), ('front', 5, 0)]
+after clicking a sewn edge, the front hem twice, then the back hem: seams 5, last ('front', (0.75, 0.0), 'back', (0.75, 0.0)), sew errors (), mesh seam ('front_e0', 'back_e0') | undo stack top: ('Claude', 'Garment Sew: add seam')
+after one undo (Ctrl+Z equivalent): seams 4
+drape f40 with the clicked seams: [(21, 21, 0.0), (21, 21, 0.0), (7, 7, 0.0), (7, 7, 0.0)] | OUT pts 1155, y 0.058..0.651 | errors ()
+button route from a perspective viewer with other objects shown: seams 1 [('front', (1.0, 0.25), 'back', (1.0, 0.25))]
+after leaving the tool: view Perspective, state select
+display on Sew + enterCurrentNodeState: state garment_sew_pick, view Front
+Enter-side route (onEnter): seams 2, last ('front', (0.0, 0.25), 'back', (0.0, 0.25))
+left: view Perspective, state select, seams 4, mesh numseams 4
+T-shirt with sleeves, 20 posted clicks through the Pick Seams button:
+seams by clicks: 10 (expected 10) | differ from the headless anchors (tolerance 0.02): [] | sew errors () warnings () | mesh seam pairs [('front_e1', 'back_e1'), ('front_e7', 'back_e7'), ('front_e3', 'back_e3'), ('front_e5', 'back_e5'), ('sleeve_r_e1', 'sleeve_r_e4'), ('sleeve_r_e2', 'front_e2'), ('sleeve_r_e3', 'back_e2'), ('sleeve_l_e1', 'sleeve_l_e4'), ('sleeve_l_e2', 'front_e6'), ('sleeve_l_e3', 'back_e6')]
+GUI drape f60 in 22.6 s: max seam gap over 10 seams 0.00000 | edge/rest mean 1.003 min 0.768 max 1.420 | bbox x -0.096..0.620 y 0.071..0.657 z -0.120..0.120 | welded points 78 | after Apply Welds 1280 points | drape errors ()
+workspace made by the user's line (run from a non-main thread): clicked front hem and back hem in the pattern view -> seams 5, last ('front', (0.75, 0.0), 'back', (0.75, 0.0)) | sew errors () | frame 60, drape recooked in 0.0 s, seam gaps [0.0, 0.0, 0.0, 0.0, 0.2403] | pattern viewer state ['garment_sew_pick', 'select']
+seam added by two clicks with the automatic re-drape: seams 6, frame 60, seam gaps [0.0, 0.0, 0.0, 0.0, 0.2403, 0.07477], drape errors ()
+shoulder seam removed in the parameters, then added again by two clicks (automatic re-drape): seams 4, last ('front', (0.075, 1.0), 'back', (0.075, 1.0)) | frame 60.0 | drape timer active False | seam gaps [0.0, 0.0, 0.0, 0.0] | OUT y 0.058..0.651

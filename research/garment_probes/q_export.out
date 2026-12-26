@@ -1,0 +1,4 @@
+body: 1522 points, 3040 triangles
+m300: unwelded points 1159 -> welded 1105, triangles 2161, pattern verts 1159, grab points 11, edge/rest mean 1.003 max 1.257, y 0.068..0.659
+m135: unwelded points 5642 -> welded 5524, triangles 10941, pattern verts 5642, grab points 50, edge/rest mean 1.006 max 1.621, y 0.034..0.626
+m68: unwelded points 21835 -> welded 21604, triangles 42999, pattern verts 21835, grab points 188, edge/rest mean 1.021 max 3.041, y -0.045..0.572

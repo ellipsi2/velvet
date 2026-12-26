@@ -1,0 +1,66 @@
+
+=== W0 node types from the package, nothing installed by hand
+licence licenseCategoryType.Indie | HOUDINI_AI_ROOT G:/Dev/HoudiniAI
+  garment_edges: Garment Edges, file G:/Dev/HoudiniAI/houdini/otls/garment_tools.hdalc, parms []
+  garment_sew: Garment Sew, file G:/Dev/HoudiniAI/houdini/otls/garment_tools.hdalc, parms ['edgelen', 'pick', 'drape', 'drapeflat', 'shape', 'seams']
+  garment_mesh: Garment Mesh, file G:/Dev/HoudiniAI/houdini/otls/garment_tools.hdalc, parms ['edgelen', 'drape']
+    (0.0 s)
+
+=== W1 = D1: anchor seams from the multiparm, Drape by channel references
+sew errors () | seam attrs on edges [('back', 1, 0, 1, 0), ('back', 2, 2, 1, 0), ('back', 4, 3, 1, 0), ('back', 5, 1, 1, 0), ('front', 1, 0, 0, 0), ('front', 2, 2, 0, 0), ('front', 4, 3, 0, 0), ('front', 5, 1, 0, 0)]
+mesh pts 1159 errors () numseams 4
+   seam0: front_e1 <-> back_e1 ordered True, 21/21 pts, A pattern x 0.5..0.5, B pattern x 1.2..1.2, max pairing error 0.0000
+   seam1: front_e5 <-> back_e5 ordered True, 21/21 pts, A pattern x 0.0..0.0, B pattern x 0.7..0.7, max pairing error 0.0000
+   seam2: front_e2 <-> back_e2 ordered True, 7/7 pts, A pattern x 0.35..0.5, B pattern x 1.03..1.2, max pairing error 0.0200
+   seam3: front_e4 <-> back_e4 ordered True, 7/7 pts, A pattern x 0.0..0.15, B pattern x 0.7..0.87, max pairing error 0.0200
+drape slots: enabled [1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+drape slot 1..5 group parms evaluate to [('front_e1', 'back_e1'), ('front_e5', 'back_e5'), ('front_e2', 'back_e2'), ('front_e4', 'back_e4'), ('', '')]
+drape f60: edge/rest mean 1.003 min 0.912 max 1.313 | max seam gap 0.00000 | points inside body mesh 0 (max depth 0.0000 m) | 0.15 s/frame | errors () warnings ()
+welded points 54
+    (9.6 s)
+
+=== W2 = D2: knot inserted upstream
+edges per panel 6 -> 7 ; sewn edge indices before [('back', 1), ('back', 2), ('back', 4), ('back', 5), ('front', 1), ('front', 2), ('front', 4), ('front', 5)]
+                          sewn edge indices after  [('back', 2), ('back', 3), ('back', 5), ('back', 6), ('front', 2), ('front', 3), ('front', 5), ('front', 6)]
+   seam0: front_e2 <-> back_e2 ordered True, 21/21 pts, A pattern x 0.5..0.5, B pattern x 1.2..1.2, max pairing error 0.0000
+   seam1: front_e6 <-> back_e6 ordered True, 21/21 pts, A pattern x 0.0..0.0, B pattern x 0.7..0.7, max pairing error 0.0000
+   seam2: front_e3 <-> back_e3 ordered True, 7/7 pts, A pattern x 0.35..0.5, B pattern x 1.03..1.2, max pairing error 0.0200
+   seam3: front_e5 <-> back_e5 ordered True, 7/7 pts, A pattern x 0.0..0.15, B pattern x 0.7..0.87, max pairing error 0.0200
+drape f60 (Sew and Drape untouched): edge/rest mean 1.003 min 0.883 max 1.276 | max seam gap 0.00000 | points inside body mesh 2 (max depth 0.0066 m) ()
+    (7.5 s)
+
+=== W3 = D3: mirrored panel
+Mirror reversenml=1: panels ['front', 'front_m'], edges reversed by Sew [], errors () ()
+   seam0: front_e1 <-> front_m_e0 ordered True, 21/21 pts, A pattern x 0.5..0.5, B pattern x 1.2..1.2, max pairing error 0.0000
+   seam1: front_e5 <-> front_m_e4 ordered True, 21/21 pts, A pattern x 0.0..0.0, B pattern x 0.7..0.7, max pairing error 0.0000
+   seam2: front_e2 <-> front_m_e1 ordered True, 7/7 pts, A pattern x 0.35..0.5, B pattern x 1.05..1.2, max pairing error 0.0000
+   seam3: front_e4 <-> front_m_e3 ordered True, 7/7 pts, A pattern x 0.0..0.15, B pattern x 0.7..0.85, max pairing error 0.0000
+   drape f40: edge/rest mean 1.003 min 0.934 max 1.266 | max seam gap 0.00000 | points inside body mesh 1 (max depth 0.0010 m) ()
+Mirror reversenml=0: panels ['front', 'front_m'], edges reversed by Sew [('front_m', 1), ('front_m', 2), ('front_m', 4), ('front_m', 5)], errors () ()
+   seam0: front_e1 <-> front_m_e5 ordered True, 21/21 pts, A pattern x 0.5..0.5, B pattern x 1.2..1.2, max pairing error 0.0000
+   seam1: front_e5 <-> front_m_e1 ordered True, 21/21 pts, A pattern x 0.0..0.0, B pattern x 0.7..0.7, max pairing error 0.0000
+   seam2: front_e2 <-> front_m_e4 ordered True, 7/7 pts, A pattern x 0.35..0.5, B pattern x 1.05..1.2, max pairing error 0.0000
+   seam3: front_e4 <-> front_m_e2 ordered True, 7/7 pts, A pattern x 0.0..0.15, B pattern x 0.7..0.85, max pairing error 0.0000
+   drape f40: edge/rest mean 1.004 min 0.945 max 1.195 | max seam gap 0.00000 | points inside body mesh 2 (max depth 0.0027 m) ()
+    (13.7 s)
+
+=== W4 edits recook, errors on the asset node, edge length, Mesh without Sew, Edges without a name
+a) seams 4 -> 3: mesh numseams 3, drape slot 4 enabled 0, sewn edges [('back', 1), ('back', 2), ('back', 5), ('front', 1), ('front', 2), ('front', 5)]
+   seams 3 -> 4 with an empty instance: sew errors/warnings (("Invalid source /obj/garment_hda/garment_sew/sew/attribvop1.\n(Error:       seam 4: panel '' or '' not found).",), ("Invalid source /obj/garment_hda/garment_sew/sew/attribvop1.\n(Error:       seam 4: panel '' or '' not found).", "seam 4: panel '' or '' not found"))
+   instance filled in again: mesh numseams 4, slot 4 enabled 1, sew errors (), sewn edges [('back', 1), ('back', 2), ('back', 4), ('back', 5), ('front', 1), ('front', 2), ('front', 4), ('front', 5)]
+   position edited so two seams share an edge: sew (('Invalid source /obj/garment_hda/garment_sew/sew/attribvop1.\n(Error:       seam 4: edge already sewn).',), ('Invalid source /obj/garment_hda/garment_sew/sew/attribvop1.\n(Error:       seam 4: edge already sewn).', 'seam 4: edge already sewn')) | mesh errors ('Invalid source /obj/garment_hda/garment_sew/sew/attribvop1.\n(Error:       seam 4: edge already sewn).',) (no geometry: True) | after undoing the edit: sew (), mesh pts 1159
+   missing panel name: sew (("Invalid source /obj/garment_hda/garment_sew/sew/attribvop1.\n(Error:       seam 2: panel 'front' or 'bacc' not found).",), ("Invalid source /obj/garment_hda/garment_sew/sew/attribvop1.\n(Error:       seam 2: panel 'front' or 'bacc' not found).", "seam 2: panel 'front' or 'bacc' not found")) | mesh errors ("Invalid source /obj/garment_hda/garment_sew/sew/attribvop1.\n(Error:       seam 2: panel 'front' or 'bacc' not found).",)
+b) edge length (sew, mesh, mesh pts): (0.03, 0.029999999329447746, 1159) -> (0.015, 0.014999999664723873, 4560) -> back (0.03, 0.029999999329447746, 1159) | at 0.015: seam0: front_e1 <-> back_e1 ordered True, 42/42 pts, A pattern x 0.5..0.5, B pattern x 1.2..1.2, max pairing error 0.0000
+c) Garment Mesh without Garment Sew: errors ((), ()), pts 1164, panels ['back', 'front'], numseams 0, edge length 0.03, groups ['back_e0', 'back_e1', 'back_e2', 'back_e3'] ordered True
+d) Garment Edges without a panel attribute: (("Invalid source /obj/garment_hda/edges_without_name/edge_index/attribvop1.\n(Error:       Garment Edges: the outlines need a primitive string attribute 'panel' (Name SOP, Attribute 'panel', Class Primitives)).",), ())
+   same grid with Name SOP (panel=sq): errors ((), ()), edges [('sq', 0, 10.0), ('sq', 1, 10.0), ('sq', 2, 10.0), ('sq', 3, 10.0)]
+    (1.0 s)
+
+=== W5 shelf tool script
+hou.shelves has the tool: True | its script equals the file's: True
+tool script created ['/obj/garment', '/obj/pattern']
+the shelf chain's garment object: ['from_pattern:object_merge', 'place_front:xform', 'place_back:xform', 'body_placeholder:sphere', 'sim:garment_sim', 'OUT:null'] | errors [] | OUT 1209 points
+node errors [] | mesh pts 1209, panels ['back', 'front'], numseams 4, seams [('front_e1', 'back_e1'), ('front_e5', 'back_e5'), ('front_e2', 'back_e2'), ('front_e4', 'back_e4')] | drape slots enabled 4, slot 1 ('front_e1', 'back_e1')
+drape f60: seams (ptsA, ptsB, max gap) [(21, 21, 0.0), (21, 21, 0.0), (7, 7, 0.0), (7, 7, 0.0)] | drape pts 1209 -> OUT after Apply Welds 1155 pts | OUT y 0.058..0.651 | errors () ()
+seam 5 added on Garment Sew: sew errors () | drape slots enabled 5, slot 5 ('front_e0', 'back_e0')
+    (11.4 s)

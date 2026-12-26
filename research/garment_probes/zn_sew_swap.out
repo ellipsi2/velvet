@@ -1,0 +1,26 @@
+gpu 7 %, 6172 MiB | zn_panels_1k.npz zn_panels_5k.npz zn_panels_1k.npz zn_panels_5k.npz swap vmax=4 spring=10000 noself | 1209 points
+
+SWAP 0: zn_panels_1k.npz, 1209 points, build 1.14 s
+  model 0                            frame   1 | gravity off (widest seam 0.333 m)
+  model 0                            frame   6 | gravity on (widest seam 0.000 m)
+  model 0                            frame  60 | seam gap max 0.0001 mean 0.0000 m | edge max 1.58 | inside body 0 | y -0.013..0.603 | 9.2 ms/frame (median of the last 60)
+  model 0                            frame 120 | seam gap max 0.0001 mean 0.0000 m | edge max 1.52 | inside body 0 | y -0.008..0.608 | 9.1 ms/frame (median of the last 60)
+
+SWAP 1: zn_panels_5k.npz, 5307 points, build 0.63 s
+  model 1                            frame   1 | gravity off (widest seam 0.333 m)
+  model 1                            frame   6 | gravity on (widest seam 0.000 m)
+  model 1                            frame  60 | seam gap max 0.0001 mean 0.0000 m | edge max 1.86 | inside body 0 | y -0.011..0.605 | 12.5 ms/frame (median of the last 60)
+  model 1                            frame 120 | seam gap max 0.0001 mean 0.0000 m | edge max 1.79 | inside body 0 | y -0.006..0.608 | 12.6 ms/frame (median of the last 60)
+
+SWAP 2: zn_panels_1k.npz, 1209 points, build 0.32 s
+  model 2                            frame   1 | gravity off (widest seam 0.333 m)
+  model 2                            frame   6 | gravity on (widest seam 0.000 m)
+  model 2                            frame  60 | seam gap max 0.0001 mean 0.0000 m | edge max 1.58 | inside body 0 | y -0.013..0.603 | 9.2 ms/frame (median of the last 60)
+  model 2                            frame 120 | seam gap max 0.0001 mean 0.0000 m | edge max 1.52 | inside body 0 | y -0.008..0.608 | 8.9 ms/frame (median of the last 60)
+
+SWAP 3: zn_panels_5k.npz, 5307 points, build 0.65 s
+  model 3                            frame   1 | gravity off (widest seam 0.333 m)
+  model 3                            frame   6 | gravity on (widest seam 0.000 m)
+  model 3                            frame  60 | seam gap max 0.0001 mean 0.0000 m | edge max 1.86 | inside body 0 | y -0.011..0.605 | 12.8 ms/frame (median of the last 60)
+  model 3                            frame 120 | seam gap max 0.0001 mean 0.0000 m | edge max 1.79 | inside body 0 | y -0.007..0.608 | 12.5 ms/frame (median of the last 60)
+gpu 95 %, 6542 MiB

@@ -1,0 +1,12 @@
+run 1 gpu before: 81 %, 7930 MiB
+  m300, 1105 points: step 41.49 ms | step + read back 41.81 ms
+  m135, 5524 points: step 68.14 ms | step + read back 68.52 ms
+  m68, 21604 points: step 140.74 ms | step + read back 141.11 ms
+run 2 gpu before: 73 %, 8104 MiB
+  m300, 1105 points: step 18.87 ms | step + read back 19.15 ms
+  m135, 5524 points: step 66.43 ms | step + read back 66.81 ms
+  m68, 21604 points: step 135.19 ms | step + read back 135.47 ms
+run 3 gpu before: 66 %, 10865 MiB
+  m300, 1105 points: step 39.79 ms | step + read back 40.06 ms
+  m135, 5524 points: step 65.21 ms | step + read back 65.72 ms
+  m68, 21604 points: step 136.28 ms | step + read back 136.88 ms

@@ -1,0 +1,96 @@
+Seam lines in the garment view and "no drape after every seam edit", open Houdini session 22.0.466 (pid 72196), 2026-11-18.
+User report after a hand test: (1) no guide lines in the 3D view while sewing in the 2D pattern, (2) the seam edit
+itself is fast but its effect on the 3D garment takes about 10 s per action.
+Test chain /obj/pattern1 + /obj/garment1 (starter garment, 1,209 mesh points), pattern viewer and garment viewer
+both pointed at it, deleted afterwards and the viewers put back.  Input: made-up events on the newest state object.
+GPU while testing: 8 %, 9.0 - 9.4 GB in use.
+
+Causes found
+  (1) The sewing state drew only in its own (pattern) viewer.  Nothing was ever drawn in the garment viewer.
+  (2) Every seam edit called garment_tools.drape(): Vellum Drape from frame 1, 40 frames.  Measured here per run:
+      8.67 s, 7.8 s, 5.45 s, 5.37 s, 6.01 s, 8.29 s.  Why the runs differ is not known (a guess: whether the garment
+      viewer redraws on every frame).  The GPU was almost idle; under the user's usual load expect more.
+
+What was changed
+  - The sewing state keeps two hou.SimpleDrawable objects in each viewer that shows a garment made from its node:
+    one for every seam of the node, one for the seam being made.  For each seam, 16 lines join the points of the two
+    edges that will meet.  Their 3D positions are the garment's points nearest in pattern space (point attribute
+    `pattern`, or `uv` after Garment Shape, where `pattern` is only a vertex attribute).
+  - Seam edits (add, delete, reverse) no longer simulate.  Enter, the menu's Simulate, or Drape Again does.
+
+Results
+  delete a seam: seams 4 -> 3, no drape started (timer inactive, frame stays 40)
+  Enter: 40 frames in 8.67 s, no error; garment 1,175 points (one side open)
+  first edge picked, pointer on the far end of the other side: 3D preview 16 lines, longest 0.595 m (crossed)
+     pointer on the near end: 16 lines, longest 0.366 m
+  second click: seam made in 0.018 s, no drape started, the 16 lines move to the "seams" drawable
+     (gui_sew_3d_lines.png: the old garment with its open side and the lines across the opening)
+  pointer moves: 0.006 s per change (0.13 - 0.20 s before the garment search was cached, see below)
+  Enter: 40 frames in 5.37 s, garment 1,155 points (all four seams welded), no lines left (gui_sew_3d_simulated.png)
+  A welded seam gives stubs of about one mesh edge (its points lie in one panel's pattern): seams whose longest
+  line is under 2 x Edge Length are not drawn.
+
+Defects found on the way
+  a. Simulation stopped by itself: at frame 2 once, at frame 12 once (hou.OperationFailed from the Drape's cook,
+     no error left on any node, a cook of the same frame afterwards worked).  Frame 12 is where an unexplained
+     failure was seen on 2026-11-17.  It happened with the state's new 250 ms timer asking for the garment's
+     geometry while a frame of the drape was cooking.  With the states doing nothing while a frame cooks
+     (hou.session._garment_drape_busy) four runs in a row finished (8.67, 7.8, 5.45, 5.37 s).  The drape now also
+     writes why it stopped to the status line.
+  b. After a seam edit the garment viewer showed NOTHING (0 points) until something made it update, although the
+     node's geometry had 1,175 points.  Same kind of cause: the state asked for the garment's geometry while the
+     viewer was cooking it.  The state now never makes the garment cook (it reads the geometry only when the node
+     does not need a cook).  After that: delete + sew again, garment still shown, lines drawn.
+  c. Pointer moves took 0.13 - 0.20 s: garment_tools._drapes_of walks the dependency graph (3,495 nodes) and was
+     called on every move.  The result is now kept for the time the tool is on.
+  d. Once, after "delete a seam, sew it again, Enter" the run took 5.45 s but the garment still had 1,175 points and
+     a second Enter replayed the cache in 0.13 s; a forced cook of the Drape at frame 1 and a pass over the frames
+     (0.1 s, nothing re-simulated) gave 1,155.  So the simulation had been done with the new seam but the Drape
+     kept showing the old result.  The drape now forces the Drape's cook at its first and last frame; the same
+     sequence then ended with 1,155 points.  Why the old result stayed is not known.
+  e. The 3D lines are white where nothing is in front of them and dark where the cloth hides them (they are drawn
+     in x-ray mode so that they are not lost behind the garment).  The colour given to the drawable (light blue,
+     cyan for the seam being made) shows only when no cloth is around.
+
+Edits that change the mesh (asked for by the review; same session, new test chain)
+  seam front hem (0.5 m) <-> back neck (0.2 m): made in 0.027 s, mesh 1,209 -> 1,226 points; the garment view still
+     shows the last simulated garment (1,155 points) with the new seam's lines (gui_sew_3d_mesh_changed.png)
+  Edit Pattern, corner 2 dragged to (0.6, -0.1): handled in 0.004 s, mesh 1,308 points; the garment view still shows
+     the same garment (gui_pattern_edit_garment_stays.png).  But that one redraw of the garment view took 2,519 ms:
+     the garment chain (cloth constraints, Drape, Garment Shape) cooked again for the changed mesh.
+  a release that arrives while a drape frame cooks: the drag is ended (and its undo block closed)
+
+Stash node between the pattern and the garment (make_chain(hold=True), default when the workspace is made)
+  garment nodes: from_pattern, pattern_at_simulate (Stash), cloth, place_front, place_back, body_placeholder, drape, shape, OUT
+  first drape 40 frames in 6.01 s, 1,155 points
+  seam hem <-> neck made: mesh 1,226 points; Stash / Drape / OUT need no cook, Drape seam slots still 4, 16 lines in 3D
+  Enter: Stash refreshed (slots 5), 40 frames in 8.29 s, 1,154 points, no error.  The garment of that nonsense seam is
+     a crumpled ball, and 32 short lines stay on seams that are welded: in bunched cloth the nearest point in pattern
+     space is not the welded point.
+  headless (zu_pattern.out P10): the same with a seam between the two hems and a moved point: cook counts unchanged
+     after the edits, garment still 1,155 points; after _restash 5 slots, second drape 1,137 points, no errors.
+
+Continue from the present shape (after the user said 10 s per simulation cannot be used); chain made with hold=True,
+timer-driven runs in the open session, GPU 6 %, 7.6 GB
+  (first run after the code change: from flat, 40 frames, 3.88 s, self collisions off; 1,175 points with one side open)
+  side seam sewn, Enter:   continued, 16 frames in 1.96 s, 1,155 points; the 16 lines disappear
+  seam deleted, Enter:     continued, 16 frames in 2.09 s, 1,175 points
+  Found on the way: a chain that had never been simulated was "continued" from frame 40, which made the Drape simulate
+  to frame 40 inside the preparation before the 16 frames.  Now only a Drape that one of our runs has simulated is
+  continued (user data garment_draped).
+
+  (These two runs used a fixed 16 frames.  The rule below replaced that.)
+
+Final rule, on the route the user takes: garment_tools.make_chain() in the open session, then the node's buttons
+pressed with pressButton(); GPU 7 %, 6.2 GB.  Times include the preparation.
+  make_chain(): first drape from flat, 25 frames in 4.19 s, longest edge / pattern length 1.06, 1,155 points
+  front hem corner moved 5 cm (pattern edit), Drape Again: widest seam 0.045 m -> continued, weld delay 4,
+     14 frames in 2.88 s, stretch 1.13
+  side seam deleted, Drape from Flat Panels: 25 frames in 4.16 s, stretch 1.05 (the side hangs open)
+  that side sewn, Drape Again: widest seam 0.374 m -> from the flat panels by itself, 25 frames in 2.84 s,
+     stretch 1.06, all seams welded
+  Drape Again with nothing changed: widest seam 0 -> continued, weld delay 3, 13 frames in 1.89 s, stretch 1.07
+  The automatic re-run after a torn continued run (stretch above 2) did not occur and was not exercised.
+
+Not checked: a real mouse (hover speed with a real pointer, the Enter key reaching the state), a garment with more
+points (the nearest-point search is 32 samples x points per seam), two garments made from one pattern.

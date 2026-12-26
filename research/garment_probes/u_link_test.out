@@ -1,0 +1,9 @@
+gpu before: 79 %, 7694 MiB
+solver ready: m135, 5524 points, device cuda:0, files C:/Users/Luria/AppData/Local/Temp/claude/6c97b60b332261de/717733b3-6d89-47f1-bf59-dddac1031b38/scratchpad/link/t1.*
+solver ended (frame limit): 260 frames in 18.7 s wall = 13.9 frames/s, step median 70.1 ms
+m135: 5524 points | client saw 260 of 260 frames in 21.0 s | checksum mismatches 0 | repeated reads 751
+  frame  60: grabbed points 0.0000 m from the target, mean dz 0.250, edge max 2.50, garment y -0.014..0.581
+  frame 120: grabbed points 0.0000 m from the target, mean dz 0.250, edge max 2.44, garment y -0.021..0.572
+  frame 259: grabbed points 0.2535 m from the target, mean dz 0.001, edge max 1.79, garment y -0.009..0.584
+  control -> first frame that used it: 144.0, 149.5 ms
+OK

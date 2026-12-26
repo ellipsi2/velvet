@@ -1,0 +1,50 @@
+Warp 1.19.0 initialized:
+   CUDA Toolkit 13.4, Driver 13.3
+   Devices:
+     "cpu"      : "AMD64 Family 23 Model 113 Stepping 0, AuthenticAMD"
+     "cuda:0"   : "NVIDIA GeForce RTX 3080 Ti" (12 GiB, sm_86, mempool enabled)
+   Kernel cache:
+     \\?\C:\Users\Luria\AppData\Local\NVIDIA\warp\Cache\1.19.0
+gpu 7 %, 6242 MiB | zs_shape_5k.npz | 5197 points
+Module newton._src.geometry.inertia ffeb5ba load on device 'cuda:0' took 2.99 ms  (cached)
+Module newton._src.utils.mesh 8cb6ac2 load on device 'cpu' took 2.16 ms  (cached)
+Module validate_and_correct_inertia_kernel_dad5ce26 dad5ce2 load on device 'cuda:0' took 2.27 ms  (cached)
+Module compute_body_inverses_kernel_9c3de82e 9c3de82 load on device 'cuda:0' took 1.32 ms  (cached)
+Module newton._src.geometry.bvh b8a138d load on device 'cuda:0' took 1.86 ms  (cached)
+Module newton._src.solvers.style3d.kernels 8bd3f84 load on device 'cuda:0' took 1.92 ms  (cached)
+Module newton._src.solvers.style3d.collision.bvh.kernels 67fe9b0 load on device 'cuda:0' took 1.56 ms  (cached)
+    Module newton._src.solvers.style3d.builder 134f15a load on device 'cpu' took 1.17 ms  (cached)
+    Module newton._src.solvers.style3d.builder 07940fa load on device 'cuda:0' took 1.77 ms  (cached)
+SolverStyle3D::precompute() took 42.45 ms
+Module newton._src.sim.collide cb709a0 load on device 'cuda:0' took 1.83 ms  (cached)
+Module narrow_phase_primitive_write_contact_False_False_False ae46fde load on device 'cuda:0' took 2.24 ms  (cached)
+Module newton._src.geometry.narrow_phase 103542a load on device 'cuda:0' took 1.91 ms  (cached)
+Module newton._src.geometry.kernels bb6ad79 load on device 'cuda:0' took 2.52 ms  (cached)
+Module newton._src.solvers.style3d.collision.bvh.kernels 13ab458 load on device 'cuda:0' took 2.04 ms  (cached)
+Module newton._src.solvers.style3d.collision.kernels 457c88a load on device 'cuda:0' took 2.43 ms  (cached)
+Module newton._src.solvers.style3d.linear_solver e2317d0 load on device 'cuda:0' took 2.46 ms  (cached)
+Module __main__ bfacaff load on device 'cuda:0' took 1.61 ms  (cached)
+welded garment, build 1.45 s
+  welded, no stitch                  frame   1 | widest seam 0.0000 m | edge max 1.21, 99th percentile 1.031
+  welded, no stitch                  frame   2 | widest seam 0.0000 m | edge max 1.22, 99th percentile 1.031
+  welded, no stitch                  frame   3 | widest seam 0.0000 m | edge max 1.24, 99th percentile 1.034
+  welded, no stitch                  frame   4 | widest seam 0.0000 m | edge max 1.30, 99th percentile 1.045
+  welded, no stitch                  frame   5 | widest seam 0.0000 m | edge max 1.37, 99th percentile 1.054
+  welded, no stitch                  frame   6 | widest seam 0.0000 m | edge max 1.41, 99th percentile 1.059
+  welded, no stitch                  frame   7 | widest seam 0.0000 m | edge max 1.45, 99th percentile 1.066
+  welded, no stitch                  frame   8 | widest seam 0.0000 m | edge max 1.48, 99th percentile 1.069
+  welded, no stitch                  frame   9 | widest seam 0.0000 m | edge max 1.49, 99th percentile 1.070
+  welded, no stitch                  frame  10 | widest seam 0.0000 m | edge max 1.50, 99th percentile 1.070
+  welded, no stitch                  frame  11 | widest seam 0.0000 m | edge max 1.51, 99th percentile 1.069
+  welded, no stitch                  frame  12 | widest seam 0.0000 m | edge max 1.51, 99th percentile 1.069
+  welded, no stitch                  frame 100 | seam gap max 0.0000 mean 0.0000 m | edge max 1.54 | inside body 0 | y 0.008..0.619 | 23.1 ms/frame (median of the last 100)
+  welded, no stitch                  frame 200 | seam gap max 0.0000 mean 0.0000 m | edge max 1.56 | inside body 0 | y 0.007..0.618 | 23.0 ms/frame (median of the last 100)
+  welded, no stitch                  frame 300 | seam gap max 0.0000 mean 0.0000 m | edge max 1.57 | inside body 0 | y 0.006..0.618 | 23.1 ms/frame (median of the last 100)
+stretch: median 1.002, 99th percentile 1.079, max 1.57 | corners over 1.3: 18 of 30876, of them 0 touch a seam point
+   edge 1.57: pattern positions [0.158 0.59 ] [0.15 0.6 ] | pattern length 0.0126 m
+   edge 1.57: pattern positions [0.15 0.6 ] [0.158 0.59 ] | pattern length 0.0126 m
+   edge 1.53: pattern positions [1.04  0.588] [1.05 0.6 ] | pattern length 0.0157 m
+   edge 1.53: pattern positions [1.05 0.6 ] [1.04  0.588] | pattern length 0.0157 m
+   edge 1.49: pattern positions [0.35 0.6 ] [0.345 0.591] | pattern length 0.0102 m
+   edge 1.49: pattern positions [0.345 0.591] [0.35 0.6 ] | pattern length 0.0102 m
+gpu 98 %, 6590 MiB

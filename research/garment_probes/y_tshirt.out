@@ -1,0 +1,56 @@
+Setting breakpad minidump AppID = 502570
+licence licenseCategoryType.Indie
+sew errors () warnings ()
+sewn edges (panel, edge, seam, side, rev, segs): [('back', 1, 1, 1, 0, 13), ('back', 2, 7, 1, 1, 7), ('back', 3, 3, 1, 0, 4), ('back', 5, 4, 1, 0, 4), ('back', 6, 10, 1, 0, 7), ('back', 7, 2, 1, 0, 13), ('front', 1, 1, 0, 0, 13), ('front', 2, 6, 1, 0, 7), ('front', 3, 3, 0, 0, 4), ('front', 5, 4, 0, 0, 4), ('front', 6, 9, 1, 1, 7), ('front', 7, 2, 0, 0, 13), ('sleeve_l', 1, 8, 0, 0, 5), ('sleeve_l', 2, 9, 0, 0, 7), ('sleeve_l', 3, 10, 0, 0, 7), ('sleeve_l', 4, 8, 1, 1, 5), ('sleeve_r', 1, 5, 0, 0, 5), ('sleeve_r', 2, 6, 0, 0, 7), ('sleeve_r', 3, 7, 0, 0, 7), ('sleeve_r', 4, 5, 1, 1, 5)]
+mesh errors () | points 1358, panels ['back', 'front', 'sleeve_l', 'sleeve_r'], numseams 10
+drape slots enabled 10
+frame 1 (1.9 s): drape errors () warnings ()
+  seam  1 side R                         front_e1     <-> back_e1      14/14 pts, lengths 0.380 / 0.380, ordered True, max gap 0.40000
+  seam  2 side L                         front_e7     <-> back_e7      14/14 pts, lengths 0.380 / 0.380, ordered True, max gap 0.40000
+  seam  3 shoulder R                     front_e3     <-> back_e3       5/ 5 pts, lengths 0.112 / 0.112, ordered True, max gap 0.40000
+  seam  4 shoulder L                     front_e5     <-> back_e5       5/ 5 pts, lengths 0.112 / 0.112, ordered True, max gap 0.40000
+  seam  5 sleeve R underarm              sleeve_r_e1  <-> sleeve_r_e4   6/ 6 pts, lengths 0.124 / 0.124, ordered True, max gap 0.36000
+  seam  6 sleeve R cap to front armhole  sleeve_r_e2  <-> front_e2      8/ 8 pts, lengths 0.197 / 0.209, ordered True, max gap 0.22978
+  seam  7 sleeve R cap to back armhole   sleeve_r_e3  <-> back_e2       8/ 8 pts, lengths 0.197 / 0.209, ordered True, max gap 0.22978
+  seam  8 sleeve L underarm              sleeve_l_e1  <-> sleeve_l_e4   6/ 6 pts, lengths 0.124 / 0.124, ordered True, max gap 0.36000
+  seam  9 sleeve L cap to front armhole  sleeve_l_e2  <-> front_e6      8/ 8 pts, lengths 0.197 / 0.209, ordered True, max gap 0.22978
+  seam 10 sleeve L cap to back armhole   sleeve_l_e3  <-> back_e6       8/ 8 pts, lengths 0.197 / 0.209, ordered True, max gap 0.22978
+  edge/rest mean 1.000 min 1.000 max 1.000 | bbox x -0.220..0.720 y 0.000..0.600 z -0.200..0.200 | welded points -1
+frame 40 (15.6 s): drape errors () warnings ()
+  seam  1 side R                         front_e1     <-> back_e1      14/14 pts, lengths 0.380 / 0.380, ordered True, max gap 0.00000
+  seam  2 side L                         front_e7     <-> back_e7      14/14 pts, lengths 0.380 / 0.380, ordered True, max gap 0.00000
+  seam  3 shoulder R                     front_e3     <-> back_e3       5/ 5 pts, lengths 0.112 / 0.112, ordered True, max gap 0.00000
+  seam  4 shoulder L                     front_e5     <-> back_e5       5/ 5 pts, lengths 0.112 / 0.112, ordered True, max gap 0.00000
+  seam  5 sleeve R underarm              sleeve_r_e1  <-> sleeve_r_e4   6/ 6 pts, lengths 0.124 / 0.124, ordered True, max gap 0.00000
+  seam  6 sleeve R cap to front armhole  sleeve_r_e2  <-> front_e2      8/ 8 pts, lengths 0.197 / 0.209, ordered True, max gap 0.00000
+  seam  7 sleeve R cap to back armhole   sleeve_r_e3  <-> back_e2       8/ 8 pts, lengths 0.197 / 0.209, ordered True, max gap 0.00000
+  seam  8 sleeve L underarm              sleeve_l_e1  <-> sleeve_l_e4   6/ 6 pts, lengths 0.124 / 0.124, ordered True, max gap 0.00000
+  seam  9 sleeve L cap to front armhole  sleeve_l_e2  <-> front_e6      8/ 8 pts, lengths 0.197 / 0.209, ordered True, max gap 0.00000
+  seam 10 sleeve L cap to back armhole   sleeve_l_e3  <-> back_e6       8/ 8 pts, lengths 0.197 / 0.209, ordered True, max gap 0.00000
+  edge/rest mean 1.003 min 0.796 max 1.445 | bbox x -0.097..0.623 y 0.071..0.657 z -0.120..0.120 | welded points 78
+frame 80 (12.3 s): drape errors () warnings ()
+  seam  1 side R                         front_e1     <-> back_e1      14/14 pts, lengths 0.380 / 0.380, ordered True, max gap 0.00000
+  seam  2 side L                         front_e7     <-> back_e7      14/14 pts, lengths 0.380 / 0.380, ordered True, max gap 0.00000
+  seam  3 shoulder R                     front_e3     <-> back_e3       5/ 5 pts, lengths 0.112 / 0.112, ordered True, max gap 0.00000
+  seam  4 shoulder L                     front_e5     <-> back_e5       5/ 5 pts, lengths 0.112 / 0.112, ordered True, max gap 0.00000
+  seam  5 sleeve R underarm              sleeve_r_e1  <-> sleeve_r_e4   6/ 6 pts, lengths 0.124 / 0.124, ordered True, max gap 0.00000
+  seam  6 sleeve R cap to front armhole  sleeve_r_e2  <-> front_e2      8/ 8 pts, lengths 0.197 / 0.209, ordered True, max gap 0.00000
+  seam  7 sleeve R cap to back armhole   sleeve_r_e3  <-> back_e2       8/ 8 pts, lengths 0.197 / 0.209, ordered True, max gap 0.00000
+  seam  8 sleeve L underarm              sleeve_l_e1  <-> sleeve_l_e4   6/ 6 pts, lengths 0.124 / 0.124, ordered True, max gap 0.00000
+  seam  9 sleeve L cap to front armhole  sleeve_l_e2  <-> front_e6      8/ 8 pts, lengths 0.197 / 0.209, ordered True, max gap 0.00000
+  seam 10 sleeve L cap to back armhole   sleeve_l_e3  <-> back_e6       8/ 8 pts, lengths 0.197 / 0.209, ordered True, max gap 0.00000
+  edge/rest mean 1.003 min 0.825 max 1.435 | bbox x -0.097..0.620 y 0.071..0.657 z -0.120..0.120 | welded points 78
+frame 120 (13.0 s): drape errors () warnings ()
+  seam  1 side R                         front_e1     <-> back_e1      14/14 pts, lengths 0.380 / 0.380, ordered True, max gap 0.00000
+  seam  2 side L                         front_e7     <-> back_e7      14/14 pts, lengths 0.380 / 0.380, ordered True, max gap 0.00000
+  seam  3 shoulder R                     front_e3     <-> back_e3       5/ 5 pts, lengths 0.112 / 0.112, ordered True, max gap 0.00000
+  seam  4 shoulder L                     front_e5     <-> back_e5       5/ 5 pts, lengths 0.112 / 0.112, ordered True, max gap 0.00000
+  seam  5 sleeve R underarm              sleeve_r_e1  <-> sleeve_r_e4   6/ 6 pts, lengths 0.124 / 0.124, ordered True, max gap 0.00000
+  seam  6 sleeve R cap to front armhole  sleeve_r_e2  <-> front_e2      8/ 8 pts, lengths 0.197 / 0.209, ordered True, max gap 0.00000
+  seam  7 sleeve R cap to back armhole   sleeve_r_e3  <-> back_e2       8/ 8 pts, lengths 0.197 / 0.209, ordered True, max gap 0.00000
+  seam  8 sleeve L underarm              sleeve_l_e1  <-> sleeve_l_e4   6/ 6 pts, lengths 0.124 / 0.124, ordered True, max gap 0.00000
+  seam  9 sleeve L cap to front armhole  sleeve_l_e2  <-> front_e6      8/ 8 pts, lengths 0.197 / 0.209, ordered True, max gap 0.00000
+  seam 10 sleeve L cap to back armhole   sleeve_l_e3  <-> back_e6       8/ 8 pts, lengths 0.197 / 0.209, ordered True, max gap 0.00000
+  edge/rest mean 1.003 min 0.820 max 1.400 | bbox x -0.096..0.620 y 0.071..0.658 z -0.120..0.120 | welded points 78
+after Apply Welds: 1280 points (drape 1358), errors ()
+saved tshirt.hiplc

@@ -1,0 +1,65 @@
+points 5642 errors []
+
+=== brush_5ticks: wall 1.445 s, csv rows 234
+header: Objects, Cook - ms, Cook (Self) - ms, Cook Count, Cook (Avg) - ms, Cook (Min) - ms, Cook (Max) - ms, Time - ms, Time (Self) - ms, Solve - ms, Solve (Self) - ms, Solve Count, Solve (Avg) - ms, Solve (Min) - ms, Solve (Max) - ms
+columns used: name=Objects time=Time - ms type=None count=Cook Count ; sum of time column 12912.761
+  1443.8000 s   11.2%  x                                   Total Statistics
+  1443.8000 s   11.2%  x                                   Nodes
+  1443.8000 s   11.2%  x 5                                 /obj/garment/brush
+  1443.8000 s   11.2%  x                                   /obj/garment
+  1443.8000 s   11.2%  x                                   /obj
+  1440.2100 s   11.2%  x 10                                /obj/garment/brush/dopnet_miminal
+  1396.7700 s   10.8%  x 10                                /obj/garment/brush/dopnet_miminal/vellumsolver1
+  1001.9500 s    7.8%  x 20                                /obj/garment/brush/dopnet_miminal/vellumsolver1/detangle_collision
+  1001.6700 s    7.8%  x                                   /obj/garment/brush/dopnet_miminal/vellumsolver1/detangle_collision/{SIM_SolverSop}
+  119.6040 s    0.9%  x 10                                /obj/garment/brush/dopnet_miminal/vellumsolver1/detangle_mark_failures
+  119.5380 s    0.9%  x                                   /obj/garment/brush/dopnet_miminal/vellumsolver1/detangle_mark_failures/{SIM_SolverSop}
+   79.9280 s    0.6%  x 10                                /obj/garment/brush/dopnet_miminal/vellumsolver1/constraint_update_cl20
+   79.7400 s    0.6%  x                                   /obj/garment/brush/dopnet_miminal/vellumsolver1/constraint_update_cl20/{GAS_OpenCL}
+   30.3440 s    0.2%  x 10                                /obj/garment/brush/dopnet_miminal/vellumsolver1/secondary_constraint_update
+   30.2090 s    0.2%  x                                   /obj/garment/brush/dopnet_miminal/vellumsolver1/secondary_constraint_update/{GAS_OpenCL}
+   29.2000 s    0.2%  x 10                                /obj/garment/brush/dopnet_miminal/vellumsolver1/calc_v_w_cl
+   29.0700 s    0.2%  x                                   /obj/garment/brush/dopnet_miminal/vellumsolver1/calc_v_w_cl/{GAS_OpenCL}
+   24.4990 s    0.2%  x 10                                /obj/garment/brush/dopnet_miminal/vellumsolver1/constraint_smoothing_update
+   24.3600 s    0.2%  x                                   /obj/garment/brush/dopnet_miminal/vellumsolver1/constraint_smoothing_update/{GAS_OpenCL}
+   13.9680 s    0.1%  x 10                                /obj/garment/brush/dopnet_miminal/vellumsolver1/constraint_detangle_loop
+   13.2990 s    0.1%  x                                   /obj/garment/brush/dopnet_miminal/vellumsolver1/constraint_detangle_loop/{GAS_InterleaveSolver}
+   12.4920 s    0.1%  x 10                                /obj/garment/brush/dopnet_miminal/vellumsolver1/force_integrator
+   12.3480 s    0.1%  x                                   /obj/garment/brush/dopnet_miminal/vellumsolver1/force_integrator/{GAS_OpenCL}
+   10.4430 s    0.1%  x 10                                /obj/garment/brush/dopnet_miminal/clear_handle_selectedpt
+   10.3220 s    0.1%  x 10                                /obj/garment/brush/dopnet_miminal/clear_handle_selectedpt/geometryvop1
+   10.1720 s    0.1%  x 10                                /obj/garment/brush/dopnet_miminal/vellumsolver1/update_welds
+   10.1720 s    0.1%  x                                   /obj/garment/brush/dopnet_miminal/clear_handle_selectedpt/geometryvop1/{GAS_GeometryVex}
+   10.0370 s    0.1%  x                                   /obj/garment/brush/dopnet_miminal/vellumsolver1/update_welds/{GAS_OpenCL}
+
+=== vellumsolver_5frames: wall 1.964 s, csv rows 512
+header: Objects, Cook - ms, Cook (Self) - ms, Cook Count, Cook (Avg) - ms, Cook (Min) - ms, Cook (Max) - ms, Time - ms, Time (Self) - ms, Solve - ms, Solve (Self) - ms, Solve Count, Solve (Avg) - ms, Solve (Min) - ms, Solve (Max) - ms
+columns used: name=Objects time=Time - ms type=None count=Cook Count ; sum of time column 17617.222
+  1963.1600 s   11.1%  x                                   Total Statistics
+  1963.1600 s   11.1%  x                                   Nodes
+  1963.1600 s   11.1%  x 5                                 /obj/garment/plain
+  1963.1600 s   11.1%  x                                   /obj/garment
+  1963.1600 s   11.1%  x                                   /obj
+  1943.8100 s   11.0%  x 5                                 /obj/garment/plain/dopnet1
+  1922.1800 s   10.9%  x 10                                /obj/garment/plain/dopnet1/vellumsolver1
+  1136.1000 s    6.4%  x 20                                /obj/garment/plain/dopnet1/vellumsolver1/interleaved_detangle
+  1135.2700 s    6.4%  x                                   /obj/garment/plain/dopnet1/vellumsolver1/interleaved_detangle/{SIM_SolverSop}
+  253.3210 s    1.4%  x 10                                /obj/garment/plain/dopnet1/vellumsolver1/final_detangle
+  253.2040 s    1.4%  x                                   /obj/garment/plain/dopnet1/vellumsolver1/final_detangle/{SIM_SolverSop}
+  188.8510 s    1.1%  x 10                                /obj/garment/plain/dopnet1/vellumsolver1/constraint_update_cl20
+  188.6360 s    1.1%  x                                   /obj/garment/plain/dopnet1/vellumsolver1/constraint_update_cl20/{GAS_OpenCL}
+   64.5380 s    0.4%  x 10                                /obj/garment/plain/dopnet1/vellumsolver1/reset_disables
+   64.4810 s    0.4%  x                                   /obj/garment/plain/dopnet1/vellumsolver1/reset_disables/{SIM_SolverSop}
+   39.7410 s    0.2%  x 15                                /obj/garment/plain/dopnet1/vellumsolver1/collision_friction_ocl
+   39.5290 s    0.2%  x                                   /obj/garment/plain/dopnet1/vellumsolver1/collision_friction_ocl/{GAS_OpenCL}
+   35.7680 s    0.2%  x 10                                /obj/garment/plain/dopnet1/vellumsolver1/constraint_smoothing_update
+   35.6330 s    0.2%  x                                   /obj/garment/plain/dopnet1/vellumsolver1/constraint_smoothing_update/{GAS_OpenCL}
+   31.2100 s    0.2%  x 10                                /obj/garment/plain/dopnet1/vellumsolver1/popsolver
+   29.9210 s    0.2%  x 10                                /obj/garment/plain/dopnet1/vellumsolver1/compute_pressure_vals_cl20
+   29.8140 s    0.2%  x                                   /obj/garment/plain/dopnet1/vellumsolver1/compute_pressure_vals_cl20/{GAS_OpenCL}
+   25.7490 s    0.1%  x 20                                /obj/garment/plain/dopnet1/vellumsolver1/collision_with_hitp
+   25.5690 s    0.1%  x                                   /obj/garment/plain/dopnet1/vellumsolver1/collision_with_hitp/{GAS_OpenCL}
+   22.1650 s    0.1%  x 10                                /obj/garment/plain/dopnet1/vellumsolver1/popsolver/integrate_forces_without_adding_torque
+   22.0810 s    0.1%  x                                   /plain/dopnet1/vellumsolver1/popsolver/integrate_forces_without_adding_torque/{GAS_GeometryVex}
+   19.9650 s    0.1%  x 10                                /obj/garment/plain/dopnet1/vellumsolver1/constraint_loop
+   19.3460 s    0.1%  x                                   /obj/garment/plain/dopnet1/vellumsolver1/constraint_loop/{GAS_InterleaveSolver}

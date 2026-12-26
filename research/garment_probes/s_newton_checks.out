@@ -1,0 +1,58 @@
+Warp 1.19.0 initialized:
+   CUDA Toolkit 13.4, Driver 13.3
+   Devices:
+     "cpu"      : "AMD64 Family 23 Model 113 Stepping 0, AuthenticAMD"
+     "cuda:0"   : "NVIDIA GeForce RTX 3080 Ti" (12 GiB, sm_86, mempool enabled)
+   Kernel cache:
+     \\?\C:\Users\Luria\AppData\Local\NVIDIA\warp\Cache\1.19.0
+newton 1.8.0 | warp 1.19.0 | device cuda:0
+
+##### S1 release after the pull (grabbed hem points, +z displacement from the start)
+Module newton._src.geometry.inertia ffeb5ba load on device 'cuda:0' took 9.25 ms  (cached)
+Module newton._src.utils.mesh 8cb6ac2 load on device 'cpu' took 4.68 ms  (cached)
+Module validate_and_correct_inertia_kernel_dad5ce26 dad5ce2 load on device 'cuda:0' took 2.69 ms  (cached)
+Module compute_body_inverses_kernel_9c3de82e 9c3de82 load on device 'cuda:0' took 2.94 ms  (cached)
+Module newton._src.geometry.bvh b8a138d load on device 'cuda:0' took 2.28 ms  (cached)
+Module newton._src.solvers.style3d.kernels 8bd3f84 load on device 'cuda:0' took 4.06 ms  (cached)
+Module newton._src.solvers.style3d.collision.bvh.kernels 67fe9b0 load on device 'cuda:0' took 3.97 ms  (cached)
+    Module newton._src.solvers.style3d.builder 134f15a load on device 'cpu' took 1.62 ms  (cached)
+    Module newton._src.solvers.style3d.builder 07940fa load on device 'cuda:0' took 2.32 ms  (cached)
+SolverStyle3D::precompute() took 70.81 ms
+Module newton._src.sim.collide cb709a0 load on device 'cuda:0' took 3.91 ms  (cached)
+Module narrow_phase_primitive_write_contact_False_False_False ae46fde load on device 'cuda:0' took 4.04 ms  (cached)
+Module newton._src.geometry.narrow_phase 103542a load on device 'cuda:0' took 3.31 ms  (cached)
+Module newton._src.geometry.kernels bb6ad79 load on device 'cuda:0' took 3.95 ms  (cached)
+Module newton._src.solvers.style3d.collision.bvh.kernels 13ab458 load on device 'cuda:0' took 2.90 ms  (cached)
+Module newton._src.solvers.style3d.collision.kernels 457c88a load on device 'cuda:0' took 3.92 ms  (cached)
+Module newton._src.solvers.style3d.linear_solver e2317d0 load on device 'cuda:0' took 4.20 ms  (cached)
+  m135, 5524 points, released True : held dz 0.250..0.250 | 60 frames later dz 0.023..0.040 (mean 0.033) | garment y -0.015..0.578 | finite True
+SolverStyle3D::precompute() took 64.33 ms
+  m135, 5524 points, released False: held dz 0.250..0.250 | 60 frames later dz 0.250..0.250 (mean 0.250) | garment y -0.065..0.540 | finite True
+SolverStyle3D::precompute() took 214.73 ms
+  m68, 21604 points, released True : held dz 0.250..0.250 | 60 frames later dz 0.042..0.083 (mean 0.065) | garment y -0.014..0.581 | finite True
+SolverStyle3D::precompute() took 273.67 ms
+  m68, 21604 points, released False: held dz 0.250..0.250 | 60 frames later dz 0.250..0.250 (mean 0.250) | garment y -0.109..0.497 | finite True
+
+##### S2 self collision: 0.25 m sheet dropped from 3 cm onto a 0.4 m sheet held by its border
+SolverStyle3D::precompute() took 14.69 ms
+  cloth-cloth contact True  | after 0.5 s: gap min +0.0049 mean +0.0056 m, below the lower sheet 0 of 441 | 1.5 s: gap min +0.0048 mean +0.0055 m, below the lower sheet 0 of 441 | 2.5 s: gap min +0.0025 mean +0.0054 m, below the lower sheet 0 of 441 | lower sheet sag 0.036 m | finite True
+SolverStyle3D::precompute() took 17.79 ms
+  cloth-cloth contact False | after 0.5 s: gap min -0.9750 mean -0.9645 m, below the lower sheet 441 of 441 | 1.5 s: gap min -6.5370 mean -6.5266 m, below the lower sheet 441 of 441 | 2.5 s: gap min -13.9440 mean -13.9342 m, below the lower sheet 441 of 441 | lower sheet sag 0.028 m | finite True
+
+##### S3 friction: 0.2 m cloth patch on a 20 degree slope, 0.5 s (frictionless slide would be 0.42 m; tan 20 = 0.364)
+SolverStyle3D::precompute() took 8.78 ms
+  mu 0.0: slid 0.348 m downhill, moved -0.0010 m along the slope normal | finite True
+SolverStyle3D::precompute() took 22.85 ms
+  mu 0.2: slid 0.157 m downhill, moved -0.0010 m along the slope normal | finite True
+SolverStyle3D::precompute() took 11.92 ms
+  mu 0.6: slid 0.002 m downhill, moved -0.0010 m along the slope normal | finite True
+SolverStyle3D::precompute() took 17.57 ms
+  mu 1.0: slid 0.001 m downhill, moved -0.0010 m along the slope normal | finite True
+
+##### S4 frame time with the positions read back to the CPU every frame (median of 55, 4 iterations, collisions on)
+SolverStyle3D::precompute() took 27.78 ms
+  m300, 1105 points: step 44.18 ms | step + read back 44.51 ms
+SolverStyle3D::precompute() took 59.79 ms
+  m135, 5524 points: step 74.13 ms | step + read back 74.71 ms
+SolverStyle3D::precompute() took 256.43 ms
+  m68, 21604 points: step 150.78 ms | step + read back 151.23 ms

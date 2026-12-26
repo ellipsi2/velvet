@@ -1,0 +1,11 @@
+newton 1.8.0 | warp 1.19.0 | device cuda:0 NVIDIA GeForce RTX 3080 Ti | python 3.13.12
+
+##### m300
+particles 1105, triangles in model 2161 of 2161 (flipped to CCW in pattern space: 2161) | start: y 0.068..0.659 | edge/rest mean 1.003 max 1.257 | inside body 0 | finite True
+  iterations  4, collision True , contact ke 10    , cuda graph True :  15.98 ms/frame (10 substeps) | after 60 frames: y -0.026..0.566 | edge/rest mean 1.006 max 1.579 | inside body 14 | finite True
+  iterations  4, collision True , contact ke 10    , cuda graph False: 112.39 ms/frame (10 substeps) | after 60 frames: y -0.026..0.566 | edge/rest mean 1.006 max 1.579 | inside body 14 | finite True
+  iterations  2, collision True , contact ke 10    , cuda graph True :  10.90 ms/frame (10 substeps) | after 60 frames: y -0.040..0.550 | edge/rest mean 1.006 max 1.508 | inside body 20 | finite True
+  iterations 10, collision True , contact ke 10    , cuda graph True :  30.95 ms/frame (10 substeps) | after 60 frames: y -0.021..0.571 | edge/rest mean 1.006 max 1.542 | inside body 11 | finite True
+  iterations  4, collision True , contact ke 1000  , cuda graph True :  15.15 ms/frame (10 substeps) | after 60 frames: y 0.002..0.600 | edge/rest mean 1.006 max 1.556 | inside body 0 | finite True
+  iterations  4, collision False, contact ke 10    , cuda graph True :   6.70 ms/frame (10 substeps) | after 60 frames: y -3.356..-2.762 | edge/rest mean 1.000 max 1.065 | inside body 0 | finite True
+  pull: 11 points moved 0.250..0.250 m, 16.17 ms/frame | while held: y -0.017..0.570 | edge/rest mean 1.041 max 1.818 | inside body 49 | finite True | 60 frames after release: y -0.021..0.571 | edge/rest mean 1.006 max 1.545 | inside body 11 | finite True

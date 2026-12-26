@@ -1,1 +1,37 @@
 # velvet
+
+Houdini 22 안에서 2D 패턴을 그리고, 재봉하고, 실시간 천 솔버로 입혀 보고 잡아당기는 의상 도구다. 조작은 Marvelous Designer를 따르고, 데이터는 Houdini 노드와 지오메트리 속성으로 흐른다.
+
+- 계획과 현재 상태: [docs/plan.md](docs/plan.md)
+- Marvelous Designer와의 기능 대조: [docs/md_comparison.md](docs/md_comparison.md)
+- 설계 기록과 근거: [research/garment_studio_plan.md](research/garment_studio_plan.md), [research/garment_performance.md](research/garment_performance.md), [research/garment_probes/](research/garment_probes/)
+
+## 구성
+
+| 경로 | 내용 |
+|---|---|
+| `houdini/otls/garment_tools.hdalc` | 에셋: Garment Pattern, Edges, Cut, Sew, Mesh, Sim, Shape |
+| `houdini/python3.13libs/garment_*.py` | 에셋 생성(`garment_tools.build_hdas()`), 체인 생성(`make_chain()`), 솔버 연결 |
+| `houdini/viewer_states/garment_*.py` | 패턴 편집, 재봉, 천 끌기 뷰어 스테이트 |
+| `houdini/toolbar/garment.shelf` | 셸프 도구 Garment Chain, Garment Workspace, Garment Shape |
+| `houdini/newton_requirements.txt` | Newton 솔버 환경의 패키지 버전 |
+| `velvet.json` | Houdini 패키지 파일 |
+
+## 설치
+
+1. `velvet.json`의 `VELVET_ROOT`를 이 저장소 위치로 맞추고, Houdini의 `packages` 폴더(예: `Documents/houdini22.0/packages`)에 복사한다.
+2. Newton 솔버 환경을 만든다. Houdini의 Python에는 아무것도 설치하지 않는다.
+
+   ```
+   python -m venv %LOCALAPPDATA%\HoudiniAI\newton_env
+   %LOCALAPPDATA%\HoudiniAI\newton_env\Scripts\python.exe -m pip install -r houdini/newton_requirements.txt
+   ```
+
+   다른 위치에 만들었다면 환경 변수 `NEWTON_PYTHON`에 그 `python.exe` 경로를 적는다.
+3. Houdini를 다시 시작하고 셸프 모음에 Garment 탭을 추가한 뒤 **Garment Chain**을 누른다.
+
+## 헤드리스 확인
+
+```
+HOUDINI_PACKAGE_DIR=J:/Dev/velvet hython research/garment_probes/w_hda_test.py
+```

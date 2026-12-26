@@ -1,0 +1,11 @@
+base [(0, 0, 'front', 1, 0), (0, 1, 'back', 1, 0), (1, 0, 'front', 5, 0), (1, 1, 'back', 5, 0), (2, 0, 'front', 2, 0), (2, 1, 'back', 2, 0), (3, 0, 'front', 4, 0), (3, 1, 'back', 4, 0)] () ()
+hem right corner out 0.3 / down 0.2      same edges and directions: False  errors ('Invalid source /obj/pattern/garment_sew/sew/attribvop1.\n(Error:       seam 3: edge already sewn).',) warnings ['Invalid source /obj/pattern/garment_sew/sew/attribvop1.\n(Err', 'seam 3: edge already sewn']
+    now COOK FAILED
+hem right corner far out 1.0             same edges and directions: False  errors ('Invalid source /obj/pattern/garment_sew/sew/attribvop1.\n(Error:       seam 3: edge already sewn\nWarning:     seam 1: edge lengths 1.166 and 0.600 differ by more than 1.5x).',) warnings ['Invalid source /obj/pattern/garment_sew/sew/attribvop1.\n(Err', 'seam 3: edge already sewn', 'seam 1: edge lengths 1.166 and 0.600 differ by more than 1.5']
+    now COOK FAILED
+hem left corner down 0.6                 same edges and directions: False  errors () warnings ['seam 2: edge lengths 1.200 and 0.600 differ by more than 1.5']
+    now [(0, 0, 'front', 0, 0), (0, 1, 'back', 1, 1), (1, 0, 'front', 5, 0), (1, 1, 'back', 5, 0), (2, 0, 'front', 2, 0), (2, 1, 'back', 2, 0), (3, 0, 'front', 4, 0), (3, 1, 'back', 4, 0)]
+shoulder tip up 0.3                      same edges and directions: True  errors () warnings ['seam 3: edge lengths 0.335 and 0.150 differ by more than 1.5']
+neck point up 0.4                        same edges and directions: False  errors () warnings ['seam 3: edge lengths 0.427 and 0.150 differ by more than 1.5']
+    now [(0, 0, 'front', 1, 0), (0, 1, 'back', 1, 0), (1, 0, 'front', 5, 0), (1, 1, 'back', 5, 0), (2, 0, 'front', 2, 0), (2, 1, 'back', 2, 1), (3, 0, 'front', 3, 0), (3, 1, 'back', 4, 1)]
+restored True

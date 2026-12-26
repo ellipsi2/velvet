@@ -1,0 +1,10 @@
+=== F1
+Carve allubreakpoints=1, onlybreakpoints1=0 -> prims 2
+Carve allubreakpoints=1, onlybreakpoints1=1 -> prims 12
+=== F2
+Planar Patch group front_e5: ordered True, first/last point 993/592
+VEX copy of it             : ordered False, first/last point 592/994, same order False, same members True
+=== F3
+drape at frame 60: side seam gap 0.0000
+brush wired to the live drape, frame 60: side seam gap 0.4000 (0.4 = panels still apart, as arranged)
+after 20 brush steps: max point move 0.0000, side seam gap 0.4000, errors ()

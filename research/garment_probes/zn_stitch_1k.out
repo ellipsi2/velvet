@@ -1,0 +1,136 @@
+Warp 1.19.0 initialized:
+   CUDA Toolkit 13.4, Driver 13.3
+   Devices:
+     "cpu"      : "AMD64 Family 23 Model 113 Stepping 0, AuthenticAMD"
+     "cuda:0"   : "NVIDIA GeForce RTX 3080 Ti" (12 GiB, sm_86, mempool enabled)
+   Kernel cache:
+     \\?\C:\Users\Luria\AppData\Local\NVIDIA\warp\Cache\1.19.0
+gpu 9 %, 6235 MiB | zn_panels_1k.npz vmax=20 | 1209 points
+Module newton._src.geometry.inertia ffeb5ba load on device 'cuda:0' took 2.55 ms  (cached)
+Module newton._src.utils.mesh 8cb6ac2 load on device 'cpu' took 2.63 ms  (cached)
+Module validate_and_correct_inertia_kernel_dad5ce26 dad5ce2 load on device 'cuda:0' took 1.71 ms  (cached)
+Module compute_body_inverses_kernel_9c3de82e 9c3de82 load on device 'cuda:0' took 1.35 ms  (cached)
+Module newton._src.geometry.bvh b8a138d load on device 'cuda:0' took 1.95 ms  (cached)
+Module newton._src.solvers.style3d.kernels 8bd3f84 load on device 'cuda:0' took 3.10 ms  (cached)
+Module newton._src.solvers.style3d.collision.bvh.kernels 67fe9b0 load on device 'cuda:0' took 1.82 ms  (cached)
+    Module newton._src.solvers.style3d.builder 134f15a load on device 'cpu' took 1.35 ms  (cached)
+    Module newton._src.solvers.style3d.builder 07940fa load on device 'cuda:0' took 2.50 ms  (cached)
+SolverStyle3D::precompute() took 17.64 ms
+Module newton._src.sim.collide cb709a0 load on device 'cuda:0' took 1.99 ms  (cached)
+Module narrow_phase_primitive_write_contact_False_False_False ae46fde load on device 'cuda:0' took 2.02 ms  (cached)
+Module newton._src.geometry.narrow_phase 103542a load on device 'cuda:0' took 1.88 ms  (cached)
+Module newton._src.geometry.kernels bb6ad79 load on device 'cuda:0' took 2.84 ms  (cached)
+Module newton._src.solvers.style3d.collision.bvh.kernels 13ab458 load on device 'cuda:0' took 1.89 ms  (cached)
+Module newton._src.solvers.style3d.collision.kernels 457c88a load on device 'cuda:0' took 2.40 ms  (cached)
+Module newton._src.solvers.style3d.linear_solver e2317d0 load on device 'cuda:0' took 1.81 ms  (cached)
+Module __main__ bfacaff load on device 'cuda:0' took 1.69 ms  (cached)
+first build (kernels loaded or compiled, model, solver, graph capture): 1.13 s, 56 seam pairs
+
+A. all four seams from the flat panels placed 0.4 m apart
+  drape + sew                        frame   1 | gravity off (widest seam 0.231 m)
+  drape + sew                        frame   1 | widest seam 0.2305 m | edge max 2.74, 99th percentile 2.490
+  drape + sew                        frame   2 | widest seam 0.1652 m | edge max 2.75, 99th percentile 2.496
+  drape + sew                        frame   3 | widest seam 0.0979 m | edge max 2.76, 99th percentile 2.457
+  drape + sew                        frame   4 | widest seam 0.0498 m | edge max 2.79, 99th percentile 2.365
+  drape + sew                        frame   5 | widest seam 0.0678 m | edge max 2.77, 99th percentile 2.341
+  drape + sew                        frame   6 | widest seam 0.0576 m | edge max 2.72, 99th percentile 2.278
+  drape + sew                        frame   7 | widest seam 0.0655 m | edge max 2.80, 99th percentile 2.141
+  drape + sew                        frame   8 | widest seam 0.0610 m | edge max 2.93, 99th percentile 1.636
+  drape + sew                        frame   9 | gravity on (widest seam 0.000 m)
+  drape + sew                        frame   9 | widest seam 0.0000 m | edge max 2.08, 99th percentile 1.208
+  drape + sew                        frame  10 | widest seam 0.0000 m | edge max 1.58, 99th percentile 1.081
+  drape + sew                        frame  11 | widest seam 0.0000 m | edge max 1.58, 99th percentile 1.082
+  drape + sew                        frame  12 | widest seam 0.0000 m | edge max 1.67, 99th percentile 1.092
+  drape + sew                        frame  13 | widest seam 0.0000 m | edge max 1.71, 99th percentile 1.081
+  drape + sew                        frame  14 | widest seam 0.0000 m | edge max 1.69, 99th percentile 1.093
+  drape + sew                        frame  30 | seam gap max 0.0000 mean 0.0000 m | edge max 1.76 | inside body 0 | y -0.004..0.611 | 16.2 ms/frame (median of the last 30)
+  drape + sew                        frame  60 | seam gap max 0.0000 mean 0.0000 m | edge max 1.78 | inside body 0 | y -0.006..0.611 | 14.7 ms/frame (median of the last 30)
+  drape + sew                        frame  90 | seam gap max 0.0000 mean 0.0000 m | edge max 1.79 | inside body 0 | y -0.005..0.611 | 14.5 ms/frame (median of the last 30)
+  drape + sew                        frame 120 | seam gap max 0.0000 mean 0.0000 m | edge max 1.80 | inside body 0 | y -0.006..0.611 | 14.6 ms/frame (median of the last 30)
+  drape + sew                        frame 150 | seam gap max 0.0000 mean 0.0000 m | edge max 1.79 | inside body 0 | y -0.006..0.611 | 14.6 ms/frame (median of the last 30)
+  drape + sew                        frame 180 | seam gap max 0.0000 mean 0.0000 m | edge max 1.81 | inside body 0 | y -0.007..0.611 | 14.7 ms/frame (median of the last 30)
+  drape + sew                        frame 210 | seam gap max 0.0000 mean 0.0000 m | edge max 1.78 | inside body 0 | y -0.006..0.611 | 14.7 ms/frame (median of the last 30)
+  drape + sew                        frame 240 | seam gap max 0.0000 mean 0.0000 m | edge max 1.81 | inside body 0 | y -0.006..0.611 | 14.6 ms/frame (median of the last 30)
+  drape + sew                        frame 270 | seam gap max 0.0000 mean 0.0000 m | edge max 1.82 | inside body 0 | y -0.007..0.610 | 14.6 ms/frame (median of the last 30)
+  drape + sew                        frame 300 | seam gap max 0.0000 mean 0.0000 m | edge max 1.79 | inside body 0 | y -0.007..0.610 | 14.6 ms/frame (median of the last 30)
+stretch: median 1.003, 99th percentile 1.089, max 1.79 | corners over 1.3: 18 of 6786, of them 18 touch a seam point
+   edge 1.79: pattern positions [0.861 0.581] [0.85 0.6 ] | pattern length 0.0220 m
+   edge 1.79: pattern positions [0.85 0.6 ] [0.861 0.581] | pattern length 0.0220 m
+   edge 1.73: pattern positions [0.15 0.6 ] [0.165 0.581] | pattern length 0.0243 m
+   edge 1.73: pattern positions [0.165 0.581] [0.15 0.6 ] | pattern length 0.0243 m
+   edge 1.56: pattern positions [0.35 0.6 ] [0.327 0.576] | pattern length 0.0331 m
+   edge 1.56: pattern positions [0.327 0.576] [0.35 0.6 ] | pattern length 0.0331 m
+
+B. the right side seam switched off while the simulation runs (no rebuild), then on again
+  side seam off                      frame  60 | seam gap max 0.0000 mean 0.0000 m | edge max 1.79 | inside body 0 | y -0.024..0.611 | 14.3 ms/frame (median of the last 60)
+  side seam off                      frame 120 | seam gap max 0.0000 mean 0.0000 m | edge max 1.77 | inside body 0 | y -0.024..0.611 | 14.4 ms/frame (median of the last 60)
+  side seam off                      frame 180 | seam gap max 0.0000 mean 0.0000 m | edge max 1.78 | inside body 0 | y -0.024..0.612 | 14.7 ms/frame (median of the last 60)
+  the open side before it is sewn again: gap max 0.1036 mean 0.0552 m
+  switching the seams took 0.0001 s
+  side seam on again                 frame   1 | widest seam 0.0000 m | edge max 1.78, 99th percentile 1.163
+  side seam on again                 frame   2 | widest seam 0.0000 m | edge max 1.79, 99th percentile 1.104
+  side seam on again                 frame   3 | widest seam 0.0000 m | edge max 1.80, 99th percentile 1.101
+  side seam on again                 frame   4 | widest seam 0.0000 m | edge max 1.79, 99th percentile 1.100
+  side seam on again                 frame   5 | widest seam 0.0000 m | edge max 1.82, 99th percentile 1.101
+  side seam on again                 frame   6 | widest seam 0.0000 m | edge max 1.85, 99th percentile 1.099
+  side seam on again                 frame   7 | widest seam 0.0000 m | edge max 1.82, 99th percentile 1.093
+  side seam on again                 frame   8 | widest seam 0.0000 m | edge max 1.82, 99th percentile 1.092
+  side seam on again                 frame   9 | widest seam 0.0000 m | edge max 1.80, 99th percentile 1.095
+  side seam on again                 frame  10 | widest seam 0.0000 m | edge max 1.81, 99th percentile 1.093
+  side seam on again                 frame  11 | widest seam 0.0000 m | edge max 1.83, 99th percentile 1.096
+  side seam on again                 frame  12 | widest seam 0.0000 m | edge max 1.83, 99th percentile 1.091
+  side seam on again                 frame  13 | widest seam 0.0000 m | edge max 1.81, 99th percentile 1.094
+  side seam on again                 frame  14 | widest seam 0.0000 m | edge max 1.81, 99th percentile 1.095
+  side seam on again                 frame  30 | seam gap max 0.0000 mean 0.0000 m | edge max 1.79 | inside body 0 | y -0.006..0.611 | 14.9 ms/frame (median of the last 30)
+  side seam on again                 frame  60 | seam gap max 0.0000 mean 0.0000 m | edge max 1.80 | inside body 0 | y -0.007..0.611 | 15.0 ms/frame (median of the last 30)
+  side seam on again                 frame  90 | seam gap max 0.0000 mean 0.0000 m | edge max 1.81 | inside body 0 | y -0.007..0.611 | 15.0 ms/frame (median of the last 30)
+  side seam on again                 frame 120 | seam gap max 0.0000 mean 0.0000 m | edge max 1.80 | inside body 0 | y -0.007..0.611 | 15.1 ms/frame (median of the last 30)
+  side seam on again                 frame 150 | seam gap max 0.0000 mean 0.0000 m | edge max 1.80 | inside body 0 | y -0.007..0.611 | 15.3 ms/frame (median of the last 30)
+  side seam on again                 frame 180 | seam gap max 0.0000 mean 0.0000 m | edge max 1.82 | inside body 0 | y -0.006..0.611 | 15.0 ms/frame (median of the last 30)
+  side seam on again                 frame 210 | seam gap max 0.0000 mean 0.0000 m | edge max 1.81 | inside body 0 | y -0.007..0.611 | 15.0 ms/frame (median of the last 30)
+  side seam on again                 frame 240 | seam gap max 0.0000 mean 0.0000 m | edge max 1.81 | inside body 0 | y -0.007..0.610 | 15.1 ms/frame (median of the last 30)
+stretch: median 1.003, 99th percentile 1.098, max 1.81 | corners over 1.3: 18 of 6786, of them 18 touch a seam point
+   edge 1.81: pattern positions [0.861 0.581] [0.85 0.6 ] | pattern length 0.0220 m
+   edge 1.81: pattern positions [0.85 0.6 ] [0.861 0.581] | pattern length 0.0220 m
+   edge 1.72: pattern positions [0.15 0.6 ] [0.165 0.581] | pattern length 0.0243 m
+   edge 1.72: pattern positions [0.165 0.581] [0.15 0.6 ] | pattern length 0.0243 m
+   edge 1.57: pattern positions [0.85 0.6 ] [0.879 0.6  ] | pattern length 0.0286 m
+   edge 1.56: pattern positions [1.05 0.6 ] [1.028 0.574] | pattern length 0.0343 m
+
+C. a WIDE opening on a draped garment: both side seams off, the front pulled 0.3 m forward at the hem, then sewn
+  both sides off                     frame 120 | seam gap max 0.0000 mean 0.0000 m | edge max 1.79 | inside body 0 | y -0.021..0.612 | 14.5 ms/frame (median of the last 120)
+  the open sides before they are sewn: gap max 0.4108 mean 0.1872 m
+  wide sides sewn                    frame   1 | gravity off (widest seam 0.196 m)
+  wide sides sewn                    frame   1 | widest seam 0.1956 m | edge max 2.92, 99th percentile 2.392
+  wide sides sewn                    frame   2 | widest seam 0.1687 m | edge max 2.97, 99th percentile 2.367
+  wide sides sewn                    frame   3 | widest seam 0.1598 m | edge max 2.83, 99th percentile 2.291
+  wide sides sewn                    frame   4 | widest seam 0.1485 m | edge max 2.83, 99th percentile 2.144
+  wide sides sewn                    frame   5 | widest seam 0.1213 m | edge max 2.90, 99th percentile 1.792
+  wide sides sewn                    frame   6 | widest seam 0.0571 m | edge max 2.75, 99th percentile 1.271
+  wide sides sewn                    frame   7 | gravity on (widest seam 0.000 m)
+  wide sides sewn                    frame   7 | widest seam 0.0000 m | edge max 1.27, 99th percentile 1.134
+  wide sides sewn                    frame   8 | widest seam 0.0000 m | edge max 1.23, 99th percentile 1.107
+  wide sides sewn                    frame   9 | widest seam 0.0000 m | edge max 1.24, 99th percentile 1.084
+  wide sides sewn                    frame  10 | widest seam 0.0000 m | edge max 1.32, 99th percentile 1.091
+  wide sides sewn                    frame  11 | widest seam 0.0000 m | edge max 1.34, 99th percentile 1.073
+  wide sides sewn                    frame  12 | widest seam 0.0000 m | edge max 1.33, 99th percentile 1.066
+  wide sides sewn                    frame  13 | widest seam 0.0000 m | edge max 1.37, 99th percentile 1.073
+  wide sides sewn                    frame  14 | widest seam 0.0000 m | edge max 1.45, 99th percentile 1.074
+  wide sides sewn                    frame  15 | widest seam 0.0000 m | edge max 1.47, 99th percentile 1.084
+  wide sides sewn                    frame  16 | widest seam 0.0000 m | edge max 1.52, 99th percentile 1.083
+  wide sides sewn                    frame  17 | widest seam 0.0000 m | edge max 1.59, 99th percentile 1.074
+  wide sides sewn                    frame  18 | widest seam 0.0000 m | edge max 1.62, 99th percentile 1.072
+  wide sides sewn                    frame  19 | widest seam 0.0000 m | edge max 1.66, 99th percentile 1.080
+  wide sides sewn                    frame  20 | widest seam 0.0000 m | edge max 1.67, 99th percentile 1.088
+  wide sides sewn                    frame  60 | seam gap max 0.0000 mean 0.0000 m | edge max 1.73 | inside body 0 | y -0.003..0.610 | 15.0 ms/frame (median of the last 60)
+  wide sides sewn                    frame 120 | seam gap max 0.0000 mean 0.0000 m | edge max 1.73 | inside body 0 | y -0.005..0.609 | 15.1 ms/frame (median of the last 60)
+  wide sides sewn                    frame 180 | seam gap max 0.0000 mean 0.0000 m | edge max 1.77 | inside body 0 | y -0.005..0.609 | 15.2 ms/frame (median of the last 60)
+  wide sides sewn                    frame 240 | seam gap max 0.0000 mean 0.0000 m | edge max 1.75 | inside body 0 | y -0.006..0.608 | 15.3 ms/frame (median of the last 60)
+stretch: median 1.003, 99th percentile 1.097, max 1.75 | corners over 1.3: 18 of 6786, of them 18 touch a seam point
+   edge 1.75: pattern positions [0.861 0.581] [0.85 0.6 ] | pattern length 0.0220 m
+   edge 1.75: pattern positions [0.85 0.6 ] [0.861 0.581] | pattern length 0.0220 m
+   edge 1.74: pattern positions [0.15 0.6 ] [0.165 0.581] | pattern length 0.0243 m
+   edge 1.74: pattern positions [0.165 0.581] [0.15 0.6 ] | pattern length 0.0243 m
+   edge 1.56: pattern positions [0.35 0.6 ] [0.327 0.576] | pattern length 0.0331 m
+   edge 1.56: pattern positions [0.327 0.576] [0.35 0.6 ] | pattern length 0.0331 m
+gpu 97 %, 6587 MiB
