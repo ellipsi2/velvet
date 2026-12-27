@@ -7,13 +7,17 @@ Newton's Style3D solver and shares every frame.  Points named in the control fil
 targets, at most MAXSTEP per frame.  The seam file names pairs of points that are sewn: each pair is a spring inside
 the solve whose rest length shrinks to zero, so seams can be added and removed while the simulation runs.  A new
 generation number in the control file makes the solver drop its model and build the one of that generation (a changed
-mesh) without leaving the process.  It ends by itself on a quit request or when Houdini's heartbeat stops for --idle
+mesh) without leaving the process.  A reset request (Reset 3D Arrangement) puts named points back at given positions
+with zero velocity.  It ends by itself on a quit request or when Houdini's heartbeat stops for --idle
 seconds; with --until-rest (headless tests, tests/test_drape.py) also when the cloth first comes to rest.  Evidence: research/garment_performance.md 9 (probes u_link.py, u_newton_server.py), research/garment_probes/
 zn_sew.py (seams, model replacement).
 
 Files of the whole session, made by Houdini before the solver starts:
   <prefix>.ctl  int32[8+MAXG]  Houdini -> solver.  [0] write counter (odd while writing), [1] heartbeat, [2] number of
-                    grabbed points, [3] 1 = quit, [4] generation wanted, [8:] grabbed point numbers
+                    grabbed points, [3] 1 = quit, [4] generation wanted, [5] reset requests made so far, [8:] grabbed
+                    point numbers
+  <prefix>_reset<k>.npz  Houdini -> solver.  reset request k (1, 2, ...): gen, idx (K,) point numbers of that
+                    generation, pos (K,3) where they go; written before ctl[5] becomes k
   <prefix>.tgt  float32[MAXG,3]  Houdini -> solver.  target position per grabbed point
   <prefix>.sew  int32[4+2*MAXP]  Houdini -> solver.  [0] write counter, [1] number of pairs, [2] generation the point
                     numbers belong to, [4:] the pairs
@@ -22,7 +26,7 @@ Files of one generation, made by the solver:
                     microseconds, [3] control counter that this frame used, [4] point count, [5] edge/rest max * 1000,
                     [6] 1 while the solver runs this generation, 2 after it has ended or moved on, [7] widest seam in
                     1/10 mm, [8] 1 while the cloth rests (the solver sleeps until something changes), [9] write
-                    counter of the seam file that this frame used
+                    counter of the seam file that this frame used, [10] reset requests applied so far
   <prefix>_<g>.pos  float32[N,3]  point positions of frame hdr[1]
 Both sides read with the counter checked before and after, so a half-written frame is never used."""
 import os, time
@@ -115,6 +119,18 @@ def write_sew(sew, pairs, gen):
     return len(pairs) - n
 
 
+def write_reset(ctl, prefix, gen, idx, pos):
+    """Houdini side: put points idx (K,) of generation gen back at pos (K,3) with zero velocity (Reset 3D
+    Arrangement).  Returns the request's number."""
+    seq = int(ctl[5]) + 1
+    np.savez("%s_reset%d.npz" % (prefix, seq), gen=np.int32(gen), idx=np.asarray(idx, dtype=np.int32).reshape(-1),
+             pos=np.asarray(pos, dtype=np.float32).reshape(-1, 3))
+    ctl[0] += 1
+    ctl[5] = seq
+    ctl[0] += 1
+    return seq
+
+
 def write_generation(ctl, gen):
     """Houdini side: ask the solver for the model of <prefix>_<gen>.npz; nothing is grabbed in it yet."""
     ctl[0] += 1
@@ -177,7 +193,7 @@ def solve(prefix, idle, ke, eps, until_rest=False):
         wp.atomic_sub(hx, b, x[a] * w)
 
     ctl, tgt, sew = control(prefix)
-    state = {"beat": -1, "beat_time": time.time(), "frames": 0, "times": []}
+    state = {"beat": -1, "beat_time": time.time(), "frames": 0, "times": [], "resets": 0}
 
     def run(gen):
         """Simulate generation gen until a quit (-> reason) or another generation is wanted (-> its number).  Model,
@@ -255,10 +271,11 @@ def solve(prefix, idle, ke, eps, until_rest=False):
         print("solver ready: generation %d, %d points, device %s" % (gen, n, wp.get_device()), flush=True)
 
         P = s0.particle_q.numpy()
+        before = P.copy()                                   # positions one frame earlier
         grab = np.zeros(0, dtype=np.int32)
         pairs = np.zeros((0, 2), dtype=np.int32)
         pins = target = np.zeros((0, 3), dtype=np.float32)
-        frame, cseq, sseq, gate, still, why = 0, -1, -1, 0, 0, None
+        frame, cseq, sseq, gate, still, why, reset = 0, -1, -1, 0, 0, None, None
         gravity = True
         while why is None:
             c = stable(ctl, lambda: (ctl[:8].copy(), ctl[8:8 + int(ctl[2])].copy(), tgt[:int(ctl[2])].copy()))
@@ -278,6 +295,30 @@ def solve(prefix, idle, ke, eps, until_rest=False):
                     grab, pins = idx, P[idx].copy()
                 woke = int(head[0]) != cseq
                 cseq = int(head[0])
+                if int(head[5]) > state["resets"]:          # Reset 3D Arrangement: points back where they were placed, at rest
+                    ri, rp = [], []
+                    for k in range(state["resets"] + 1, int(head[5]) + 1):
+                        try:
+                            with np.load("%s_reset%d.npz" % (prefix, k)) as r:
+                                if int(r["gen"]) == gen:    # a request for another model's point numbers is dropped
+                                    ri.append(r["idx"].astype(np.int64)); rp.append(r["pos"].astype(np.float32))
+                        except OSError:
+                            pass
+                    state["resets"] = int(head[5])
+                    ri = np.concatenate(ri) if ri else np.zeros(0, dtype=np.int64)
+                    rp = np.concatenate(rp) if rp else np.zeros((0, 3), dtype=np.float32)
+                    ok = (ri >= 0) & (ri < n)
+                    ri, rp = ri[ok], rp[ok]
+                    if len(ri):
+                        moved = float(np.linalg.norm(P[ri] - before[ri], axis=1).max())
+                        P[ri] = rp
+                        V = s0.particle_qd.numpy()
+                        V[ri] = 0.0
+                        for s in (s0, s1):
+                            s.particle_q.assign(P); s.particle_qd.assign(V)
+                        length.fill_(1.0e9)                 # the seams close again from where their points are now
+                        gate, woke = GATE, True             # and gravity waits for them, as for new seams
+                        reset = (ri, rp, moved)
             if now - state["beat_time"] > idle:
                 why = "no heartbeat for %.0f s" % idle; break
             if int(sew[0]) != sseq:                         # the seams changed
@@ -317,13 +358,19 @@ def solve(prefix, idle, ke, eps, until_rest=False):
             ms = (time.perf_counter() - t0) * 1000
             motion = float(np.abs(Q - P).max())
             still = still + 1 if gate == 0 and motion < REST else 0
-            P = Q
+            before, P = P, Q
             edge = np.linalg.norm(P[tris] - P[np.roll(tris, 1, axis=1)], axis=2) / np.maximum(rest, 1e-9)
             frame += 1
             hdr[0] += 1
             pos[:] = P
             hdr[1], hdr[2], hdr[3], hdr[5], hdr[6], hdr[7], hdr[8], hdr[9] = frame, int(ms * 1000), cseq, int(edge.max() * 1000), 1, int(widest * 1e4), 0, sseq
+            hdr[10] = state["resets"]
             hdr[0] += 1
+            if reset is not None:
+                ri, rp, moved = reset
+                print("reset %d: %d points of generation %d at frame %d; they had moved %.4f m in the frame before, %.4f m from their targets after this frame" % (
+                    state["resets"], len(ri), gen, frame, moved, float(np.linalg.norm(P[ri] - rp, axis=1).max())), flush=True)
+                reset = None
             state["frames"] += 1
             state["times"].append(ms)
             if frame % 300 == 0:

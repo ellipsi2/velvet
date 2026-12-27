@@ -35,10 +35,10 @@ Marvelous Designer(이하 MD) 공식 매뉴얼의 글 609개를 한 줄씩 velve
 
 | 상태 | 개수 |
 |---|---|
-| 만듦 | 46 |
+| 만듦 | 50 |
 | 일부 | 57 |
 | 다름 | 17 |
-| 없음 | 399 |
+| 없음 | 395 |
 | 제외 | 90 |
 | 합계 | 609 |
 
@@ -55,7 +55,7 @@ Marvelous Designer(이하 MD) 공식 매뉴얼의 글 609개를 한 줄씩 velve
 
 | 단계 | 만듦 | 일부 | 다름 | 없음 | 제외 |
 |---|---|---|---|---|---|
-| 1 | 11 | 33 | 9 | 8 | 0 |
+| 1 | 15 | 33 | 9 | 4 | 0 |
 | 2 | 0 | 0 | 1 | 167 | 0 |
 | 3 | 0 | 0 | 0 | 15 | 0 |
 | 4 | 0 | 1 | 0 | 30 | 0 |
@@ -439,7 +439,7 @@ Marvelous Designer(이하 MD) 공식 매뉴얼의 글 609개를 한 줄씩 velve
 | [Flip Horizontally/Vertically](https://support.marvelousdesigner.com/hc/en-us/articles/47358393347225-Flip-Horizontally-Vertically) | 2D 패턴 좌우·상하 뒤집기 | 의상 고유 | 2 | 없음 |  |
 | [Match 2D Pattern Measurements](https://support.marvelousdesigner.com/hc/en-us/articles/47358409839001-Match-2D-Pattern-Measurements) | Match Up: 두 패턴 선분을 시작·가운데·끝 기준으로 맞대기, 점끼리 맞대기, 선분 길이 맞추기(2024.0) | 의상 고유 | 2 | 없음 |  |
 | [Align](https://support.marvelousdesigner.com/hc/en-us/articles/47358424845081-Align) | 패턴·내부 모양 정렬(왼쪽·가운데·오른쪽·위·중간·아래) | 의상 고유 | 후 | 없음 |  |
-| [Flip Horizontally/Vertically](https://support.marvelousdesigner.com/hc/en-us/articles/47358424603161-Flip-Horizontally-Vertically) | 3D 창에서 패턴 좌우·상하 뒤집기(Y·X축 180°) | 의상 고유 | 1 | 없음 |  |
+| [Flip Horizontally/Vertically](https://support.marvelousdesigner.com/hc/en-us/articles/47358424603161-Flip-Horizontally-Vertically) | 3D 창에서 패턴 좌우·상하 뒤집기(Y·X축 180°) | 의상 고유 | 1 | 만듦 | 배치 도구(Garment Arrange의 Arrange in Viewport, 상태 `garment_arrange_pick`)에서 패널을 고르고(Shift+클릭으로 여럿) 우클릭 메뉴 Flip Horizontally/Flip Vertically 또는 H/V 키를 누르면 패널이 자기 세로축(패턴 y)/가로축(패턴 x)에 대해, 패턴 bbox 중심이 놓인 자리를 지나며 180° 돈다. 거울상이 아닌 강체 회전이라(변 길이 그대로, 행렬식 +1) 겉면이 반대로 향하고 패턴 좌표·삼각형·재봉 점 쌍은 그대로다. 두 번 누르면 원래대로, 둘 다 켜면 겉면 축 180°. Garment Arrange 줄의 Flip Horizontally/Vertically에 저장되고, 시뮬레이션된 옷(실행 중 솔버, 멈춘 옷의 Kept Shape)은 드레이핑된 모양 그대로 돈다(`garment_shape.flip_panels`). 배치 포인트에 다시 놓으면 꺼진다. MD 매뉴얼에 이 메뉴의 단축키가 없어 H/V는 velvet 것이다. MD가 패턴 자기 축으로 도는지 월드 축으로 도는지는 MD를 조작해 보지 않았다 [미검증]. 논리와 스테이트 처리 함수(만든 마우스·키·메뉴 이벤트)는 test_arrange.py로 확인했고, 열린 Houdini의 실제 키와 우클릭 메뉴는 아직 해 보지 않았다 |
 | [Distribute](https://support.marvelousdesigner.com/hc/en-us/articles/47358389046553-Distribute) | 패턴·내부선 가로·세로 간격 맞춰 나누기 | 의상 고유 | 후 | 없음 |  |
 | [Delete All Overlapping Points](https://support.marvelousdesigner.com/hc/en-us/articles/47358418210457-Delete-All-Overlapping-Points) | 겹친 점 모두 지우기(자른 뒤 너무 가까운 점) | 의상 고유 | 후 | 없음 |  |
 | [Convert to Hole/Internal Shape](https://support.marvelousdesigner.com/hc/en-us/articles/47358440603161-Convert-to-Hole-Internal-Shape) | 내부 모양을 구멍으로, 구멍을 내부 모양으로 바꾸기 | 의상 고유 | 2 | 없음 | 구멍 난 패널은 범위 안이다(계획서 3.1) |
@@ -516,7 +516,7 @@ Marvelous Designer(이하 MD) 공식 매뉴얼의 글 609개를 한 줄씩 velve
 |---|---|---|---|---|---|
 | [Move/Rotate Pattern with Gizmo](https://support.marvelousdesigner.com/hc/en-us/articles/47358192192665-Move-Rotate-Pattern-with-Gizmo) | 기즈모로 패턴·물체·관절 이동·회전(시뮬레이션 꺼짐), 통합/분리 기즈모(Q/W/E), 축 화살표·노란 사각형·회전 고리 | 의상 고유 | 1 | 다름 | 패턴 3D 배치는 Transform 노드(Houdini 핸들)로 한다(옛 표 다름). 3D 창에서 패턴을 골라 기즈모를 띄우는 도구가 없다 |
 | [Move with Arrow Keys (3D)](https://support.marvelousdesigner.com/hc/en-us/articles/47358216100121-Move-with-Arrow-Keys-3D) | 3D 창 화살표 키로 패턴·부자재 이동(Ctrl+위아래는 Z), 이동 간격 설정 | 의상 고유 | 2 | 없음 |  |
-| [Direct Positioning](https://support.marvelousdesigner.com/hc/en-us/articles/47358256542361-Direct-Positioning) | Direct Positioning: 고른 패턴·OBJ가 커서를 따라 옷·아바타 표면에 붙고 클릭으로 놓기, Shift 회전 고정 | 의상 고유 | 1 | 없음 |  |
+| [Direct Positioning](https://support.marvelousdesigner.com/hc/en-us/articles/47358256542361-Direct-Positioning) | Direct Positioning: 고른 패턴·OBJ가 커서를 따라 옷·아바타 표면에 붙고 클릭으로 놓기, Shift 회전 고정 | 의상 고유 | 1 | 만듦 | 배치 도구에서 패널을 고르고 D 또는 우클릭 메뉴 Direct Positioning: 커서 밑 아바타 피부(Garment Avatar 출력 1)나 옷(다른 패널: 시뮬레이션된 옷, 없으면 배치 결과)을 광선으로 찾아, 패널의 지금 모양이 그 점에서 표면 법선 방향으로 Positioning Offset(기본 0.03 m) 떨어져 겉면이 법선을, 패턴 y가 위를 향하게 미리보기(하늘색)로 따라오고 클릭하면 놓인다. Shift를 누르는 동안은 회전이 지금 그대로이고 위치만 따라간다. Esc 취소. Garment Arrange 줄의 Direct Positioning(Position, Normal, Up)에 저장된다(모양은 배치 포인트가 있으면 감긴 모양, 없으면 2D 모양을 강체로 옮김). 시뮬레이션된 옷은 드레이핑된 모양을 그대로 옮긴다(`garment_shape.position_panel`). OBJ(소품)는 velvet에 아직 없어 패턴만 놓는다. MD의 화면 표시(미리보기 모양, 오프셋 값)는 MD를 조작해 보지 않았다 [미검증]. 논리와 스테이트 처리 함수는 test_arrange.py(허벅지 위, 뒤에서 Shift, 등판 위, 드레이핑된 패널)로 확인했고, 열린 Houdini에서 실제 마우스로는 아직 해 보지 않았다 |
 | [Arrange Pattern with Arrangement Points/Flip Wrap Direction](https://support.marvelousdesigner.com/hc/en-us/articles/47358262924185-Arrange-Pattern-with-Arrangement-Points-Flip-Wrap-Direction) | 배치 포인트(Arrangement Points)로 패턴 배치: 아바타 둘레 바운딩 볼륨 곡면을 따라, 미리보기, 대칭 배치, 감는 방향 뒤집기 | 의상 고유 | 1 | 만듦 | Garment Arrange가 패널을 배치 포인트에 놓고 볼륨을 따라 감는다(패널 bbox 중심이 포인트, 호 길이 유지, Flip Wrap Direction, Flat, Shift). 뷰포트 도구(Arrange in Viewport, 상태 `garment_arrange_pick`): 패널 클릭, 포인트 위에서 미리보기와 이름, 포인트 클릭으로 배치, 이름의 _l/_r로 반대쪽 패널을 반대쪽 포인트에 함께 배치, F로 감는 방향 뒤집기. 배치 논리는 test_arrange.py로 확인했고 클릭은 열린 Houdini에서 아직 해 보지 않았다 |
 | [Arrangement Property Setting](https://support.marvelousdesigner.com/hc/en-us/articles/47358278939417-Arrangement-Property-Setting) | 배치 속성: 포인트 이름, 평면/곡면, X·Y 위치, 오프셋, 방향 | 의상 고유 | 1 | 일부 | 포인트마다 이름, 볼륨, 각도·높이(X·Y), 오프셋이 있다. 평면/곡면과 감는 방향은 포인트가 아니라 패널 배치(Garment Arrange)의 Flat·Flip이다 |
 | [Open/Save Arrangement Point](https://support.marvelousdesigner.com/hc/en-us/articles/47358280634905-Open-Save-Arrangement-Point) | 배치 포인트 .arr 저장·열기 | 의상 고유 | 후 | 없음 | MD 전용 파일 형식 ⚑ |
@@ -527,8 +527,8 @@ Marvelous Designer(이하 MD) 공식 매뉴얼의 글 609개를 한 줄씩 velve
 | [Add Bounding Voulme](https://support.marvelousdesigner.com/hc/en-us/articles/47358365447705-Add-Bounding-Voulme) | 바운딩 볼륨 추가: 시작·끝 관절, 원기둥/상자, 높이, X·Y 길이, 모서리, 손발 | 의상 고유 | 1 | 일부 | Bounding Volumes 줄: 시작·끝 관절, 양 끝 연장, 중심, 타원 반지름. 원기둥(타원)만 있고 상자와 모서리가 없다 |
 | [Reset Bounding Volumes (ver4.2.0)](https://support.marvelousdesigner.com/hc/en-us/articles/47358375835417-Reset-Bounding-Volumes-ver4-2-0) | (4.2.0) 바운딩 볼륨 처음 자리로 되돌리기 | 의상 고유 | 후 | 없음 |  |
 | [Delete Bounding Voulme](https://support.marvelousdesigner.com/hc/en-us/articles/47358354350873-Delete-Bounding-Voulme) | 바운딩 볼륨 삭제(딸린 배치 포인트도 지워짐), Delete 키 | 의상 고유 | 1 | 일부 | Bounding Volumes 줄을 지운다. 딸린 배치 포인트는 함께 지워지지 않는다(그 포인트는 Garment Avatar 출력에서 빠진다) |
-| [Reset 2D Arrangement](https://support.marvelousdesigner.com/hc/en-us/articles/47358384849177-Reset-2D-Arrangement) | Reset 2D Arrangement: 3D 패턴을 2D 창 배치 그대로 펼치기(선택/전체) | 의상 고유 | 1 | 없음 |  |
-| [Reset 3D Arrangement](https://support.marvelousdesigner.com/hc/en-us/articles/47358385785881-Reset-3D-Arrangement) | Reset 3D Arrangement: 시뮬레이션 전 배치로 되돌리기(선택/전체) | 의상 고유 | 1 | 없음 | 시뮬레이션을 끄고 처음부터 다시 돌리는 것은 된다 [미검증]. 패턴별 되돌리기는 없다 |
+| [Reset 2D Arrangement](https://support.marvelousdesigner.com/hc/en-us/articles/47358384849177-Reset-2D-Arrangement) | Reset 2D Arrangement: 3D 패턴을 2D 창 배치 그대로 펼치기(선택/전체) | 의상 고유 | 1 | 만듦 | 배치 도구 우클릭 메뉴 Reset 2D Arrangement (Selected)/(All), Garment Arrange의 Reset 2D Arrangement (All) 버튼: 고른 패널(또는 전체)의 배치 줄을 지워 2D 창 그대로(Garment Arrange 입력 = Garment Mesh 출력의 패턴 좌표) 놓는다. 시뮬레이션된 옷의 그 패널도 그 자리로 간다(실행 중이면 솔버에 바로 속도 0으로, 멈췄으면 Kept Shape를 고침, 실행 취소 한 번). 2D 자리는 옷 오브젝트의 z = 0 평면이라 아바타와 겹칠 수 있다. MD가 3D 창의 어느 깊이에 2D 배치를 펼치는지는 MD를 조작해 보지 않았다 [미검증]. 논리와 메뉴 처리는 test_arrange.py로 확인했고 열린 Houdini의 실제 메뉴는 아직 해 보지 않았다 |
+| [Reset 3D Arrangement](https://support.marvelousdesigner.com/hc/en-us/articles/47358385785881-Reset-3D-Arrangement) | Reset 3D Arrangement: 시뮬레이션 전 배치로 되돌리기(선택/전체) | 의상 고유 | 1 | 만듦 | 배치 도구 우클릭 메뉴 Reset 3D Arrangement (Selected)/(All), Garment Arrange와 Garment Sim의 Reset 3D Arrangement (All) 버튼: 시뮬레이션된 옷의 고른 패널(또는 전체)을 Garment Arrange가 놓는 자리(시뮬레이션 전 배치)로 되돌린다. 실행 중이면 솔버에 요청(`<prefix>_reset<k>.npz`, ctl[5])을 보내 다음 프레임에 그 점들을 옮기고 속도를 0으로 하며, 재봉은 그 자리에서 다시 닫히고 중력은 재봉이 닫힐 때까지 기다린다(시작할 때와 같다). 멈춘 옷은 Kept Shape를 고친다(실행 취소 한 번). 실측(test_drape.py): 드레이핑된 티셔츠에서 다시 띄운 솔버에 왼소매(75점, 최대 0.093 m 떨어진 배치 자리)를 되돌리자 한 프레임 뒤 배치 자리에서 0.0533 m(재봉이 초당 4 m로 닫히는 한 프레임 거리 안). 프레임당 0.0542 m 움직이던 옷 전체(711점)를 드레이핑 모양으로 되돌리자 한 프레임 뒤 0.0000 m(속도 0; 속도를 두면 이 검사가 실패하는지 따로 확인), 그 뒤 33프레임에 멈춤, 재봉 간격 0, 몸 안 점 0. Houdini 쪽 요청 내용(점 번호, 배치 자리)은 test_chain.py, 메뉴와 멈춘 옷은 test_arrange.py로 확인했고, 열린 Houdini의 실제 메뉴는 아직 해 보지 않았다 |
 | [Symmetrical 3D State (ver. 2024.0)](https://support.marvelousdesigner.com/hc/en-us/articles/47358392697369-Symmetrical-3D-State-ver-2024-0) | (2024.0) Symmetric Arrangement: 한쪽 패턴의 시뮬레이션 모양을 대칭 패턴에 그대로 | 의상 고유 | 2 | 없음 |  |
 | [Smart Arrangement](https://support.marvelousdesigner.com/hc/en-us/articles/47358423599257-Smart-Arrangement) | Smart Arrangement: 새로 재봉한 패턴을 드레이프된 패턴의 재봉 자리에 맞춰 놓기 | 의상 고유 | 2 | 없음 | 없다(옛 표) |
 | [Reverse Arrangement Horizontally/Vertically](https://support.marvelousdesigner.com/hc/en-us/articles/47358425472921-Reverse-Arrangement-Horizontally-Vertically) | 배치 포인트로 놓은 패턴을 곡률 유지한 채 좌우·상하 뒤집기 | 의상 고유 | 후 | 없음 |  |

@@ -12,7 +12,7 @@ Houdini 22 안에서 2D 패턴을 그리고, 재봉하고, 실시간 천 솔버�
 |---|---|
 | `houdini/otls/garment_tools.hdalc` | 에셋: Garment Pattern, Cut, Sew, Mesh, Avatar, Arrange, Sim |
 | `houdini/python3.13libs/garment_*.py` | 에셋 생성(`garment_tools.build_hdas()`), 체인 생성(`make_chain()`), 솔버 연결 |
-| `houdini/viewer_states/garment_*.py` | 패턴 편집, 재봉, 천 끌기 뷰어 스테이트 |
+| `houdini/viewer_states/garment_*.py` | 패턴 편집, 재봉, 배치, 천 끌기 뷰어 스테이트 |
 | `houdini/toolbar/garment.shelf` | 셸프 도구 Garment Chain, Garment Workspace, Drag Cloth |
 | `houdini/newton_requirements.txt` | Newton 솔버 환경의 패키지 버전 |
 | `velvet.json` | Houdini 패키지 파일 |
@@ -42,4 +42,4 @@ HOUDINI_PACKAGE_DIR=J:/Dev/velvet hython tests/test_arrange.py
 HOUDINI_PACKAGE_DIR=J:/Dev/velvet hython tests/test_pattern.py
 ```
 
-`test_chain.py`는 Garment Chain이 만드는 체인을 솔버 없이 검사한다: 노드 종류, 노드 오류, 솔버에 넘기는 패널·재봉 점 쌍(`research/garment_probes/zn_panels_1k.npz`와 비교), Simulate와 Stop. `test_drape.py`는 같은 옷을 타원체에, 1단계 티셔츠를 기준 아바타 피부(Garment Avatar, Garment Arrange; 아바타는 `tests/drape_util.py`의 `AVATAR` 또는 `VELVET_AVATAR`, 파일이 없으면 건너뜀)에 솔버(`garment_link.py --until-rest`)로 멈출 때까지 드레이핑하고(몸을 치운 바닥, Skin Offset 12 mm 티셔츠도) 재봉 간격(2 mm 이하), 변 길이 비(1.6 이하), 몸 안의 점 수(0)를 검사한다. 솔버 스텝 시간은 출력만 한다. `test_arrange.py`는 Garment Arrange의 배치 논리(반대쪽 이름, 대칭 배치, Flip Wrap Direction, 미리보기가 노드 결과와 같은지)를 아바타 위 티셔츠로 검사한다. `test_pattern.py`는 패턴 도구가 부르는 편집(Snap to Grid, 화살표 키 이동, Delete All Curve Points, Change Length)을 검사한다. 모두 실패하면 종료 코드 1이다. 에셋 파일은 `hython -c "import garment_tools; garment_tools.build_hdas()"`로 다시 만든다.
+`test_chain.py`는 Garment Chain이 만드는 체인을 솔버 없이 검사한다: 노드 종류, 노드 오류, 솔버에 넘기는 패널·재봉 점 쌍(`research/garment_probes/zn_panels_1k.npz`와 비교), Simulate, 실행 중인 솔버로 가는 Reset 3D Arrangement 요청, Stop. `test_drape.py`는 같은 옷을 타원체에, 1단계 티셔츠를 기준 아바타 피부(Garment Avatar, Garment Arrange; 아바타는 `tests/drape_util.py`의 `AVATAR` 또는 `VELVET_AVATAR`, 파일이 없으면 건너뜀)에 솔버(`garment_link.py --until-rest`)로 멈출 때까지 드레이핑하고(몸을 치운 바닥, Skin Offset 12 mm 티셔츠도) 재봉 간격(2 mm 이하), 변 길이 비(1.6 이하), 몸 안의 점 수(0)를 검사한다. 드레이핑된 티셔츠에서 솔버를 다시 띄워 왼소매, 이어서 움직이는 옷 전체를 Reset 3D Arrangement로 배치 자리에 되돌리고(속도 0) 다시 드레이핑되는지도 본다. 솔버 스텝 시간은 출력만 한다. `test_arrange.py`는 Garment Arrange의 배치 논리(반대쪽 이름, 대칭 배치, Flip Wrap Direction, 미리보기가 노드 결과와 같은지)와, 배치 뷰어 스테이트에 만든 마우스·키·메뉴 이벤트를 넣어 Flip Horizontally/Vertically, Direct Positioning(Shift 회전 고정), Reset 2D/3D Arrangement(선택·전체, 멈춘 옷의 Kept Shape까지)를 아바타 위 티셔츠로 검사한다. `test_pattern.py`는 패턴 도구가 부르는 편집(Snap to Grid, 화살표 키 이동, Delete All Curve Points, Change Length)을 검사한다. 모두 실패하면 종료 코드 1이다. 에셋 파일은 `hython -c "import garment_tools; garment_tools.build_hdas()"`로 다시 만든다.

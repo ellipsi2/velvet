@@ -2,7 +2,8 @@
 
 It checks what the Houdini side builds and hands to the cloth solver, without running the solver: the node types,
 a chain without node errors, the flat panels and seam point pairs against research/garment_probes/zn_panels_1k.npz,
-and that Simulate writes that model and Stop ends the session.
+that Simulate writes that model, that Reset 3D Arrangement writes its requests for the running solver, and that Stop
+ends the session.
 Run: HOUDINI_PACKAGE_DIR=J:/Dev/velvet hython tests/test_chain.py   (exit code 1 when a check fails)"""
 import os, sys
 import numpy as np
@@ -58,6 +59,14 @@ if S is not None:
           and np.allclose(model["body_vertices"], REF["body_vertices"], atol=1e-5), S.prefix + "_0.npz")
     gs._tick()
     check("a tick while the solver starts", gs.session(sim) is not None and S.error is None)
+    idx, pos = gs.reset_targets(sim, ["front"])
+    front = np.flatnonzero(np.array(sim.node("cloth_triangles").geometry().pointStringAttribValues("patch")) == "front")
+    check("Reset 3D Arrangement (Selected) goes to the running solver", gs.reset_panels(sim, ["front"]) == "solver" and int(S.ctl[5]) == 1, "ctl[5] %d" % S.ctl[5])
+    r = np.load(S.prefix + "_reset1.npz")
+    check("reset request: the panel's points at their arrangement", int(r["gen"]) == S.gen and np.array_equal(r["idx"], front) and len(front) > 0
+          and np.allclose(r["pos"], info["P"][front], atol=1e-6), "%d points" % len(r["idx"]))
+    check("Reset 3D Arrangement (All) to the running solver", gs.reset_panels(sim) == "solver" and int(S.ctl[5]) == 2
+          and len(np.load(S.prefix + "_reset2.npz")["idx"]) == len(info["P"]))
     gs.stop()
     check("Stop ends the session", gs.session() is None)
 

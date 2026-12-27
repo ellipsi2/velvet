@@ -10,7 +10,15 @@ the centre and radii of the skin points nearest to its axis.
 An arrangement point lies on a volume: angle phi, height (0 at start, 1 at end) and offset (distance from the surface).
 Arranging a panel puts the centre of its bounding box (pattern space) on the point, bends it around the volume at the
 point's offset (arc length kept, pattern x around the volume, pattern y along u) or lays it flat on the tangent plane,
-so the cloth's outer side (its normal in the pattern, +Z) faces out.  Flip turns the wrap round (outer side in)."""
+so the cloth's outer side (its normal in the pattern, +Z) faces out.  Flip turns the wrap round (outer side in).
+
+A panel's frame is its centre (where the centre of its pattern bounding box lies) and the directions its pattern +x,
++y and outer side take there.  Direct Positioning moves a panel's shape rigidly so that this frame lies on a surface
+point (MD: Direct Positioning); Flip Horizontally / Vertically turn the shape 180 degrees about the frame's y / x axis
+(MD: Flip Horizontally / Vertically in the 3D window).  Both are rigid: the pattern, its triangles and the seams'
+point pairs stay as they are, only the 3D positions turn.  A panel without an arrangement point lies as in the 2D
+window (Garment Arrange's input); Reset 2D Arrangement brings it back there, Reset 3D Arrangement brings the simulated
+garment back to the arrangement (garment_shape.reset_panels)."""
 import math
 import re
 
@@ -227,13 +235,15 @@ def guide(js, vols, pts):
     return geo
 
 
-def place(pattern, point, flip=False, flat=False, shift=(0.0, 0.0)):
+def place(pattern, point, flip=False, flat=False, shift=(0.0, 0.0), centre=None):
     """Positions (N, 3) of a panel's points given in pattern space (N, 2 or 3), arranged on `point` (a dict of the
-    guide's point attributes).  shift moves the panel along the surface (m, pattern x and y) before it is bent."""
+    guide's point attributes).  shift moves the panel along the surface (m, pattern x and y) before it is bent.
+    centre: the pattern position that goes on the point (default: the centre of the points' bounding box)."""
     q = np.asarray(pattern, dtype=float)[:, :2]
-    mn, mx = q.min(axis=0), q.max(axis=0)
-    x = (q[:, 0] - (mn[0] + mx[0]) / 2 + shift[0]) * (-1.0 if flip else 1.0)
-    y = q[:, 1] - (mn[1] + mx[1]) / 2 + shift[1]
+    if centre is None:
+        centre = (q.min(axis=0) + q.max(axis=0)) / 2
+    x = (q[:, 0] - centre[0] + shift[0]) * (-1.0 if flip else 1.0)
+    y = q[:, 1] - centre[1] + shift[1]
     a, s, f, u = (np.array(point[k]) for k in ("axis_a", "axis_s", "axis_f", "up"))
     rs, rf = point["radii"][0] + point["offset"], point["radii"][1] + point["offset"]
     c = a + point["centre"][0] * s + point["centre"][1] * f + (point["height"] + y)[:, None] * u
@@ -317,6 +327,73 @@ def _usable(js, v):
 
 # ---- Garment Arrange (SOP asset: input 0 the panels in pattern space, input 1 a Garment Avatar's guide)
 
+EPS = 1.0e-3            # m: the step in pattern space that measures the directions of a placed panel at its centre
+UP = np.array([0.0, 1.0, 0.0])
+
+
+def _panel_names(geo):
+    """The panel name of every point of `geo` (from the prims' `panel`), '' for points of no panel."""
+    of = {}
+    for prim in geo.prims():
+        name = prim.attribValue("panel")
+        for v in prim.vertices():
+            of[v.point().number()] = name
+    return np.array([of.get(i, "") for i in range(geo.intrinsicValue("pointcount"))])
+
+
+def axes(normal, up=UP):
+    """Rows X, Y, Z of a panel frame whose outer side faces `normal` and whose pattern +y runs along `up` made square
+    to it (world +Y, then +Z, when `up` lies along the normal).  X = Y x Z, so X, Y, Z are right-handed."""
+    z = np.asarray(normal, dtype=float)
+    z = z / np.linalg.norm(z)
+    for u in (up, UP, (0.0, 0.0, 1.0)):
+        y = np.asarray(u, dtype=float) - z * np.dot(u, z)
+        if np.linalg.norm(y) > 1e-3:
+            break
+    y = y / np.linalg.norm(y)
+    return np.array([np.cross(y, z), y, z])
+
+
+def _base(pattern, P, row, gpts):
+    """A panel's points (N, 3) before Direct Positioning and Flip, and its frame (centre, rows X Y Z).  On an
+    arrangement point: bent around it (place); without one: as in the 2D window (P, Garment Arrange's input)."""
+    if not row["point"]:
+        return P.copy(), ((P.min(axis=0) + P.max(axis=0)) / 2, np.eye(3))
+    pt, q = gpts[row["point"]], np.asarray(pattern, dtype=float)[:, :2]
+    centre = (q.min(axis=0) + q.max(axis=0)) / 2
+    args = (pt, row["flip"], row["flat"], row["shift"])
+    probe = centre + np.array([(0.0, 0.0), (-EPS, 0.0), (EPS, 0.0), (0.0, -EPS), (0.0, EPS)])
+    c, x0, x1, y0, y1 = place(probe, *args, centre=centre)
+    x = (x1 - x0) / np.linalg.norm(x1 - x0)
+    z = np.cross(x, y1 - y0)
+    z = z / np.linalg.norm(z)
+    return place(q, *args, centre=centre), (c, np.array([x, np.cross(z, x), z]))
+
+
+def orient(pos, frame, row):
+    """Direct Positioning, then Flip Horizontally / Vertically, of a panel at `pos` (N, 3) whose frame is `frame`.
+    Direct: the shape moves rigidly so that its frame becomes (dpos, axes(dnormal, dup)).  Flip Horizontally: 180
+    degrees about the frame's y axis through its centre; Vertically: about its x axis.  -> (positions, frame)."""
+    c, A = frame
+    if row.get("direct"):
+        D = axes(row["dnormal"], row["dup"])
+        dpos = np.asarray(row["dpos"], dtype=float)
+        pos = (pos - c) @ (D.T @ A).T + dpos
+        c, A = dpos, D
+    R = np.eye(3)
+    if row.get("fliph"):
+        R = R @ (2 * np.outer(A[1], A[1]) - np.eye(3))
+    if row.get("flipv"):
+        R = R @ (2 * np.outer(A[0], A[0]) - np.eye(3))
+    return (pos - c) @ R.T + c, (c, A @ R.T)
+
+
+def arranged(pattern, P, row, gpts):
+    """Positions (N, 3) and frame of a panel (pattern (N, 2 or 3), P its points in Garment Arrange's input) by its
+    arrangement row."""
+    return orient(*_base(pattern, P, row, gpts), row)
+
+
 def cook_arrange(py):
     node = py.parent()
     geo = py.geometry()
@@ -328,12 +405,8 @@ def cook_arrange(py):
         raise hou.NodeError("Garment Arrange: connect the output of Garment Mesh")
     pattern = np.array(geo.pointFloatAttribValues("pattern"), dtype=float).reshape(-1, 3)
     P = np.array(geo.pointFloatAttribValues("P"), dtype=float).reshape(-1, 3)
-    panel_of = {}
-    for prim in geo.prims():
-        name = prim.attribValue("panel")
-        for v in prim.vertices():
-            panel_of[v.point().number()] = name
-    names = np.array([panel_of.get(i, "") for i in range(len(P))])
+    P2d = P.copy()
+    names = _panel_names(geo)
     missing = []
     for row in arrangement_rows(node):
         if not row["panel"]:
@@ -341,15 +414,22 @@ def cook_arrange(py):
         sel = names == row["panel"]
         if not sel.any():
             missing.append("panel '%s'" % row["panel"]); continue
-        if row["point"] not in gpts:
+        if row["point"] and row["point"] not in gpts:
             missing.append("point '%s'" % row["point"]); continue
-        P[sel] = place(pattern[sel], gpts[row["point"]], flip=row["flip"], flat=row["flat"], shift=row["shift"])
+        P[sel] = arranged(pattern[sel], P2d[sel], row, gpts)[0]
     geo.setPointFloatAttribValuesFromString("P", P.astype(np.float32).tobytes(), hou.numericData.Float32)
     if missing:
         raise hou.NodeWarning("Garment Arrange: not found: " + ", ".join(missing))
 
 
-ARR_PARMS = {"panel": "panel%d", "point": "point%d", "flip": "flip%d", "flat": "flat%d", "shift": "shift%d"}
+ARR_PARMS = {"panel": "panel%d", "point": "point%d", "flip": "flip%d", "flat": "flat%d", "shift": "shift%d", "fliph": "fliph%d",
+             "flipv": "flipv%d", "direct": "direct%d", "dpos": "dpos%d", "dnormal": "dnormal%d", "dup": "dup%d"}
+
+
+def blank_row(panel):
+    """The arrangement of a panel that has no row: as in the 2D window."""
+    return {"panel": panel, "point": "", "flip": 0, "flat": 0, "shift": (0.0, 0.0), "fliph": 0, "flipv": 0, "direct": 0,
+            "dpos": (0.0, 0.0, 0.0), "dnormal": (0.0, 0.0, 1.0), "dup": (0.0, 1.0, 0.0)}
 
 
 def arrangement_rows(node):
@@ -361,15 +441,30 @@ def row_of(node, panel):
     return next((k for k, r in enumerate(arrangement_rows(node), 1) if r["panel"] == panel), None)
 
 
-def arrange(node, panel, point, flip=None, flat=None):
-    """Put `panel` on arrangement point `point` (the row of that panel, added when it has none).  flip and flat None:
-    as the row has them (off for a new row)."""
+def panel_row(node, panel):
+    """The arrangement row (dict) of `panel`; blank_row when it has none."""
+    i = row_of(node, panel)
+    return arrangement_rows(node)[i - 1] if i else blank_row(panel)
+
+
+def _new_row(node, panel):
+    """Index of the row of `panel`, added (as in the 2D window) when it has none."""
     i = row_of(node, panel)
     if i is None:
         i = node.parm("arrangements").eval() + 1
         node.parm("arrangements").set(i)
         node.parm("panel%d" % i).set(panel)
+    return i
+
+
+def arrange(node, panel, point, flip=None, flat=None):
+    """Put `panel` on arrangement point `point` (the row of that panel, added when it has none).  flip and flat None:
+    as the row has them (off for a new row).  Direct Positioning and Flip Horizontally / Vertically are cleared: the
+    panel lies on the point as the point lays it."""
+    i = _new_row(node, panel)
     node.parm("point%d" % i).set(point)
+    for name in ("direct", "fliph", "flipv"):
+        node.parm("%s%d" % (name, i)).set(0)
     if flip is not None:
         node.parm("flip%d" % i).set(int(flip))
     if flat is not None:
@@ -411,6 +506,167 @@ def flip_wrap(node, panel):
     with hou.undos.group("Garment Arrange: flip %s" % panel):
         node.parm("flip%d" % i).set(value)
     return bool(value)
+
+
+def flip(node, panels, axis):
+    """Flip Horizontally (axis "h": 180 degrees about each panel's own y axis) or Vertically ("v": about its x axis);
+    twice is no flip.  A panel without a row gets one and turns where it lies.  -> {panel: flipped now}."""
+    key = {"h": "fliph%d", "v": "flipv%d"}[axis]
+    out = {}
+    with hou.undos.group("Garment Arrange: Flip %s" % ("Horizontally" if axis == "h" else "Vertically")):
+        for panel in panels:
+            i = _new_row(node, panel)
+            out[panel] = bool(1 - node.evalParm(key % i))
+            node.parm(key % i).set(int(out[panel]))
+    return out
+
+
+# ---- Direct Positioning (MD: the selected pattern follows the pointer over the avatar or the garment; click to place)
+
+def surfaces(node, exclude=()):
+    """What Direct Positioning puts a panel on, as frozen geometries: the avatar's skin (output 1 of the Garment Avatar
+    feeding input 2) and the garment as shown (the first Garment Sim fed by this node, else this node's output)
+    without the panels in `exclude`."""
+    import garment_tools
+    out = []
+    for conn in node.inputConnections():
+        if conn.inputIndex() == 1 and conn.inputNode().type().name() == "garment_avatar":
+            skin = conn.inputNode().geometry(0)
+            if skin is not None and skin.intrinsicValue("primitivecount"):
+                out.append(skin.freeze())
+    sims = garment_tools._sims_of(node)
+    shown = sims[0].geometry() if sims else node.geometry()
+    if shown is not None and shown.intrinsicValue("primitivecount"):
+        g = hou.Geometry()
+        g.merge(shown)
+        if g.findPrimAttrib("panel"):
+            g.deletePrims([p for p in g.prims() if p.attribValue("panel") in exclude])
+        if g.intrinsicValue("primitivecount"):
+            out.append(g)
+    return out
+
+
+def surface_hit(geos, origin, direction):
+    """(point, unit normal toward the ray's origin) where the ray first meets one of `geos`, or None."""
+    o, d = hou.Vector3(origin), hou.Vector3(direction)
+    best = None
+    for g in geos:
+        p, n, uvw = hou.Vector3(), hou.Vector3(), hou.Vector3()
+        if g.intersect(o, d, p, n, uvw) >= 0 and n.length() > 0:
+            t = (p - o).length()
+            if best is None or t < best[0]:
+                best = (t, np.array(p, dtype=float), np.array(n, dtype=float))
+    if best is None:
+        return None
+    n = best[2] / np.linalg.norm(best[2])
+    return best[1], (-n if np.dot(n, np.array(d, dtype=float)) > 0 else n)
+
+
+def direct_target(frame, hit, normal, offset, keep=False):
+    """(centre, normal, up) of a panel whose frame is `frame` placed on surface point `hit` (outward unit `normal`):
+    its centre `offset` off the surface, its outer side along the normal and its y up, or (keep: Shift held) turned
+    as it is now."""
+    n = np.asarray(normal, dtype=float)
+    pos = np.asarray(hit, dtype=float) + offset * n / np.linalg.norm(n)
+    A = frame[1] if keep else axes(n)
+    return pos, A[2], A[1]
+
+
+def position_directly(node, panel, pos, normal, up):
+    """Store a Direct Positioning of `panel`: its frame goes to (pos, axes(normal, up)).  Flip Horizontally /
+    Vertically are cleared (the target is the panel's turn as it ends up).  -> the row index."""
+    with hou.undos.group("Garment Arrange: Direct Positioning of %s" % panel):
+        i = _new_row(node, panel)
+        node.parm("direct%d" % i).set(1)
+        node.parmTuple("dpos%d" % i).set(tuple(float(v) for v in pos))
+        node.parmTuple("dnormal%d" % i).set(tuple(float(v) for v in normal))
+        node.parmTuple("dup%d" % i).set(tuple(float(v) for v in up))
+        node.parm("fliph%d" % i).set(0)
+        node.parm("flipv%d" % i).set(0)
+    return i
+
+
+def _panel_input(node, panel):
+    """(pattern (N,3), P (N,3), point numbers) of `panel` in Garment Arrange's input."""
+    geo = node.inputGeometry(0)
+    sel = np.flatnonzero(_panel_names(geo) == panel)
+    pattern = np.array(geo.pointFloatAttribValues("pattern"), dtype=float).reshape(-1, 3)[sel]
+    P = np.array(geo.pointFloatAttribValues("P"), dtype=float).reshape(-1, 3)[sel]
+    return pattern, P, sel
+
+
+def _usable_row(node, r):
+    gpts = read_points(node.inputGeometry(1))
+    if r["point"] and r["point"] not in gpts:
+        r = dict(r, point="")
+    return r, gpts
+
+
+def panel_frame(node, panel, r=None):
+    """(centre, rows X Y Z) of `panel` as arranged by its row (or by `r`)."""
+    pattern, P, sel = _panel_input(node, panel)
+    if not len(sel):
+        return None
+    r, gpts = _usable_row(node, panel_row(node, panel) if r is None else r)
+    return arranged(pattern, P, r, gpts)[1]
+
+
+def preview_row(node, panel, r):
+    """The prims of `panel` placed by arrangement row `r` (a dict as arrangement_rows gives), as a new hou.Geometry."""
+    g = hou.Geometry()
+    g.merge(node.inputGeometry(0))
+    g.deletePrims([p for p in g.prims() if p.attribValue("panel") != panel])
+    pattern, P, sel = _panel_input(node, panel)
+    if len(sel):
+        r, gpts = _usable_row(node, r)
+        allP = np.array(g.pointFloatAttribValues("P"), dtype=float).reshape(-1, 3)
+        allP[_panel_names(g) == panel] = arranged(pattern, P, r, gpts)[0]
+        g.setPointFloatAttribValuesFromString("P", allP.astype(np.float32).tobytes(), hou.numericData.Float32)
+    return g
+
+
+# ---- Reset 2D / 3D Arrangement (MD: the selected patterns, or all, as in the 2D window / as before simulation)
+
+def sync(node, panels=None):
+    """Garments simulated from this node take the arrangement of `panels` (all with None): garment_shape.reset_panels
+    on every Garment Sim it feeds.  -> [(Garment Sim, "solver" / "kept" / None), ...]."""
+    import garment_tools, garment_shape
+    return [(sim, garment_shape.reset_panels(sim, None if panels is None else list(panels))) for sim in garment_tools._sims_of(node)]
+
+
+def flip_simulated(node, panels, axis):
+    """Garments simulated from this node turn `panels` as they are now, as `flip` turned their arrangement
+    (garment_shape.flip_panels).  -> [(Garment Sim, "solver" / "kept" / None), ...]."""
+    import garment_tools, garment_shape
+    return [(sim, garment_shape.flip_panels(sim, list(panels), axis)) for sim in garment_tools._sims_of(node)]
+
+
+def position_simulated(node, panel, pos, normal, up):
+    """Garments simulated from this node move `panel` as it is now so that its frame lies at (pos, axes(normal, up)),
+    as position_directly placed its arrangement (garment_shape.position_panel).  -> [(Garment Sim, "solver" / "kept" /
+    None), ...]."""
+    import garment_tools, garment_shape
+    return [(sim, garment_shape.position_panel(sim, panel, pos, axes(normal, up))) for sim in garment_tools._sims_of(node)]
+
+
+def reset_3d(node, panels=None):
+    """Reset 3D Arrangement: the simulated garment's `panels` (all with None) go back to where this node arranges
+    them, in a running solver at once (with zero velocity) or in a stopped garment's kept shape."""
+    with hou.undos.group("Garment Arrange: Reset 3D Arrangement"):
+        return sync(node, panels)
+
+
+def reset_2d(node, panels=None):
+    """Reset 2D Arrangement: `panels` (all with None) lose their arrangement rows and lie as in the 2D window
+    (Garment Arrange's input), and so does the simulated garment (sync).  -> the panels that had a row."""
+    with hou.undos.group("Garment Arrange: Reset 2D Arrangement"):
+        rows = arrangement_rows(node)
+        gone = [r["panel"] for r in rows if panels is None or r["panel"] in panels]
+        for k in range(len(rows), 0, -1):
+            if rows[k - 1]["panel"] in gone:
+                node.parm("arrangements").removeMultiParmInstance(k - 1)
+        sync(node, panels)
+    return gone
 
 
 def preview(geo, panel, point, flip=False, flat=False, shift=(0.0, 0.0)):

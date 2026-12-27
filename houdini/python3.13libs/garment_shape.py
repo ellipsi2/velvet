@@ -316,6 +316,159 @@ def _tick():
         stop(keep=False, why="Simulation stopped", detail=traceback.format_exc().strip().splitlines()[-1])
 
 
+def reset_targets(node, panels=None):
+    """(point numbers in the solver's order, positions (K,3)) of the points of `panels` (all with None) where Garment
+    Sim's first input puts them: the arrangement before simulation."""
+    geo = node.node("cloth_triangles").geometry()
+    P = np.frombuffer(geo.pointFloatAttribValuesAsString("P"), dtype=np.float32).reshape(-1, 3)
+    if panels is None:
+        idx = np.arange(len(P))
+    else:
+        patch = np.array(geo.pointStringAttribValues("patch")) if geo.findPointAttrib("patch") is not None else np.full(len(P), "")
+        idx = np.flatnonzero(np.isin(patch, list(panels)))
+    return idx.astype(np.int32), P[idx].copy()
+
+
+def _now(node):
+    """(positions (N,3) of the garment as it is now, "solver" | "kept"), or (None, None) when it was never simulated
+    (it shows the arrangement).  Point numbers as in reset_targets."""
+    S = session(node)
+    if S is not None:
+        try:
+            node.cook()                                    # a changed mesh becomes the solver's generation first
+        except hou.OperationFailed:
+            return None, None
+        S = session(node)
+        n = node.node("cloth_triangles").geometry().intrinsicValue("pointcount")
+        if S is None or S.ctl is None or S.mesh is None or S.mesh.intrinsicValue("pointcount") != n or len(S.P) != n:
+            return None, None
+        return np.array(S.P, dtype=np.float32), "solver"
+    if node.parm("shape_kept").evalAsGeometry() is None:
+        return None, None
+    geo = node.node("start_from_last").geometry()          # the mesh on the kept shape, as _keep stores it
+    return np.frombuffer(geo.pointFloatAttribValuesAsString("P"), dtype=np.float32).reshape(-1, 3).copy(), "kept"
+
+
+def _put(node, how, idx, pos, what):
+    """Points idx go to pos (K,3) at rest: in the running solver (garment_link.write_reset) or in the Kept Shape (one
+    undo step)."""
+    if how == "solver":
+        S = session(node)
+        garment_link.write_reset(S.ctl, S.prefix, S.gen, idx, pos)
+        S.events.append((time.perf_counter(), "%s sent: %d points" % (what, len(idx))))
+        return
+    g = hou.Geometry()
+    g.merge(node.node("start_from_last").geometry())
+    P = np.frombuffer(g.pointFloatAttribValuesAsString("P"), dtype=np.float32).reshape(-1, 3).copy()
+    P[idx] = pos
+    g.setPointFloatAttribValuesFromString("P", P.tobytes(), hou.numericData.Float32)
+    with hou.undos.group("Garment Sim: " + what):
+        node.parm("shape_kept").set(g)
+
+
+def reset_panels(node, panels=None):
+    """Reset 3D Arrangement: the points of `panels` (all with None) go back where Garment Sim's first input places them,
+    at rest.  A running solver takes them at its next frame; a stopped garment gets them in its Kept Shape.
+    -> "solver", "kept", or None when there is nothing to reset (no such panel, or never simulated: the garment
+    already shows the arrangement)."""
+    idx, pos = reset_targets(node, panels)
+    if not len(idx):
+        return None
+    P, how = _now(node)
+    if how is not None:
+        _put(node, how, idx, pos, "Reset 3D Arrangement")
+    return how
+
+
+def _panels_now(node, panels):
+    """{panel: (point numbers, positions (K,3) now, frame (centre, rows X Y Z))} of the simulated garment's panels,
+    and "solver" | "kept" (None when never simulated).  A panel's frame as Garment Arrange's: its centre is where the
+    centre of its pattern bounding box lies (inside the triangle that holds it), its axes the directions pattern x and
+    y take, fitted over the panel, and the outer side X x Y."""
+    P, how = _now(node)
+    if how is None:
+        return {}, None
+    geo = node.node("cloth_triangles").geometry()
+    patch = np.array(geo.pointStringAttribValues("patch"))
+    uv = np.frombuffer(geo.pointFloatAttribValuesAsString("pattern"), dtype=np.float32).reshape(-1, 3)[:, :2].astype(float)
+    tri = np.stack([np.frombuffer(geo.primIntAttribValuesAsString("p%d" % k), dtype=np.int32) for k in range(3)], axis=1)
+    out = {}
+    for name in panels:
+        sel = np.flatnonzero(patch == name)
+        if len(sel) < 3:
+            continue
+        q, X = uv[sel], P[sel].astype(float)
+        mid = (q.min(axis=0) + q.max(axis=0)) / 2
+        J = np.linalg.lstsq(np.c_[q - mid, np.ones(len(sel))], X, rcond=None)[0]   # rows: d/dx, d/dy, position at mid
+        x = J[0] / np.linalg.norm(J[0])
+        z = np.cross(x, J[1])
+        z = z / np.linalg.norm(z)
+        c = J[2]
+        for t in tri[np.isin(tri[:, 0], sel)]:
+            a, b, d = uv[t]
+            m = np.array([b - a, d - a]).T
+            if abs(np.linalg.det(m)) > 1e-12:
+                s, r = np.linalg.solve(m, mid - a)
+                if s >= -1e-9 and r >= -1e-9 and s + r <= 1 + 1e-9:
+                    c = P[t[0]] * (1 - s - r) + P[t[1]] * s + P[t[2]] * r
+                    break
+        out[name] = (sel, X, (np.asarray(c, dtype=float), np.array([x, np.cross(z, x), z])))
+    return out, how
+
+
+def _send(node, how, moved, what):
+    if not moved:
+        return None
+    _put(node, how, np.concatenate([i for i, p in moved]).astype(np.int32), np.concatenate([p for i, p in moved]).astype(np.float32), what)
+    return how
+
+
+def flip_panels(node, panels, axis):
+    """Flip Horizontally (axis "h") / Vertically ("v") of the simulated garment's panels as they are now: each panel's
+    shape turns 180 degrees about its own y / x axis through its centre, at rest (MD turns the draped pattern).
+    -> "solver", "kept", or None when never simulated (the garment shows the arrangement, which Garment Arrange
+    flips)."""
+    now, how = _panels_now(node, panels)
+    moved = []
+    for sel, X, (c, A) in now.values():
+        k = A[1] if axis == "h" else A[0]
+        moved.append((sel, (X - c) @ (2 * np.outer(k, k) - np.eye(3)).T + c))
+    return _send(node, how, moved, "Flip %s" % ("Horizontally" if axis == "h" else "Vertically"))
+
+
+def moved_panel(node, panel, pos, A):
+    """(point numbers, positions) of the simulated `panel` moved rigidly, as it is now, so that its frame becomes
+    (pos, rows A), and "solver" | "kept"; (None, None, None) when never simulated or no such panel."""
+    now, how = _panels_now(node, [panel])
+    if panel not in now:
+        return None, None, None
+    sel, X, (c, B) = now[panel]
+    return sel, (X - c) @ (np.asarray(A).T @ B).T + np.asarray(pos, dtype=float), how
+
+
+def position_panel(node, panel, pos, A):
+    """Direct Positioning of the simulated `panel` as it is now (MD moves the draped pattern): moved_panel, at rest.
+    -> "solver", "kept" or None."""
+    sel, X, how = moved_panel(node, panel, pos, A)
+    return None if how is None else _send(node, how, [(sel, X)], "Direct Positioning")
+
+
+def panel_frame_now(node, panel):
+    """The frame of the simulated `panel` as it is now, None when never simulated."""
+    now, how = _panels_now(node, [panel])
+    return now[panel][2] if panel in now else None
+
+
+@_main
+def reset(node, panels=None):
+    """Button Reset 3D Arrangement (All) of Garment Sim (and the arrangement tool's menu): reset_panels with a message."""
+    done = reset_panels(node, panels)
+    what = "all panels" if panels is None else ", ".join(panels)
+    return _say(node, "Reset 3D Arrangement" if done else "Nothing to reset",
+                {"solver": "%s back at the arrangement in the running simulation" % what, "kept": "%s back at the arrangement" % what}.get(
+                    done, "%s: not simulated, the garment shows the arrangement" % what))
+
+
 @_main
 def stop(keep=True, why=None, detail=None):
     """End the session: keep the last frame in the node's Kept Shape parameter, ask the solver to quit, and leave

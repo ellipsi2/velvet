@@ -32,8 +32,10 @@ def avatar_skin(parent):
     return skin
 
 
-def solve_until_rest(sim, idle=60):
-    """-> (info of _gather, positions (N,3) of the last frame, hdr of that frame, the solver's last line)."""
+def solve_until_rest(sim, idle=60, on_line=None):
+    """-> (info of _gather, positions (N,3) of the last frame, hdr of that frame, the solver's last line).
+    on_line(line, prefix, ctl): called with each line the solver prints, as it prints it; it may send requests to
+    the running solver (garment_link.write_reset)."""
     info = gs._gather(sim.node("start_from_last").geometry(), sim.node("body_triangles").geometry(), sim)
     prefix = os.path.join(tempfile.mkdtemp(prefix="velvet_drape_"), "s").replace("\\", "/")
     np.savez(prefix + "_0.npz", vertices=info["P"], indices=info["tris"], panel_verts=info["uv"], panel_indices=info["tris"],
@@ -43,9 +45,19 @@ def solve_until_rest(sim, idle=60):
     gl.write_generation(ctl, 0)
     ctl.flush(); sew.flush()
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith("PYTHON")}   # as garment_shape.start
-    run = subprocess.run([gs.python_exe(), gl.__file__, prefix, "--until-rest", "--idle", str(idle)], env=env, capture_output=True,
-                         text=True, creationflags=subprocess.CREATE_NO_WINDOW)
-    lines = [l for l in run.stdout.splitlines() if l.startswith("solver ended")] or [(run.stdout + run.stderr).strip()[-400:]]
+    cmd = [gs.python_exe(), gl.__file__, prefix, "--until-rest", "--idle", str(idle)]
+    if on_line is None:
+        run = subprocess.run(cmd, env=env, capture_output=True, text=True, creationflags=subprocess.CREATE_NO_WINDOW)
+        out = run.stdout + run.stderr
+    else:
+        proc = subprocess.Popen(cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, creationflags=subprocess.CREATE_NO_WINDOW)
+        seen = []
+        for line in proc.stdout:                           # ends when the solver ends (at rest, or no heartbeat for idle s)
+            seen.append(line)
+            on_line(line, prefix, ctl)
+        proc.communicate()
+        out = "".join(seen)
+    lines = [l for l in out.splitlines() if l.startswith("solver ended")] or [out.strip()[-400:]]
     hdr = np.fromfile(prefix + "_0.hdr", dtype=np.int32) if os.path.exists(prefix + "_0.hdr") else np.zeros(gl.HDR, dtype=np.int32)
     P = np.fromfile(prefix + "_0.pos", dtype=np.float32).reshape(-1, 3) if os.path.exists(prefix + "_0.pos") else info["P"]
     return info, P, hdr, lines[0]

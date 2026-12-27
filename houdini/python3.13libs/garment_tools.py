@@ -10,7 +10,8 @@ research/garment_probes/d_design.py; the only new part is that Garment Sew reads
     garment_mesh    per-panel triangle mesh, ordered edge groups <panel>_e<edge>, detail numseams / seam<i>_a / seam<i>_b
     garment_avatar  an FBX avatar: output 1 its skin parts (the body), output 2 its bounding volumes and arrangement
                     points (run time in garment_arrange.py)
-    garment_arrange Garment Mesh's panels bent onto arrangement points (garment_arrange.py)
+    garment_arrange Garment Mesh's panels bent onto arrangement points or placed directly on a surface, flipped
+                    and reset (garment_arrange.py)
     garment_sim     the placed panels + the body: a cloth solver process sews and drapes them in real time and follows
                     the pattern while it is edited; its drag tool pulls the cloth (run time in garment_shape.py)
 
@@ -338,7 +339,18 @@ def _build_arrange(geo):
     ptg.append(hou.ButtonParmTemplate(
         "pick", "Arrange in Viewport", script_callback="import garment_tools; garment_tools.arrange_in_viewport(kwargs['node'])",
         script_callback_language=hou.scriptLanguage.Python,
-        help="Enters the arrangement tool: click a panel, then an arrangement point. A panel of the other side by name goes on the point of the other side. F flips the wrap direction."))
+        help="Enters the arrangement tool: click a panel (Shift: more panels), then an arrangement point. A panel of the other side by name goes on the point of the other side. "
+             "Keys: F Flip Wrap Direction, H Flip Horizontally, V Flip Vertically, D Direct Positioning. Right mouse button: the same and Reset 2D / 3D Arrangement."))
+    ptg.append(hou.ButtonParmTemplate(
+        "reset2d", "Reset 2D Arrangement (All)", script_callback="import garment_arrange; garment_arrange.reset_2d(kwargs['node'])",
+        script_callback_language=hou.scriptLanguage.Python, join_with_next=True,
+        help="Every panel loses its arrangement and lies as in the 2D window (this node's input), in the simulated garment too."))
+    ptg.append(hou.ButtonParmTemplate(
+        "reset3d", "Reset 3D Arrangement (All)", script_callback="import garment_arrange; garment_arrange.reset_3d(kwargs['node'])",
+        script_callback_language=hou.scriptLanguage.Python,
+        help="The simulated garment goes back to this arrangement (as before simulation), at rest; a running simulation goes on from there."))
+    ptg.append(hou.FloatParmTemplate("doffset", "Positioning Offset", 1, default_value=(0.03,), min=0.0, max=0.2,
+                                     help="Direct Positioning puts the centre of a panel this far (m) off the surface under the pointer."))
     arr = hou.FolderParmTemplate("arrangements", "Arrangements", folder_type=hou.folderType.MultiparmBlock)
     arr.addParmTemplate(hou.StringParmTemplate("panel#", "Panel", 1, menu_type=hou.menuType.StringReplace,
                                                item_generator_script=_py_menu("menu_panels"), item_generator_script_language=hou.scriptLanguage.Python))
@@ -349,6 +361,15 @@ def _build_arrange(geo):
     arr.addParmTemplate(hou.ToggleParmTemplate("flat#", "Flat", default_value=False, help="Lay the panel flat on the plane touching the volume at the point, instead of bending it around the volume."))
     arr.addParmTemplate(hou.FloatParmTemplate("shift#", "Shift", 2, default_value=(0.0, 0.0), min=-0.5, max=0.5,
                                               help="Moves the panel along the surface from the point (m): pattern x around the volume, pattern y along it."))
+    arr.addParmTemplate(hou.ToggleParmTemplate("fliph#", "Flip Horizontally", default_value=False, join_with_next=True,
+                                               help="Turns the placed panel 180 degrees about its own vertical axis (pattern y) through its centre. Its other side faces out; the shape is not mirrored."))
+    arr.addParmTemplate(hou.ToggleParmTemplate("flipv#", "Flip Vertically", default_value=False,
+                                               help="Turns the placed panel 180 degrees about its own horizontal axis (pattern x) through its centre."))
+    arr.addParmTemplate(hou.ToggleParmTemplate("direct#", "Direct Positioning", default_value=False,
+                                               help="Moves the panel's shape (on its arrangement point, or as in the 2D window without one) rigidly so that its centre is at Position, its outer side faces Normal and its pattern y runs along Up. The viewport tool's D key sets these."))
+    arr.addParmTemplate(hou.FloatParmTemplate("dpos#", "Position", 3, default_value=(0.0, 0.0, 0.0), disable_when="{ direct# == 0 }"))
+    arr.addParmTemplate(hou.FloatParmTemplate("dnormal#", "Normal", 3, default_value=(0.0, 0.0, 1.0), disable_when="{ direct# == 0 }"))
+    arr.addParmTemplate(hou.FloatParmTemplate("dup#", "Up", 3, default_value=(0.0, 1.0, 0.0), disable_when="{ direct# == 0 }"))
     ptg.append(arr)
     _finish(sub, py, "garment_arrange", "Garment Arrange", ptg, state="garment_arrange_pick", messages="arrange", inputs=2, min_inputs=2)   # houdini/viewer_states/garment_arrange_pick.py
 
@@ -475,6 +496,10 @@ def build_hdas():
     ptg.append(hou.ButtonParmTemplate(
         "stopsim", "Stop", script_callback="import garment_shape; garment_shape.session(kwargs['node']) and garment_shape.stop()",
         script_callback_language=hou.scriptLanguage.Python, help="Ends the cloth solver. The shape stays in this node."))
+    ptg.append(hou.ButtonParmTemplate(
+        "reset3d", "Reset 3D Arrangement (All)", script_callback="import garment_shape; garment_shape.reset(kwargs['node'])",
+        script_callback_language=hou.scriptLanguage.Python,
+        help="The garment goes back to its arrangement (the first input, as before simulation), at rest. A running simulation goes on from there; the selected panels alone: the arrangement tool's right mouse button menu."))
     ptg.append(hou.ButtonParmTemplate(
         "shape", "Drag Cloth in Viewport", script_callback="import garment_shape; garment_shape.shape(kwargs['node'])",
         script_callback_language=hou.scriptLanguage.Python,
