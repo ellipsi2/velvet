@@ -194,8 +194,12 @@ def solve(prefix, idle, mu, ke, until_rest=False):
             vertices=d["vertices"].tolist(), indices=tris.reshape(-1).tolist(),
             density=0.3, scale=1.0, particle_radius=5.0e-3,
             tri_aniso_ke=wp.vec3(1.0e2, 1.0e2, 1.0e1), edge_aniso_ke=wp.vec3(2.0e-5, 1.0e-5, 5.0e-6))
+        # Houdini winds polygons clockwise seen from outside, Warp counter-clockwise.  On a closed body Newton tells
+        # inside from outside by ray parity and the order does not matter; on an open one (an avatar's skin: neck,
+        # wrists) it uses the face normals, and in Houdini order every point outside read as inside and the cloth
+        # was pushed into the body (za_avatar.out)
         b.add_shape_mesh(body=b.add_body(), xform=wp.transform(p=wp.vec3(0, 0, 0), q=wp.quat_identity()),
-                         mesh=newton.Mesh(d["body_vertices"], d["body_indices"].reshape(-1)))
+                         mesh=newton.Mesh(d["body_vertices"], d["body_indices"][:, [0, 2, 1]].reshape(-1)))
         model = b.finalize()
         model.soft_contact_ke, model.soft_contact_kd, model.soft_contact_mu = ke, 1.0e-5, mu
         model.shape_material_mu.fill_(mu)

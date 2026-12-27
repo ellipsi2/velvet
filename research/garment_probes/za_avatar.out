@@ -1,0 +1,13 @@
+Setting breakpad minidump AppID = 502570
+SteamInternal_SetMinidumpSteamID:  Caching Steam ID:  76561198063657916 [API loaded no]
+== A. the FBX
+file Shinano.fbx | errors () | 73346 points, 74050 polygons, bbox [-0.610856, 0.610856, -0.00040632, 1.36378, -0.352504, 0.170407]
+parts (name: polygons): {'Body_base': 14621, 'Cloth_sweater': 14572, 'Body': 9044, 'Cloth_dress': 6648, 'Hair_back': 5932, 'Cloth_skirt': 5643, 'Hair_side': 3839, 'Cloth_tights': 3818, 'Cloth_boots': 3030, 'Cloth_under_bra': 2346, 'Other_ear': 1652, 'Hair_bang': 1073, 'Hair_base': 898, 'Cloth_under_shorts': 508, 'Other_tail': 426}
+skin: 23185 points, 23665 polygons, bbox [-0.608447, 0.608447, 0.0439586, 1.30557, -0.0954754, 0.134746]
+
+== B. starter garment on the avatar
+body triangles 43476 | placed panels: 1209 points, nearest to the body 0.105 m, inside 0
+solver ended (at rest): 583 frames in 11.5 s = 50.8 frames/s, step median 8.2 ms | 14.2 s
+frame 583 | seam gap max 0.0001 m (56 pairs) | edge/pattern max 1.45 | points >1 mm inside the body 0, deepest 0.0000 m | moved max 0.424 m | y 0.236..0.867 | step 8.2 ms
+signed distance to the skin: percentiles 0/1/5/50 % = [0.0028 0.0036 0.0048 0.0451] m
+draped garment saved to za_draped.bgeo.sc (point attribute sd)
