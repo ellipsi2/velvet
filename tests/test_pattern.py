@@ -40,6 +40,21 @@ check("delete a selected curve point", n == 1 and 6 not in [p[3] for p in panels
 panels = square()
 check("corners stay", gp.drop_curve_points(panels, {1}) == 0 and len(panels[0]["pts"]) == 6)
 
+panels = square()
+run = gp.edges(panels[0])[1][0]                    # 2 -> 5 -> 3, curved
+before = gp.edge_length(panels[0], run)
+gp.set_length(panels[0], run, 0.3, "start")
+pts = {p[3]: p[:2] for p in panels[0]["pts"]}
+check("change length of a curved segment", abs(gp.edge_length(panels[0], run) - 0.3) < 1e-6 and pts[2] == [0.2, 0], "%.4f -> %.4f" % (before, gp.edge_length(panels[0], run)))
+panels = square()
+run = gp.edges(panels[0])[0][0]                    # 1 -> 2, straight 0.2
+gp.set_length(panels[0], run, 0.1, "middle")
+pts = {p[3]: p[:2] for p in panels[0]["pts"]}
+check("change length about the middle", abs(pts[1][0] - 0.05) < 1e-9 and abs(pts[2][0] - 0.15) < 1e-9, str(pts))
+gp.set_length(panels[0], run, 0.2, "end")
+pts = {p[3]: p[:2] for p in panels[0]["pts"]}
+check("change length keeping the end", abs(pts[1][0] + 0.05) < 1e-9 and abs(pts[2][0] - 0.15) < 1e-9, str(pts))
+
 geo = hou.node("/obj").createNode("geo")
 node = geo.createNode("garment_pattern")
 panels = square()

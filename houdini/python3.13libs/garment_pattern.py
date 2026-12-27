@@ -114,6 +114,30 @@ def curve(ctrl, steps=12):
     return out
 
 
+def edge_length(panel, run):
+    """Length (m) of the edge through these control indices, as it is drawn."""
+    line = curve([panel["pts"][i] for i in run])
+    return sum(((b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2) ** 0.5 for a, b in zip(line, line[1:]))
+
+
+def set_length(panel, run, length, fixed="start"):
+    """MD's Change Length: the edge through control indices `run` gets `length` (m).  Its points are scaled about the
+    end that stays (fixed "start" or "end"; "middle": both ends move), so a curve keeps its shape; the moved end
+    corner takes the neighbouring edge with it.  -> the old length."""
+    old = edge_length(panel, run)
+    if old < 1e-9 or length <= 0:
+        return old
+    pts = panel["pts"]
+    a, b = pts[run[0]], pts[run[-1]]
+    o = {"start": a, "end": b}.get(fixed) or ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+    o = (o[0], o[1])
+    k = length / old
+    for i in dict.fromkeys(run):                            # a closed single edge lists its first point twice
+        p = pts[i]
+        p[0], p[1] = o[0] + (p[0] - o[0]) * k, o[1] + (p[1] - o[1]) * k
+    return old
+
+
 def outline(panel):
     """[(edge index, control indices, edge id, polyline)] of a panel."""
     return [(k, run, eid, curve([panel["pts"][i] for i in run])) for k, (run, eid) in enumerate(edges(panel))]

@@ -36,9 +36,9 @@ Marvelous Designer(이하 MD) 공식 매뉴얼의 글 609개를 한 줄씩 velve
 | 상태 | 개수 |
 |---|---|
 | 만듦 | 46 |
-| 일부 | 56 |
+| 일부 | 57 |
 | 다름 | 17 |
-| 없음 | 400 |
+| 없음 | 399 |
 | 제외 | 90 |
 | 합계 | 609 |
 
@@ -55,7 +55,7 @@ Marvelous Designer(이하 MD) 공식 매뉴얼의 글 609개를 한 줄씩 velve
 
 | 단계 | 만듦 | 일부 | 다름 | 없음 | 제외 |
 |---|---|---|---|---|---|
-| 1 | 11 | 32 | 9 | 9 | 0 |
+| 1 | 11 | 33 | 9 | 8 | 0 |
 | 2 | 0 | 0 | 1 | 167 | 0 |
 | 3 | 0 | 0 | 0 | 15 | 0 |
 | 4 | 0 | 1 | 0 | 30 | 0 |
@@ -445,7 +445,7 @@ Marvelous Designer(이하 MD) 공식 매뉴얼의 글 609개를 한 줄씩 velve
 | [Convert to Hole/Internal Shape](https://support.marvelousdesigner.com/hc/en-us/articles/47358440603161-Convert-to-Hole-Internal-Shape) | 내부 모양을 구멍으로, 구멍을 내부 모양으로 바꾸기 | 의상 고유 | 2 | 없음 | 구멍 난 패널은 범위 안이다(계획서 3.1) |
 | [Add Point/Split Line](https://support.marvelousdesigner.com/hc/en-us/articles/47358427280153-Add-Point-Split-Line) | Add Point/Split Line(X): 클릭으로 점 추가, 우클릭 Split Line(두 선 길이·비율, 길이 간격, 개수, 방향, 균등 나누기), 여러 선분 함께 | 의상 고유 | 1 | 일부 | 클릭 점 추가는 있다. 우클릭 길이·비율·나누기 입력이 없다 |
 | [Add Point to Intersection](https://support.marvelousdesigner.com/hc/en-us/articles/47358457784729-Add-Point-to-Intersection) | 교차점에 점 추가(우클릭 to Intersection / to Intersection (Selected)) | 의상 고유 | 2 | 없음 | 내부선이 없어 교차가 생기지 않는다 |
-| [Change Length](https://support.marvelousdesigner.com/hc/en-us/articles/47358428215961-Change-Length) | Change Length: 선분 우클릭, 길이 입력과 고정 위치, 미리보기, 곡선점 고정(MD10) | 의상 고유 | 1 | 없음 | 선분 길이는 표시만 한다. 길이를 입력해 바꾸는 기능이 없다 |
+| [Change Length](https://support.marvelousdesigner.com/hc/en-us/articles/47358428215961-Change-Length) | Change Length: 선분 우클릭, 길이 입력과 고정 위치, 미리보기, 곡선점 고정(MD10) | 의상 고유 | 1 | 일부 | 패턴 도구 우클릭 메뉴 Change Length...: Z로 고른 선분 하나에 길이(mm)를 넣고 시작·가운데·끝 중 고정할 곳을 고른다. 곡선은 고정점에 대해 늘이고 줄여 모양을 지킨다. 미리보기와 곡선점 고정이 없고, 선분을 바로 우클릭해 고르지 않는다. 대화상자와 메뉴는 열린 Houdini에서 아직 해 보지 않았다(논리는 test_pattern.py) |
 | [Add Perpendicular Internal Line](https://support.marvelousdesigner.com/hc/en-us/articles/47358458722457-Add-Perpendicular-Internal-Line) | 수직 내부선 추가: 점·선분 우클릭, X/Y/Local 각도, 길이, 외곽까지 늘이기, 반대 선분, 뒤집기 | 의상 고유 | 2 | 없음 |  |
 | [Offset as Internal Line](https://support.marvelousdesigner.com/hc/en-us/articles/47358442871705-Offset-as-Internal-Line) | Offset as Internal Line: 개수, 거리(전체/선분별 2025.0), 기준 선, 방향, 양쪽, 외곽·내부선까지 늘이기, 두 외곽선 사이 곡선 따라 만들기 | 의상 고유 | 2 | 없음 | 시접 표시·스티치 자리에 쓰인다 |
 | [Cut/ Cut & Sew](https://support.marvelousdesigner.com/hc/en-us/articles/47358433146393-Cut-Cut-Sew) | Cut / Cut & Sew: 내부선·내부 모양 우클릭으로 패턴 나누기, Cut & Sew는 나뉜 사이를 재봉, Trace 도구로 기준선 따라 | 의상 고유 | 2 | 다름 | Garment Cut 노드가 원점·각도 수치로 정한 직선으로 자른다(Gap 기본 0.05). 내부선을 그려 우클릭으로 자르지 않는다. 자른 사이 재봉은 없다 |

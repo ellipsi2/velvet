@@ -13,6 +13,8 @@ describes them (plan 5.1, section "MD").  One tool is active at a time; its key 
   Arrow keys            move the selected panels (A) or points (Z, V) by the node's Arrow Key Step; Shift: ten times.
   Snap to Grid          (node parameter) points drawn or dragged land on the grid of Grid Spacing.
   Delete All Curve Points  (menu) the selected segments (Z) become straight.
+  Change Length         (menu) the one selected segment (Z) gets the length typed (mm), keeping its start, middle
+                        or end in place.
   N / B                 Segment Sewing / Edit Sewing of the Garment Sew node this pattern feeds.
   Right mouse button    the same as a menu.
 
@@ -481,6 +483,8 @@ class State(object):
             self._tool(TOOLS[v][0] if isinstance(v, int) else v)
         elif item == "delete":
             self._delete()
+        elif item == "length":
+            self._change_length()
         elif item == "flatten":
             n = gp.drop_curve_points(self.panels, self.sel_pts)
             self.sel_pts &= {p[3] for panel in self.panels for p in panel["pts"]}
@@ -492,6 +496,31 @@ class State(object):
         elif item == "drape":
             import garment_tools
             garment_tools.drape(gp.downstream(self.node))
+
+    def _selected_edge(self):
+        """(panel index, control indices) of the one segment whose two ends are selected, or None."""
+        found = [(pi, run) for pi, panel in enumerate(self.panels) for run, eid in gp.edges(panel)
+                 if panel["pts"][run[0]][3] in self.sel_pts and panel["pts"][run[-1]][3] in self.sel_pts]
+        return found[0] if len(found) == 1 else None
+
+    def _change_length(self):
+        hit = self._selected_edge()
+        if hit is None:
+            self._say("Select one segment", "Change Length: Z, click one segment, then right mouse button > Change Length")
+            return
+        pi, run = hit
+        old = gp.edge_length(self.panels[pi], run)
+        button, text = hou.ui.readInput("Length of the segment (mm), now %.1f mm" % (old * 1000), buttons=("Keep Start", "Keep Middle", "Keep End", "Cancel"),
+                                        default_choice=0, close_choice=3, title="Change Length", initial_contents="%.1f" % (old * 1000))
+        try:
+            length = float(text) / 1000
+        except ValueError:
+            length = 0.0
+        if button == 3 or length <= 0:
+            return
+        gp.set_length(self.panels[pi], run, length, ("start", "middle", "end")[button])
+        self._commit("change length")
+        self._say("%.1f mm" % (length * 1000), "the segment was %.1f mm, now %.1f mm" % (old * 1000, length * 1000))
 
     def _tool(self, tool):
         info = {t[0]: t for t in TOOLS}.get(tool)
@@ -604,6 +633,7 @@ def createViewerStateTemplate():
     menu.addSeparator()
     menu.addActionItem("delete", "Delete (Del)")
     menu.addActionItem("flatten", "Delete All Curve Points")
+    menu.addActionItem("length", "Change Length...")
     menu.addSeparator()
     menu.addActionItem("sew", "Segment Sewing (N)")
     menu.addActionItem("editsew", "Edit Sewing (B)")
