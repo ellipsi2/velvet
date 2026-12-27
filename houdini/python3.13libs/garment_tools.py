@@ -1,4 +1,4 @@
-"""Garment pattern tools: five SOP assets and the shelf tool that builds the chain around them.
+"""Garment pattern tools: seven SOP assets and the shelf tool that builds the chain around them.
 
 Design and evidence: research/garment_studio_plan.md (sections 4.1 - 4.3, 5.3).  The VEX is the code of the probe
 research/garment_probes/d_design.py; the only new part is that Garment Sew reads its seams from a multiparm.
@@ -8,6 +8,9 @@ research/garment_probes/d_design.py; the only new part is that Garment Sew reads
     garment_cut     (optional, after Garment Pattern) splits panels along a line; the pieces keep the panel name
     garment_sew     seams as pairs of edge ids, or of (panel, position inside the panel's bounding box) -> seam, seamside, rev, segs
     garment_mesh    per-panel triangle mesh, ordered edge groups <panel>_e<edge>, detail numseams / seam<i>_a / seam<i>_b
+    garment_avatar  an FBX avatar: output 1 its skin parts (the body), output 2 its bounding volumes and arrangement
+                    points (run time in garment_arrange.py)
+    garment_arrange Garment Mesh's panels bent onto arrangement points (garment_arrange.py)
     garment_sim     the placed panels + the body: a cloth solver process sews and drapes them in real time and follows
                     the pattern while it is edited; its drag tool pulls the cloth (run time in garment_shape.py)
 
@@ -212,13 +215,20 @@ def _wrangle(parent, name, src, cls, code, inputs=()):
 
 
 def _finish(sub, last, type_name, label, ptg, state=None, messages=None, inputs=1, min_inputs=1):
-    out = sub.createNode("output", "output0")
-    out.setInput(0, last)
-    out.setDisplayFlag(True); out.setRenderFlag(True)
+    """`last`: the node of output 0, or a list of the nodes of outputs 0, 1, ..."""
+    lasts = last if isinstance(last, (list, tuple)) else [last]
+    for i, node in enumerate(lasts):
+        out = sub.createNode("output", "output%d" % i)
+        out.setInput(0, node)
+        out.parm("outputidx").set(i)
+        if i == 0:
+            out.setDisplayFlag(True); out.setRenderFlag(True)
     sub.layoutChildren()
     node = sub.createDigitalAsset(name=type_name, hda_file_name=HDA_FILE, description=label, min_num_inputs=min_inputs, max_num_inputs=inputs,
                                   ignore_external_references=True, create_backup=False)
     d = node.type().definition()
+    if len(lasts) > 1:
+        d.setMaxNumOutputs(len(lasts))
     d.setParmTemplateGroup(ptg, create_backup=False)
     d.setIcon("SOP_planarpatchfromcurves")
     d.setComment("Garment pattern tools (research/garment_studio_plan.md)")
@@ -264,6 +274,78 @@ def _cut_subnet(parent):
                                      help="One piece is moved away from the line by this much in the pattern, so the pieces are separate outlines and the two cut edges can be clicked separately. It does not change the size of the cloth."))
     ptg.append(_drape_button())
     return sub, edge, ptg
+
+
+def _py_menu(fn):
+    return "import garment_arrange\nreturn garment_arrange.%s(kwargs['node'])" % fn
+
+
+def _build_avatar(geo):
+    """Garment Avatar: an FBX avatar as the body (output 1: its skin parts) and its bounding volumes and arrangement
+    points (output 2, garment_arrange.py), the Avatar Editor's Arrangement tab of MD."""
+    sub = geo.createNode("subnet", "garment_avatar")
+    fbx = sub.createNode("file", "avatar_file"); fbx.parm("file").set('`chs("../fbx")`')
+    skin = sub.createNode("blast", "skin"); skin.setInput(0, fbx)
+    skin.parm("group").set('`chs("../skinparts")`'); skin.parm("grouptype").set("prims"); skin.parm("negate").set(1)
+    skel = sub.createNode("kinefx::fbxcharacterimport", "skeleton"); skel.parm("fbxfile").set('`chs("../fbx")`')
+    sk = sub.createNode("null", "skeleton_out"); sk.setInput(0, skel, 1)
+    guide = sub.createNode("python", "guide"); guide.setInput(0, sk)
+    guide.parm("python").set("import garment_arrange\ngarment_arrange.cook_guide(hou.pwd())\n")
+    ptg = hou.ParmTemplateGroup()
+    ptg.append(hou.StringParmTemplate("fbx", "FBX File", 1, string_type=hou.stringParmType.FileReference,
+                                      file_type=hou.fileType.Geometry, help="The avatar: an FBX with its mesh and skeleton (VRChat avatars: Unity humanoid joint names)."))
+    ptg.append(hou.StringParmTemplate(
+        "skinparts", "Skin Parts", 1, menu_type=hou.menuType.StringToggle,
+        item_generator_script="geo = hou.pwd().node('avatar_file').geometry()\n"
+                              "names = sorted(set(geo.primStringAttribValues('name'))) if geo is not None and geo.findPrimAttrib('name') else []\n"
+                              "return [x for n in names for x in ('@name=' + n, n)]",
+        item_generator_script_language=hou.scriptLanguage.Python,
+        help="The parts of the FBX the cloth collides with, as a primitive group (@name=Body_base @name=Body). Leave out the clothes, hair and accessories the avatar wears. Empty: the whole mesh."))
+    ptg.append(hou.ButtonParmTemplate(
+        "fit", "Fit to Avatar", script_callback="import garment_arrange; garment_arrange.fit_to_avatar(kwargs['node'])",
+        script_callback_language=hou.scriptLanguage.Python,
+        help="Fits every bounding volume to the skin around its joints (MD: Rearrange Bounding Volume, Fit to Avatar). With no volumes it first adds the default ones (body, neck, arms, legs) and their arrangement points."))
+    vols = hou.FolderParmTemplate("volumes", "Bounding Volumes", folder_type=hou.folderType.MultiparmBlock)
+    vols.addParmTemplate(hou.StringParmTemplate("vname#", "Name", 1))
+    vols.addParmTemplate(hou.StringParmTemplate("vstart#", "Start Joint", 1, help="The lower or outer end (hand, foot; upperleg* = the middle of both hip joints). Joint names are read as body parts: hips, spine, chest, neck, head, upperarm, lowerarm, hand, upperleg, lowerleg, foot, with .l / .r."))
+    vols.addParmTemplate(hou.StringParmTemplate("vend#", "End Joint", 1, help="The upper or inner end. Pattern y runs from start to end."))
+    vols.addParmTemplate(hou.FloatParmTemplate("vext0#", "Extend Start", 1, default_value=(0.0,), min=0.0, max=0.3))
+    vols.addParmTemplate(hou.FloatParmTemplate("vext1#", "Extend End", 1, default_value=(0.0,), min=0.0, max=0.3))
+    vols.addParmTemplate(hou.FloatParmTemplate("vcentre#", "Centre", 2, help="Centre of the cross section from the axis: to the side, to the front (m)."))
+    vols.addParmTemplate(hou.FloatParmTemplate("vradii#", "Radii", 2, default_value=(0.1, 0.1), min=0.005, max=1.0, help="Half widths of the elliptic cross section: to the side, to the front (m)."))
+    ptg.append(vols)
+    pts = hou.FolderParmTemplate("points", "Arrangement Points", folder_type=hou.folderType.MultiparmBlock)
+    pts.addParmTemplate(hou.StringParmTemplate("pname#", "Name", 1))
+    pts.addParmTemplate(hou.StringParmTemplate("pvolume#", "Bounding Volume", 1, menu_type=hou.menuType.StringReplace,
+                                               item_generator_script="return [x for i in range(1, hou.pwd().evalParm('volumes') + 1) for x in (hou.pwd().evalParm('vname%d' % i),) * 2]",
+                                               item_generator_script_language=hou.scriptLanguage.Python))
+    pts.addParmTemplate(hou.FloatParmTemplate("pangle#", "Angle", 1, default_value=(0.0,), min=-180, max=180, help="Around the volume: 0 front, 90 toward its side axis, 180 back (degrees)."))
+    pts.addParmTemplate(hou.FloatParmTemplate("pheight#", "Height", 1, default_value=(0.5,), min=0.0, max=1.0, help="Along the volume: 0 at the start joint, 1 at the end joint."))
+    pts.addParmTemplate(hou.FloatParmTemplate("poffset#", "Offset", 1, default_value=(0.03,), min=0.0, max=0.3, help="Distance of an arranged panel from the volume's surface (m)."))
+    ptg.append(pts)
+    _finish(sub, [skin, guide], "garment_avatar", "Garment Avatar", ptg, messages="guide", inputs=0, min_inputs=0)
+
+
+def _build_arrange(geo):
+    """Garment Arrange: the panels of Garment Mesh bent onto arrangement points of a Garment Avatar (MD: Arrange
+    Pattern with Arrangement Points)."""
+    sub = geo.createNode("subnet", "garment_arrange")
+    ins = sub.indirectInputs()
+    py = sub.createNode("python", "arrange"); py.setInput(0, ins[0]); py.setInput(1, ins[1])
+    py.parm("python").set("import garment_arrange\ngarment_arrange.cook_arrange(hou.pwd())\n")
+    ptg = hou.ParmTemplateGroup()
+    arr = hou.FolderParmTemplate("arrangements", "Arrangements", folder_type=hou.folderType.MultiparmBlock)
+    arr.addParmTemplate(hou.StringParmTemplate("panel#", "Panel", 1, menu_type=hou.menuType.StringReplace,
+                                               item_generator_script=_py_menu("menu_panels"), item_generator_script_language=hou.scriptLanguage.Python))
+    arr.addParmTemplate(hou.StringParmTemplate("point#", "Arrangement Point", 1, menu_type=hou.menuType.StringReplace,
+                                               item_generator_script=_py_menu("menu_points"), item_generator_script_language=hou.scriptLanguage.Python,
+                                               help="The centre of the panel's bounding box goes on this point; the panel bends around the point's bounding volume."))
+    arr.addParmTemplate(hou.ToggleParmTemplate("flip#", "Flip Wrap Direction", default_value=False, help="Turns the panel round: its other side faces out."))
+    arr.addParmTemplate(hou.ToggleParmTemplate("flat#", "Flat", default_value=False, help="Lay the panel flat on the plane touching the volume at the point, instead of bending it around the volume."))
+    arr.addParmTemplate(hou.FloatParmTemplate("shift#", "Shift", 2, default_value=(0.0, 0.0), min=-0.5, max=0.5,
+                                              help="Moves the panel along the surface from the point (m): pattern x around the volume, pattern y along it."))
+    ptg.append(arr)
+    _finish(sub, py, "garment_arrange", "Garment Arrange", ptg, messages="arrange", inputs=2, min_inputs=2)
 
 
 def build_hdas():
@@ -393,6 +475,9 @@ def build_hdas():
     ptg.append(hou.IntParmTemplate("seq", "Solver Frame", 1, is_hidden=True))
     ptg.append(hou.DataParmTemplate("shape_kept", "Kept Shape", 1, is_hidden=True))
     _finish(sub, py, "garment_sim", "Garment Sim", ptg, state="garment_shape_drag", messages="from_solver", inputs=2)   # houdini/viewer_states/garment_shape_drag.py
+
+    _build_avatar(geo)
+    _build_arrange(geo)
 
     geo.destroy()
     if not had_backup and os.path.exists(backup):          # Houdini saves a copy on every definition edit; not wanted for a generated file
@@ -563,49 +648,98 @@ def _sims_of(node):
     return found
 
 
+# The starter garment: two six-point outlines (hem, side, shoulder, neck, shoulder, side) and four seams, two at the
+# sides and two at the shoulders (the outline probe D sewed and draped).  Point ids are 1..6 and 7..12; an edge has
+# the id of its first corner.  The panels are moved apart by Transform nodes around a placeholder body.
+STARTER = {
+    "panels": [(name, [(x + px, py) for px, py in ((0, 0), (0.5, 0), (0.5, 0.6), (0.35, 0.6), (0.15, 0.6), (0, 0.6))]) for name, x in (("front", 0.0), ("back", 0.7))],
+    "seams": [("front", 2, "back", 8, 0), ("front", 6, "back", 12, 0), ("front", 3, "back", 9, 0), ("front", 5, "back", 11, 0)],
+}
+
+
+def _tshirt():
+    """The T-shirt of ladder stage 1 (plan 3.4) for an avatar 1.36 m tall: front and back 0.40 x 0.38 m with armholes
+    and a neckline, two one-piece short sleeves 0.22 x 0.16 m.  Curve points (kind 1) shape the armholes, the neckline
+    and the sleeve caps.  Point ids: front 1-11, back 12-22, left sleeve 23-29, right sleeve 30-36.  All panels face
+    out once arranged, so every seam joins edges that run opposite ways (Reverse on)."""
+    C = 1
+
+    def body(neck):
+        return [(0, 0), (0.4, 0), (0.4, 0.27), (0.345, 0.3, C), (0.34, 0.36), (0.27, 0.38), (0.2, neck, C),
+                (0.13, 0.38), (0.06, 0.36), (0.055, 0.3, C), (0, 0.27)]
+    sleeve = [(0, 0), (0.22, 0), (0.22, 0.1), (0.175, 0.145, C), (0.11, 0.16), (0.045, 0.145, C), (0, 0.1)]
+    # edge ids: body hem 1, side R 2, armhole R 3, shoulder R 5, neck 6, shoulder L 8, armhole L 9, side L 11 (back +11);
+    # sleeve cuff 0, underarm R 1, cap R 2, cap L 4, underarm L 6 (+23 left, +30 right).  Arranged, the front's +x runs
+    # to the avatar's left, the back's to its right, a left sleeve's to the back and a right sleeve's to the front.
+    seams = [("front", 2, "back", 22), ("front", 11, "back", 13), ("front", 5, "back", 19), ("front", 8, "back", 16),
+             ("front", 3, "sleeve_l", 27), ("back", 20, "sleeve_l", 25), ("front", 9, "sleeve_r", 32), ("back", 14, "sleeve_r", 34),
+             ("sleeve_l", 24, "sleeve_l", 29), ("sleeve_r", 31, "sleeve_r", 36)]
+    return {"panels": [("front", body(0.31)), ("back", body(0.36)), ("sleeve_l", sleeve), ("sleeve_r", sleeve)],
+            "seams": [s + (1,) for s in seams],
+            "arrange": [("front", "Body_Waist_Front", (0, 0)), ("back", "Body_Waist_Back", (0, 0)),
+                        ("sleeve_l", "Arm_L_Top", (0, 0.03)), ("sleeve_r", "Arm_R_Top", (0, 0.03))]}
+
+
 @_main
-def make_chain(workspace=True):
-    """Two objects: the flat pattern and the sewn garment (plan 4.1).  The starter panels are two six-point outlines
-    in a Garment Pattern node (draw and edit them in the viewport).  The garment object is the placed panels and a
-    Garment Sim node, whose cloth solver process sews and drapes in real time and follows the pattern while it is
+def make_chain(workspace=True, garment="starter", fbx=None, skin=""):
+    """Two objects: the flat pattern and the sewn garment (plan 4.1).  The pattern is a Garment Pattern node (draw and
+    edit it in the viewport), Garment Sew and Garment Mesh.  The garment object places the panels around a body and
+    feeds Garment Sim, whose cloth solver process sews and drapes in real time and follows the pattern while it is
     edited (plan 5.7).
+
+    garment: "starter" (two panels) or "tshirt" (_tshirt; needs an avatar).  fbx: an avatar FBX, the body through a
+    Garment Avatar node (skin: its Skin Parts) with the panels on its arrangement points (Garment Arrange); without it
+    the body is a placeholder ellipsoid and Transform nodes place the starter panels.
 
     With workspace=True (the shelf tool) it also arranges the views, turns the seam picking tool on and starts the
     solver, so the result is on screen instead of two closed objects."""
     import garment_pattern
+    spec = _tshirt() if garment == "tshirt" else STARTER
+    if "arrange" in spec and not fbx:
+        raise ValueError("the %s is arranged on an avatar: give fbx" % garment)
     with hou.undos.group("Garment Chain"):
         root = hou.node("/obj")
         pat = root.createNode("geo", "pattern")
-        pts = ((0, 0), (0.5, 0), (0.5, 0.6), (0.35, 0.6), (0.15, 0.6), (0, 0.6))   # hem, side, shoulder, neck, shoulder, side
-        seams = ((1, 0.17), (0, 0.17), (0.94, 1), (0.06, 1))  # two side seams and two shoulder seams (the outline probe D sewed and draped)
         edges = pat.createNode("garment_pattern", "garment_pattern")
-        garment_pattern.set_panels(edges, [(name, [(x + px, py) for px, py in pts]) for name, x in (("front", 0.0), ("back", 0.7))])
-        ids = ((2, 8), (6, 12), (3, 9), (5, 11))           # point ids are 1..6 and 7..12; an edge has the id of its first corner
+        garment_pattern.set_panels(edges, spec["panels"])
         sew = pat.createNode("garment_sew", "garment_sew"); sew.setInput(0, edges)
-        sew.parm("seams").set(len(seams))
-        for i, pos in enumerate(seams, 1):
-            sew.parm("panela%d" % i).set("front"); sew.parmTuple("posa%d" % i).set(pos)
-            sew.parm("panelb%d" % i).set("back"); sew.parmTuple("posb%d" % i).set(pos)
-            sew.parm("edgea%d" % i).set(ids[i - 1][0]); sew.parm("edgeb%d" % i).set(ids[i - 1][1])
+        sew.parm("seams").set(len(spec["seams"]))
+        for i, (pa, ea, pb, eb, flip) in enumerate(spec["seams"], 1):
+            sew.parm("panela%d" % i).set(pa); sew.parm("panelb%d" % i).set(pb)
+            sew.parm("edgea%d" % i).set(ea); sew.parm("edgeb%d" % i).set(eb); sew.parm("flip%d" % i).set(flip)
+        if garment == "starter":                           # positions too, for outlines that lose their ids
+            for i, pos in enumerate(((1, 0.17), (0, 0.17), (0.94, 1), (0.06, 1)), 1):
+                sew.parmTuple("posa%d" % i).set(pos); sew.parmTuple("posb%d" % i).set(pos)
         mesh = pat.createNode("garment_mesh", "garment_mesh"); mesh.setInput(0, sew)
         mesh.setDisplayFlag(True); mesh.setRenderFlag(True)
         pat.layoutChildren()
 
         sim = root.createNode("geo", "garment")
         om = sim.createNode("object_merge", "from_pattern"); om.parm("objpath1").set(mesh.path())
-        front = sim.createNode("xform", "place_front"); front.setInput(0, om)
-        front.parm("grouptype").set("prims"); front.parm("group").set("@panel=front"); front.parmTuple("t").set((0, 0, 0.2))
-        back = sim.createNode("xform", "place_back"); back.setInput(0, front)
-        back.parm("grouptype").set("prims"); back.parm("group").set("@panel=back"); back.parmTuple("t").set((-0.7, 0, -0.2))
-        body = sim.createNode("sphere", "body_placeholder")
-        body.parm("type").set("polymesh"); body.parmTuple("rad").set((0.19, 0.4, 0.11)); body.parmTuple("t").set((0.25, 0.25, 0))
-        body.parm("rows").set(40); body.parm("cols").set(40)
+        if fbx:
+            body = sim.createNode("garment_avatar", "avatar")
+            body.parm("fbx").set(fbx); body.parm("skinparts").set(skin)
+            import garment_arrange
+            garment_arrange.fit_to_avatar(body)
+            placed = sim.createNode("garment_arrange", "arrange"); placed.setInput(0, om); placed.setInput(1, body, 1)
+            for name, point, shift in spec.get("arrange") or [("front", "Body_Waist_Front", (0, 0)), ("back", "Body_Waist_Back", (0, 0))]:
+                i = garment_arrange.arrange(placed, name, point)
+                placed.parmTuple("shift%d" % i).set(shift)
+        else:
+            front = sim.createNode("xform", "place_front"); front.setInput(0, om)
+            front.parm("grouptype").set("prims"); front.parm("group").set("@panel=front"); front.parmTuple("t").set((0, 0, 0.2))
+            placed = sim.createNode("xform", "place_back"); placed.setInput(0, front)
+            placed.parm("grouptype").set("prims"); placed.parm("group").set("@panel=back"); placed.parmTuple("t").set((-0.7, 0, -0.2))
+            body = sim.createNode("sphere", "body_placeholder")
+            body.parm("type").set("polymesh"); body.parmTuple("rad").set((0.19, 0.4, 0.11)); body.parmTuple("t").set((0.25, 0.25, 0))
+            body.parm("rows").set(40); body.parm("cols").set(40)
         shape = sim.createNode("garment_sim", "sim")           # the cloth solver sews and drapes; its drag tool pulls the cloth (plan 5.7)
-        shape.setInput(0, back); shape.setInput(1, body)
+        shape.setInput(0, placed); shape.setInput(1, body, 0)
         out = sim.createNode("null", "OUT"); out.setInput(0, shape)
         out.setDisplayFlag(True); out.setRenderFlag(True)
         sim.layoutChildren()
         root.layoutChildren((pat, sim))
     if workspace and hou.isUIAvailable():
         _workspace(pat, sim, sew, True)
-    return {"pattern": pat.path(), "garment": sim.path(), "sew": sew.path(), "mesh": mesh.path(), "shape": shape.path(), "out": out.path()}
+    return {"pattern": pat.path(), "garment": sim.path(), "sew": sew.path(), "mesh": mesh.path(), "shape": shape.path(), "out": out.path(),
+            "placed": placed.path(), "body": body.path()}

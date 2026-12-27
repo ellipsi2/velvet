@@ -1,13 +1,15 @@
-"""Headless drape of the Garment Chain starter garment (hython with the repo package, the Newton environment and a GPU).
+"""Headless drapes (hython with the repo package, the Newton environment and a GPU).
 
-Two bodies: the chain's placeholder ellipsoid (closed) and the reference avatar's skin (open at the neck and wrists:
-Newton tells inside from outside by the face normals there, so a wrong winding shows only on it).  The avatar case is
-skipped when its FBX is not on this machine (drape_util.AVATAR, or VELVET_AVATAR).  The solver process runs until the
-cloth first rests and the last frame is checked: seam gap, edge length against the pattern, points inside the body.
-The solver step time is reported; plan 1.5's floor is not measured yet.
+ellipsoid: the Garment Chain starter garment on its placeholder body (closed: Newton tells inside from outside by ray
+parity).  tshirt: the stage-1 T-shirt (garment_tools._tshirt) on the reference avatar's skin through Garment Avatar
+and Garment Arrange (open at the neck and wrists: Newton uses the face normals there, so a wrong winding shows only
+on it); skipped when the avatar's FBX is not on this machine (drape_util.AVATAR, or VELVET_AVATAR).  The solver
+process runs until the cloth first rests and the last frame is checked: seam gap, edge length against the pattern,
+points inside the body.  The solver step time is reported; plan 1.5's floor is not measured yet.
 Run: HOUDINI_PACKAGE_DIR=J:/Dev/velvet hython tests/test_drape.py   (exit code 1 when a check fails)
-Reference: research/garment_probes/zo_sim.out section 1 (ellipsoid), za_avatar.out (avatar)."""
+Reference: research/garment_probes/zo_sim.out section 1 (ellipsoid), zb_tshirt.out (tshirt)."""
 import os, sys
+import numpy as np
 import hou
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import garment_tools as gt
@@ -39,15 +41,18 @@ r = gt.make_chain(workspace=False)
 sim = hou.node(r["shape"])
 drape("ellipsoid", sim)
 
-skin = du.avatar_skin(hou.node(r["garment"]))
-if skin is None:
-    print("== avatar: skipped, no file at %s" % du.AVATAR)
+if not os.path.exists(du.AVATAR):
+    print("== tshirt: skipped, no avatar at %s" % du.AVATAR)
 else:
-    sim.setInput(1, skin)
-    # the panels centred on the avatar, top edge at its shoulders (y 1.08), 0.2 m in front of and behind it (za_avatar.py)
-    hou.node(r["garment"] + "/place_front").parmTuple("t").set((-0.25, 0.48, 0.2))
-    hou.node(r["garment"] + "/place_back").parmTuple("t").set((-0.95, 0.48, -0.2))
-    drape("avatar", sim)
+    t = gt.make_chain(workspace=False, garment="tshirt", fbx=du.AVATAR, skin=du.SKIN)
+    sim = hou.node(t["shape"])
+    nodes = [n for n in hou.node(t["garment"]).children() + hou.node(t["pattern"]).children() if n.type().name() != "garment_sim"]
+    check("tshirt: chain without node errors or warnings", not any(n.errors() or n.warnings() for n in nodes),
+          str([(n.name(), n.errors(), n.warnings()) for n in nodes if n.errors() or n.warnings()]))
+    start = sim.node("start_from_last").geometry()
+    sd = du.signed_distance(np.array(start.pointFloatAttribValues("P")).reshape(-1, 3), sim.node("body_triangles").geometry())
+    check("tshirt: arranged panels start outside the skin", sd.min() > 0.01, "nearest %.3f m" % sd.min())
+    drape("tshirt", sim)
 
 print("%d checks failed: %s" % (len(failed), ", ".join(failed)) if failed else "all checks passed")
 sys.exit(1 if failed else 0)

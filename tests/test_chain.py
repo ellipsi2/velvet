@@ -12,7 +12,7 @@ import garment_shape as gs
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REF = np.load(os.path.join(ROOT, "research", "garment_probes", "zn_panels_1k.npz"))
-TYPES = ["garment_cut", "garment_mesh", "garment_pattern", "garment_sew", "garment_sim"]
+TYPES = ["garment_arrange", "garment_avatar", "garment_cut", "garment_mesh", "garment_pattern", "garment_sew", "garment_sim"]
 failed = []
 
 

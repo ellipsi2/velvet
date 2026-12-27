@@ -46,7 +46,7 @@ Houdini 22 안에서 Marvelous Designer처럼 옷을 만드는 도구의 현재 
 
 - 실제 키보드 키, 우클릭 메뉴, 손으로 쥔 마우스. 지금까지의 확인은 스테이트 처리 함수에 만든 이벤트와 합성 입력으로 했다.
 - 다른 프로그램이 GPU를 쓰는 상태에서의 속도.
-- 실제 아바타 위의 옷(Garment Chain의 몸은 아직 팔 없는 타원체). 기준 아바타 위 드레이핑은 머리 없는 검사(`tests/test_drape.py`)에서만 확인했다: 시작 옷 한 벌이 멈출 때까지 몸 안에 든 점 0, 몸과 가장 가까운 점 2.8 mm [실측: `research/garment_probes/za_avatar.out`].
+- 실제 아바타 위의 옷은 머리 없는 검사에서만 확인했다. `make_chain(garment="tshirt", fbx=..., skin=...)`가 Garment Avatar(FBX 몸, Fit to Avatar로 맞춘 바운딩 볼륨 6개와 배치 포인트 40개)와 Garment Arrange(패널을 배치 포인트에 감아 놓음)로 1단계 티셔츠를 만든다. 멈출 때까지 474프레임, 재봉 간격 0.0000 m, 변 길이 비 최대 1.07, 몸 안의 점 0 [실측: `research/garment_probes/zb_tshirt.out`, 앞·옆 그림 `zb_tshirt_front.png`, `zb_tshirt_side.png`]. Garment Chain 셸프 도구의 몸은 아직 타원체이고, 열린 Houdini에서 배치를 클릭하는 도구가 없다.
 
 ## 3. 목표와 결정 (2026-12-27 확정)
 

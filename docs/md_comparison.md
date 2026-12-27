@@ -35,10 +35,10 @@ Marvelous Designer(이하 MD) 공식 매뉴얼의 글 609개를 한 줄씩 velve
 
 | 상태 | 개수 |
 |---|---|
-| 만듦 | 39 |
-| 일부 | 47 |
+| 만듦 | 41 |
+| 일부 | 53 |
 | 다름 | 17 |
-| 없음 | 416 |
+| 없음 | 408 |
 | 제외 | 90 |
 | 합계 | 609 |
 
@@ -55,7 +55,7 @@ Marvelous Designer(이하 MD) 공식 매뉴얼의 글 609개를 한 줄씩 velve
 
 | 단계 | 만듦 | 일부 | 다름 | 없음 | 제외 |
 |---|---|---|---|---|---|
-| 1 | 4 | 23 | 9 | 25 | 0 |
+| 1 | 6 | 29 | 9 | 17 | 0 |
 | 2 | 0 | 0 | 1 | 167 | 0 |
 | 3 | 0 | 0 | 0 | 15 | 0 |
 | 4 | 0 | 1 | 0 | 30 | 0 |
@@ -173,7 +173,7 @@ Marvelous Designer(이하 MD) 공식 매뉴얼의 글 609개를 한 줄씩 velve
 | [Gizmo Axis Setting](https://support.marvelousdesigner.com/hc/en-us/articles/47358376798873-Gizmo-Axis-Setting) | 기즈모 축: 화면, 지역, 월드 좌표 | 범용 | 1 | 다름 | Houdini 핸들 방향 설정 [미검증]. 옷 뷰 패널 핸들이 없다 |
 | [Modify Gizmo Scale](https://support.marvelousdesigner.com/hc/en-us/articles/47358369471769-Modify-Gizmo-Scale) | 기즈모 크기 키우기·줄이기·초기화 | 범용 | 1 | 다름 | Houdini 핸들 크기 조절 [미검증]. 옷 뷰 패널 핸들이 없다 |
 | [2D (Above ver4.2.0)](https://support.marvelousdesigner.com/hc/en-us/articles/47358401080473-2D-Above-ver4-2-0) | 2D 설정: 새 패턴의 기본 Particle Distance, Cut 때 2D 패턴 자동 벌리기 | 범용 | 1 | 일부 | Garment Mesh의 Edge Length가 Particle Distance다. 기본값은 Houdini의 영구 기본값 저장 [미검증]. Garment Cut에 Gap 파라미터가 있다 |
-| [3D (Above ver4.2.0)](https://support.marvelousdesigner.com/hc/en-us/articles/47358402111769-3D-Above-ver4-2-0) | 3D 설정: 기본 메시(삼각형/사각형), 배치 모양(곡면/평면), 배치 포인트 크기, Fold Arrangement 각도 연동, 기즈모 종류 | 범용 | 1 | 없음 | 메시는 삼각형만, 배치 포인트가 없다 |
+| [3D (Above ver4.2.0)](https://support.marvelousdesigner.com/hc/en-us/articles/47358402111769-3D-Above-ver4-2-0) | 3D 설정: 기본 메시(삼각형/사각형), 배치 모양(곡면/평면), 배치 포인트 크기, Fold Arrangement 각도 연동, 기즈모 종류 | 범용 | 1 | 일부 | 메시는 삼각형만이다. 배치 포인트는 Garment Avatar에 있고 곡면/평면은 Garment Arrange의 Flat으로 고른다. 배치 포인트 크기, Fold Arrangement 연동, 기즈모 종류 설정이 없다 |
 | [Other (Above ver4.2.0)](https://support.marvelousdesigner.com/hc/en-us/articles/47358409175577-Other-Above-ver4-2-0) | 기타 설정: CONNECT 폴더, 메타데이터, Modular 설정, 텍스처 열 프로그램, LiveSync, 대화상자·창 배치 초기화 | 범용 | 후 | 없음 | CONNECT·LiveSync는 MD 온라인 서비스다 ⚑ |
 | [CLOSET (Above ver4.2.0)](https://support.marvelousdesigner.com/hc/en-us/articles/47358394561689-CLOSET-Above-ver4-2-0) | CLO-SET 로그인 정보 | 범용 | 후 | 없음 | MD 온라인 서비스 ⚑ |
 | [Set Shortcuts (Above ver4.2.0)](https://support.marvelousdesigner.com/hc/en-us/articles/47358395237529-Set-Shortcuts-Above-ver4-2-0) | 단축키 검색·지정·초기화 | 범용 | 후 | 일부 | Houdini 단축키 설정 [문서 basics/hotkeys]. velvet 스테이트 키는 거기서 바꿀 수 없다 |
@@ -320,7 +320,7 @@ Marvelous Designer(이하 MD) 공식 매뉴얼의 글 609개를 한 줄씩 velve
 | [MetaHuman Control Rig (ver. 2026.2)](https://support.marvelousdesigner.com/hc/en-us/articles/64993030138393-MetaHuman-Control-Rig-ver-2026-2) | (2026.2) MetaHuman DNA 아바타의 몸 FK/IK와 얼굴 컨트롤 리그 | 결과만 맞춤 | — | 제외 | MetaHuman DNA 전용 기능 ⚑ |
 | [MetaHuman DNA Importer](https://support.marvelousdesigner.com/hc/en-us/articles/51752244831897-MetaHuman-DNA-Importer) | MetaHuman DNA(.dna) 몸·머리 가져오기 | 결과만 맞춤 | — | 제외 | 목적지가 VRChat이라 관계가 적다 ⚑ |
 | [Auto Convert to Motion (Ver. 2025.0)](https://support.marvelousdesigner.com/hc/en-us/articles/47358158495129-Auto-Convert-to-Motion-Ver-2025-0) | (2025.0) 외부 FBX 모션을 MD 기본 아바타용 모션으로 변환 | 결과만 맞춤 | — | 제외 | MD 기본 아바타 전용(계획서 3.1 MD 내장 콘텐츠) |
-| [Avatar Editor (ver. 2025.0)](https://support.marvelousdesigner.com/hc/en-us/articles/47358128221337-Avatar-Editor-ver-2025-0) | Avatar Editor: 체형 치수(실측 스캔 기반), 측정 테이프, 바운딩 볼륨·배치 포인트 편집, 피팅 수트, IK 관절 탭 | 결과만 맞춤 | 1 | 일부 | 체형 데이터는 제외(계획서 3.1). 배치 포인트·바운딩 볼륨은 1단계 배치에 필요하다. 측정은 Measure 섹션 줄에서 다룬다 |
+| [Avatar Editor (ver. 2025.0)](https://support.marvelousdesigner.com/hc/en-us/articles/47358128221337-Avatar-Editor-ver-2025-0) | Avatar Editor: 체형 치수(실측 스캔 기반), 측정 테이프, 바운딩 볼륨·배치 포인트 편집, 피팅 수트, IK 관절 탭 | 결과만 맞춤 | 1 | 일부 | 체형 데이터는 제외(계획서 3.1). 바운딩 볼륨과 배치 포인트는 Garment Avatar의 파라미터로 편집한다(Fit to Avatar, 추가·삭제·이름·위치). 관절 탭, 측정 테이프, 피팅 수트가 없다. 측정은 Measure 섹션 줄에서 다룬다 |
 | [Register Accessory: Hair/Shoes/Glasses/Earring/Hat .zacs (Ver. 2025.0)](https://support.marvelousdesigner.com/hc/en-us/articles/47358145246361-Register-Accessory-Hair-Shoes-Glasses-Earring-Hat-zacs-Ver-2025-0) | (2025.0) 머리카락·신발·안경·귀걸이·모자 메시를 액세서리(.zacs)로 등록, 리그 있는 액세서리(2026.0) | 결과만 맞춤 | 후 | 없음 | 아바타 쪽 충돌 물체는 몸 입력에 함께 넣으면 된다 [미검증] |
 | [Avatar: Register Pose/Motion](https://support.marvelousdesigner.com/hc/en-us/articles/47358136418073-Avatar-Register-Pose-Motion) | FBX 애니메이션을 MD 템플릿 아바타용 포즈·모션으로 등록 | 결과만 맞춤 | — | 제외 | MD 기본 아바타 전용 |
 | [Default Avatar Download Link](https://support.marvelousdesigner.com/hc/en-us/articles/47358177625881-Default-Avatar-Download-Link) | MD 기본 아바타 FBX 내려받기 링크 | 결과만 맞춤 | — | 제외 | MD 내장 콘텐츠 |
@@ -517,16 +517,16 @@ Marvelous Designer(이하 MD) 공식 매뉴얼의 글 609개를 한 줄씩 velve
 | [Move/Rotate Pattern with Gizmo](https://support.marvelousdesigner.com/hc/en-us/articles/47358192192665-Move-Rotate-Pattern-with-Gizmo) | 기즈모로 패턴·물체·관절 이동·회전(시뮬레이션 꺼짐), 통합/분리 기즈모(Q/W/E), 축 화살표·노란 사각형·회전 고리 | 의상 고유 | 1 | 다름 | 패턴 3D 배치는 Transform 노드(Houdini 핸들)로 한다(옛 표 다름). 3D 창에서 패턴을 골라 기즈모를 띄우는 도구가 없다 |
 | [Move with Arrow Keys (3D)](https://support.marvelousdesigner.com/hc/en-us/articles/47358216100121-Move-with-Arrow-Keys-3D) | 3D 창 화살표 키로 패턴·부자재 이동(Ctrl+위아래는 Z), 이동 간격 설정 | 의상 고유 | 2 | 없음 |  |
 | [Direct Positioning](https://support.marvelousdesigner.com/hc/en-us/articles/47358256542361-Direct-Positioning) | Direct Positioning: 고른 패턴·OBJ가 커서를 따라 옷·아바타 표면에 붙고 클릭으로 놓기, Shift 회전 고정 | 의상 고유 | 1 | 없음 |  |
-| [Arrange Pattern with Arrangement Points/Flip Wrap Direction](https://support.marvelousdesigner.com/hc/en-us/articles/47358262924185-Arrange-Pattern-with-Arrangement-Points-Flip-Wrap-Direction) | 배치 포인트(Arrangement Points)로 패턴 배치: 아바타 둘레 바운딩 볼륨 곡면을 따라, 미리보기, 대칭 배치, 감는 방향 뒤집기 | 의상 고유 | 1 | 없음 | 없다(옛 표). 1단계 사다리 항목이다 |
-| [Arrangement Property Setting](https://support.marvelousdesigner.com/hc/en-us/articles/47358278939417-Arrangement-Property-Setting) | 배치 속성: 포인트 이름, 평면/곡면, X·Y 위치, 오프셋, 방향 | 의상 고유 | 1 | 없음 |  |
+| [Arrange Pattern with Arrangement Points/Flip Wrap Direction](https://support.marvelousdesigner.com/hc/en-us/articles/47358262924185-Arrange-Pattern-with-Arrangement-Points-Flip-Wrap-Direction) | 배치 포인트(Arrangement Points)로 패턴 배치: 아바타 둘레 바운딩 볼륨 곡면을 따라, 미리보기, 대칭 배치, 감는 방향 뒤집기 | 의상 고유 | 1 | 일부 | Garment Arrange가 패널을 배치 포인트에 놓고 볼륨을 따라 감는다(패널 bbox 중심이 포인트, 호 길이 유지, Flip Wrap Direction, Flat, Shift). 뷰포트에서 포인트를 클릭해 배치하는 도구, 미리보기, 대칭 배치가 없다 |
+| [Arrangement Property Setting](https://support.marvelousdesigner.com/hc/en-us/articles/47358278939417-Arrangement-Property-Setting) | 배치 속성: 포인트 이름, 평면/곡면, X·Y 위치, 오프셋, 방향 | 의상 고유 | 1 | 일부 | 포인트마다 이름, 볼륨, 각도·높이(X·Y), 오프셋이 있다. 평면/곡면과 감는 방향은 포인트가 아니라 패널 배치(Garment Arrange)의 Flat·Flip이다 |
 | [Open/Save Arrangement Point](https://support.marvelousdesigner.com/hc/en-us/articles/47358280634905-Open-Save-Arrangement-Point) | 배치 포인트 .arr 저장·열기 | 의상 고유 | 후 | 없음 | MD 전용 파일 형식 ⚑ |
-| [Add Arrangement Point](https://support.marvelousdesigner.com/hc/en-us/articles/47358324263705-Add-Arrangement-Point) | 배치 포인트 추가: 이름, 바운딩 볼륨, X·Y, 오프셋, 감는 방향, _R/_L 이름으로 대칭 | 의상 고유 | 1 | 없음 | 임의 아바타(VRChat)에 배치 포인트를 만들어야 하므로 필요하다 |
-| [Delete Arrangement Point](https://support.marvelousdesigner.com/hc/en-us/articles/47358326805785-Delete-Arrangement-Point) | 배치 포인트 삭제 | 의상 고유 | 1 | 없음 |  |
+| [Add Arrangement Point](https://support.marvelousdesigner.com/hc/en-us/articles/47358324263705-Add-Arrangement-Point) | 배치 포인트 추가: 이름, 바운딩 볼륨, X·Y, 오프셋, 감는 방향, _R/_L 이름으로 대칭 | 의상 고유 | 1 | 일부 | Garment Avatar의 Arrangement Points 줄을 더해 이름, 볼륨, 각도, 높이, 오프셋을 넣는다. Fit to Avatar가 기본 포인트(몸 3단, 목, 팔, 다리 2단 × 앞뒤좌우)를 만든다. _R/_L 이름으로 대칭 포인트를 만드는 기능이 없다 |
+| [Delete Arrangement Point](https://support.marvelousdesigner.com/hc/en-us/articles/47358326805785-Delete-Arrangement-Point) | 배치 포인트 삭제 | 의상 고유 | 1 | 만듦 | Arrangement Points 줄을 지운다 |
 | [Open/Save Bounding Volume](https://support.marvelousdesigner.com/hc/en-us/articles/47358328549913-Open-Save-Bounding-Volume) | 바운딩 볼륨 .pan 저장·열기 | 의상 고유 | 후 | 없음 | MD 전용 파일 형식 ⚑ |
-| [Rearrange Bounding Volume: Fit to Avatar](https://support.marvelousdesigner.com/hc/en-us/articles/47358360672025-Rearrange-Bounding-Volume-Fit-to-Avatar) | 바운딩 볼륨을 아바타 관절에 다시 맞추기(Fit to Avatar) | 의상 고유 | 1 | 없음 | 관절이 없는 메시 아바타에서 어떻게 맞출지 정해야 한다 |
-| [Add Bounding Voulme](https://support.marvelousdesigner.com/hc/en-us/articles/47358365447705-Add-Bounding-Voulme) | 바운딩 볼륨 추가: 시작·끝 관절, 원기둥/상자, 높이, X·Y 길이, 모서리, 손발 | 의상 고유 | 1 | 없음 |  |
+| [Rearrange Bounding Volume: Fit to Avatar](https://support.marvelousdesigner.com/hc/en-us/articles/47358360672025-Rearrange-Bounding-Volume-Fit-to-Avatar) | 바운딩 볼륨을 아바타 관절에 다시 맞추기(Fit to Avatar) | 의상 고유 | 1 | 만듦 | Fit to Avatar 버튼: 볼륨마다 축 옆에 있는 가장 가까운 피부 점(손·머리·발 제외)으로 중심과 타원 반지름을 맞추고 99.5 %를 감싸게 키운다. 관절은 FBX 스켈레톤 이름(Unity 휴머노이드, VRM)에서 찾는다 |
+| [Add Bounding Voulme](https://support.marvelousdesigner.com/hc/en-us/articles/47358365447705-Add-Bounding-Voulme) | 바운딩 볼륨 추가: 시작·끝 관절, 원기둥/상자, 높이, X·Y 길이, 모서리, 손발 | 의상 고유 | 1 | 일부 | Bounding Volumes 줄: 시작·끝 관절, 양 끝 연장, 중심, 타원 반지름. 원기둥(타원)만 있고 상자와 모서리가 없다 |
 | [Reset Bounding Volumes (ver4.2.0)](https://support.marvelousdesigner.com/hc/en-us/articles/47358375835417-Reset-Bounding-Volumes-ver4-2-0) | (4.2.0) 바운딩 볼륨 처음 자리로 되돌리기 | 의상 고유 | 후 | 없음 |  |
-| [Delete Bounding Voulme](https://support.marvelousdesigner.com/hc/en-us/articles/47358354350873-Delete-Bounding-Voulme) | 바운딩 볼륨 삭제(딸린 배치 포인트도 지워짐), Delete 키 | 의상 고유 | 1 | 없음 |  |
+| [Delete Bounding Voulme](https://support.marvelousdesigner.com/hc/en-us/articles/47358354350873-Delete-Bounding-Voulme) | 바운딩 볼륨 삭제(딸린 배치 포인트도 지워짐), Delete 키 | 의상 고유 | 1 | 일부 | Bounding Volumes 줄을 지운다. 딸린 배치 포인트는 함께 지워지지 않는다(그 포인트는 Garment Avatar 출력에서 빠진다) |
 | [Reset 2D Arrangement](https://support.marvelousdesigner.com/hc/en-us/articles/47358384849177-Reset-2D-Arrangement) | Reset 2D Arrangement: 3D 패턴을 2D 창 배치 그대로 펼치기(선택/전체) | 의상 고유 | 1 | 없음 |  |
 | [Reset 3D Arrangement](https://support.marvelousdesigner.com/hc/en-us/articles/47358385785881-Reset-3D-Arrangement) | Reset 3D Arrangement: 시뮬레이션 전 배치로 되돌리기(선택/전체) | 의상 고유 | 1 | 없음 | 시뮬레이션을 끄고 처음부터 다시 돌리는 것은 된다 [미검증]. 패턴별 되돌리기는 없다 |
 | [Symmetrical 3D State (ver. 2024.0)](https://support.marvelousdesigner.com/hc/en-us/articles/47358392697369-Symmetrical-3D-State-ver-2024-0) | (2024.0) Symmetric Arrangement: 한쪽 패턴의 시뮬레이션 모양을 대칭 패턴에 그대로 | 의상 고유 | 2 | 없음 |  |
