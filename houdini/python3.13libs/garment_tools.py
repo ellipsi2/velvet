@@ -1,40 +1,27 @@
-"""Garment pattern tools: seven SOP assets and the shelf tool that builds the chain around them.
+"""Garment pattern tools: five SOP assets and the shelf tool that builds the chain around them.
 
 Design and evidence: research/garment_studio_plan.md (sections 4.1 - 4.3, 5.3).  The VEX is the code of the probe
 research/garment_probes/d_design.py; the only new part is that Garment Sew reads its seams from a multiparm.
 
     garment_pattern panels drawn and edited in the viewport; one curve per edge, prim attributes panel + edge + edgeid
                     (run time in garment_pattern.py)
-    garment_edges   the same output from outlines drawn with Curve nodes (no edgeid: seams are found by position)
-    garment_cut     (optional, after Garment Edges) splits panels along a line; the pieces keep the panel name
+    garment_cut     (optional, after Garment Pattern) splits panels along a line; the pieces keep the panel name
     garment_sew     seams as pairs of edge ids, or of (panel, position inside the panel's bounding box) -> seam, seamside, rev, segs
     garment_mesh    per-panel triangle mesh, ordered edge groups <panel>_e<edge>, detail numseams / seam<i>_a / seam<i>_b
     garment_sim     the placed panels + the body: a cloth solver process sews and drapes them in real time and follows
                     the pattern while it is edited; its drag tool pulls the cloth (run time in garment_shape.py)
-    garment_shape   the Vellum route, after Vellum Drape: welds the seams; the same drag tool, the solver runs only
-                    while the tool is on
 
 Build the asset file (Indie licence, run with hython):
     hython -c "import garment_tools; garment_tools.build_hdas()"
 Shelf tool Garment > Garment Chain calls make_chain()."""
-import functools, math, os, shutil, threading, time
+import functools, os, shutil, threading, time
 import hou
 
 HDA_FILE = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "otls", "garment_tools.hdalc")).replace("\\", "/")
 SHELF_FILE = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "toolbar", "garment.shelf")).replace("\\", "/")
-FRAMES = 40                                 # frames of a drape: seams weld by frame 12, the garment's extent is within 1 mm of its final value by 40 (zz_drape_conv.out)
-# A run that continues from the last drape (zy_resume.out).  Only while every seam is nearly closed: a seam that is
-# wide open on the draped garment (0.32 and 0.41 m tried) is pulled across the body and the cloth tears (edge 10x its
-# length, points inside the body) whatever the Welding Frame Delay; 0.10 m held.  Above RESUME_GAP metres the run
-# starts from the flat panels instead.  Below it the delay is RESUME_WELD..RESUME_WELD + 3 frames by the gap, and
-# RESUME_SETTLE frames follow.
-RESUME_WELD, RESUME_GAP, RESUME_SETTLE = 3, 0.15, 10
-HOLD_FRAMES = 25                            # from the flat panels in the working chain (self collisions off): the garment's extent is within 2 mm of its 40-frame value at 1.2k and 5.2k points (zy_resume.out F)
-TORN = 2.0                                  # edge / pattern length above which a drape counts as torn: sound runs gave 1.0 - 1.5, torn ones 9.6 and more
-SLOTS = 16                                  # seam slots the chain gives Vellum Drape (Drape cannot grow them by itself)
 
 VEX_EDGE_INDEX = '''
-if (!hasprimattrib(0, "panel")) { error("Garment Edges: the outlines need a primitive string attribute 'panel' (Name SOP, Attribute 'panel', Class Primitives)"); return; }
+if (!hasprimattrib(0, "panel")) { error("Garment Cut: connect the output of Garment Pattern"); return; }
 int prims[] = findattribval(0, "prim", "panel", s@panel);
 i@edge = find(prims, @primnum);
 '''
@@ -44,7 +31,7 @@ VEX_SEW = '''
 // outlines without ids, panel name + position relative to that panel's bounding box
 int ns = chi("../seams");
 float edgelen = chf("../edgelen");
-if (!hasprimattrib(0, "panel") || !hasprimattrib(0, "edge")) { error("Garment Sew: connect the output of Garment Pattern or Garment Edges"); return; }
+if (!hasprimattrib(0, "panel") || !hasprimattrib(0, "edge")) { error("Garment Sew: connect the output of Garment Pattern"); return; }
 int has_id = hasprimattrib(0, "edgeid");
 addprimattrib(0, "seam", -1); addprimattrib(0, "seamidx", -1); addprimattrib(0, "seamside", 0); addprimattrib(0, "segs", 1); addprimattrib(0, "rev", 0);
 int np = nprimitives(0);
@@ -86,10 +73,9 @@ for (int i = 0; i < ns; i++) {
     setprimattrib(0, "rev", b, rev);
     k++;
 }
-if (k > @SLOTS@) warning("%d seams: the chain made by the Garment Chain tool gives Vellum Drape @SLOTS@ seam slots; the rest are not sewn", k);
 setdetailattrib(0, "numseams", k);
 setdetailattrib(0, "edgelen", edgelen);
-'''.replace("@SLOTS@", str(SLOTS))
+'''
 
 VEX_CUT = '''
 // after Clip (prim groups above / below) and unique points: every panel the line crosses gets the cut as two new
@@ -133,7 +119,7 @@ if (cuts == 0) warning("Garment Cut: the line does not cross %s", chs("../panel"
 
 VEX_RESAMPLE = '''
 // every edge becomes a polyline with exactly `segs` segments (both sides of a seam get the same count)
-if (!hasprimattrib(0, "panel") || !hasprimattrib(0, "edge")) { error("Garment Mesh: connect the output of Garment Edges or Garment Sew"); return; }
+if (!hasprimattrib(0, "panel") || !hasprimattrib(0, "edge")) { error("Garment Mesh: connect the output of Garment Pattern or Garment Sew"); return; }
 int has_segs = hasprimattrib(0, "segs"), has_seam = hasprimattrib(0, "seam");
 float edgelen = chf("../edgelen");
 int np = nprimitives(0);
@@ -164,11 +150,10 @@ for (int p = 0; p < np; p++) {
 '''
 
 VEX_TRIANGLES = '''
-// per triangle: its three point numbers and the pattern position of each corner, for garment_shape.start
+// per triangle: its three point numbers, for garment_shape._gather
 int vt[] = primvertices(0, @primnum);
 if (len(vt) != 3) { i@p0 = -1; return; }
 i@p0 = vertexpoint(0, vt[0]); i@p1 = vertexpoint(0, vt[1]); i@p2 = vertexpoint(0, vt[2]);
-v@uv0 = vertex(0, "pattern", vt[0]); v@uv1 = vertex(0, "pattern", vt[1]); v@uv2 = vertex(0, "pattern", vt[2]);
 '''
 
 VEX_RESUME = '''
@@ -190,22 +175,6 @@ if (det < 1e-14) return;
 float s = (d22 * dot(d, e1) - d12 * dot(d, e2)) / det, t = (d11 * dot(d, e2) - d12 * dot(d, e1)) / det;
 vector A = point(1, "P3", pts[0]);
 @P = A + s * (vector(point(1, "P3", pts[1])) - A) + t * (vector(point(1, "P3", pts[2])) - A);
-'''
-
-VEX_STRETCH = '''
-// longest edge of the draped cloth relative to its length in the pattern: about 1.0 - 1.4 for a sound drape, 10 and
-// more when the cloth has torn (zy_resume.out)
-float worst = 0;
-for (int p = 0; p < nprimitives(0); p++) {
-    int pts[] = primpoints(0, p);
-    int n = len(pts);
-    for (int k = 0; k < n; k++) {
-        int a = pts[k], b = pts[(k + 1) % n];
-        float flat = distance(vector(point(0, "pattern", a)), vector(point(0, "pattern", b)));
-        if (flat > 1e-6) worst = max(worst, distance(vector(point(0, "P", a)), vector(point(0, "P", b))) / flat);
-    }
-}
-f@maxstretch = worst;
 '''
 
 VEX_SEAM_GROUPS = '''
@@ -262,11 +231,11 @@ def _finish(sub, last, type_name, label, ptg, state=None, messages=None, inputs=
 
 
 def _drape_button():
-    """The garment keeps its old simulation when the pattern changes; every node that changes the pattern has this."""
+    """Every node that changes the pattern has this: it starts the solver of the garment made from it."""
     return hou.ButtonParmTemplate(
         "drape", "Drape Again", script_callback="import garment_tools; garment_tools.drape(kwargs['node'])",
         script_callback_language=hou.scriptLanguage.Python,
-        help="Simulates the garment with the current pattern and seams. In a chain made by the Garment Chain tool it continues from the garment's present shape (13 to 16 frames) unless a seam is still wide open; otherwise, and at the start frame, it drapes from the flat panels. The garment view keeps the old result until this is pressed.")
+        help="Starts the cloth solver of the Garment Sim node made from this pattern, if it is not running. A running solver follows the pattern and the seams by itself.")
 
 
 def _cut_subnet(parent):
@@ -325,16 +294,6 @@ def build_hdas():
     ptg.append(hou.DataParmTemplate("pattern", "Pattern", 1, is_hidden=True))
     _finish(sub, poly, "garment_pattern", "Garment Pattern", ptg, state="garment_pattern_edit", inputs=0, min_inputs=0)   # houdini/viewer_states/garment_pattern_edit.py
 
-    # ---- Garment Edges: split every outline at its knots, one polyline per edge
-    sub = geo.createNode("subnet", "garment_edges")
-    carve = sub.createNode("carve", "split_at_knots"); carve.setInput(0, sub.indirectInputs()[0])
-    for nm, v in (("firstu", 1), ("domainu1", 0), ("secondu", 1), ("domainu2", 1), ("onlybreakpoints1", 1), ("allubreakpoints", 1), ("keepin", 1), ("keepout", 1)):
-        carve.parm(nm).set(v)                          # both breakpoint toggles are needed, one alone does not split
-    poly = sub.createNode("resample", "edges_to_polylines"); poly.setInput(0, carve)
-    poly.parm("dolength").set(1); poly.parm("length").set(0.002)
-    edge = _wrangle(sub, "edge_index", poly, "primitive", VEX_EDGE_INDEX)
-    _finish(sub, edge, "garment_edges", "Garment Edges", hou.ParmTemplateGroup())
-
     # ---- Garment Cut
     sub, last, ptg = _cut_subnet(geo)
     _finish(sub, last, "garment_cut", "Garment Cut", ptg, messages="cut_edges")
@@ -353,11 +312,11 @@ def build_hdas():
     ptg.append(hou.ButtonParmTemplate(
         "drapeflat", "Drape from Flat Panels", script_callback="import garment_tools; garment_tools.drape(kwargs['node'], restart=True)",
         script_callback_language=hou.scriptLanguage.Python,
-        help="Simulates the garment from the flat panels placed around the body (40 frames). Use it when the garment is tangled; Drape Again continues from the garment's present shape and is shorter."))
+        help="Starts the garment again from the flat panels placed around the body. Use it when the garment is tangled."))
     ptg.append(hou.ButtonParmTemplate(
         "shape", "Shape Garment in Viewport", script_callback="import garment_tools; garment_tools.shape(kwargs['node'])",
         script_callback_language=hou.scriptLanguage.Python,
-        help="Enters the drag tool of the Garment Shape node behind this pattern's Vellum Drape: press on the cloth in the garment view and drag. The same as Shape in Viewport on that node."))
+        help="Enters the drag tool of the Garment Sim node made from this pattern: press on the cloth in the garment view and drag. The same as Drag Cloth in Viewport on that node."))
     seams = hou.FolderParmTemplate("seams", "Seams", folder_type=hou.folderType.MultiparmBlock)
     seams.addParmTemplate(hou.StringParmTemplate("panela#", "Panel A", 1, help="Name of the panel that owns edge A."))
     seams.addParmTemplate(hou.FloatParmTemplate("posa#", "Position A", 2, default_value=(0, 0), min=0, max=1,
@@ -398,31 +357,6 @@ def build_hdas():
         help="Triangle size inside the panels. Follows Garment Sew's Edge Length unless you overwrite it."))
     ptg.append(_drape_button())
     _finish(sub, flat, "garment_mesh", "Garment Mesh", ptg)
-
-    # ---- Garment Shape (inputs: Vellum Drape geometry, Vellum Drape constraints, body)
-    sub = geo.createNode("subnet", "garment_shape")
-    ins = sub.indirectInputs()
-    pv = sub.createNode("attribpromote", "pattern_to_vertices"); pv.setInput(0, ins[0])   # a welded seam point lies in two panels
-    pv.parm("inname").set("pattern"); pv.parm("inclass").set("point"); pv.parm("outclass").set("vertex"); pv.parm("deletein").set(0)
-    weld = sub.createNode("vellumpostprocess", "weld"); weld.setInput(0, pv); weld.setInput(1, ins[1]); weld.parm("doweld").set(1)
-    py = sub.createNode("python", "from_solver"); py.setInput(0, weld)
-    py.parm("python").set("import garment_shape\ngarment_shape.cook(hou.pwd())\n")
-    _wrangle(sub, "cloth_triangles", weld, "primitive", VEX_TRIANGLES)          # side branches read by garment_shape.start
-    div = sub.createNode("divide", "body_triangulate"); div.setInput(0, ins[2])
-    _wrangle(sub, "body_triangles", div, "primitive", VEX_TRIANGLES)
-    ptg = hou.ParmTemplateGroup()
-    ptg.append(hou.ButtonParmTemplate(
-        "shape", "Shape in Viewport", script_callback="import garment_shape; garment_shape.shape(kwargs['node'])",
-        script_callback_language=hou.scriptLanguage.Python,
-        help="Starts the cloth solver and enters the drag tool: press on the cloth and drag. Leaving the tool (Esc) keeps the shape in this node."))
-    ptg.append(hou.ButtonParmTemplate(
-        "reset", "Reset Shape", script_callback="import garment_shape; garment_shape.reset(kwargs['node'])",
-        script_callback_language=hou.scriptLanguage.Python, help="Forgets the kept shape: the node shows the drape again. Drape Again does this too."))
-    ptg.append(hou.FloatParmTemplate("radius", "Grab Radius", 1, default_value=(0.03,), min=0.005, max=0.2,
-                                     help="The points within this distance (metres) of the pressed point are grabbed."))
-    ptg.append(hou.IntParmTemplate("seq", "Solver Frame", 1, is_hidden=True))
-    ptg.append(hou.DataParmTemplate("shape_kept", "Kept Shape", 1, is_hidden=True))
-    _finish(sub, py, "garment_shape", "Garment Shape", ptg, state="garment_shape_drag", messages="from_solver", inputs=3)   # houdini/viewer_states/garment_shape_drag.py
 
     # ---- Garment Sim (inputs: Garment Mesh's panels placed around the body, body): the cloth solver drapes it
     sub = geo.createNode("subnet", "garment_sim")
@@ -487,8 +421,8 @@ garment_tools.make_chain()]]></script>
     <script scriptType="python"><![CDATA[import garment_tools
 garment_tools.workspace()]]></script>
   </tool>
-  <tool name="garment_shape" label="Garment Shape" icon="SOP_vellumdrape">
-    <helpText><![CDATA[Starts the cloth solver for the draped garment and enters the drag tool in the garment view: press on the cloth and drag. Esc keeps the shape. Uses the selected Garment Sim or Garment Shape node, or the one of the chain the Network Editor shows.]]></helpText>
+  <tool name="garment_shape" label="Drag Cloth" icon="SOP_vellumdrape">
+    <helpText><![CDATA[Starts the cloth solver of the garment if it is not running and enters the drag tool in the garment view: press on the cloth and drag. Uses the selected Garment Sim node, or the one of the chain the Network Editor shows.]]></helpText>
     <script scriptType="python"><![CDATA[import garment_tools
 garment_tools.shape()]]></script>
   </tool>
@@ -517,7 +451,7 @@ def _others(viewer, mode):
     hou.hscript("vieweroption -a %d %s.%s.world" % (mode, hou.ui.curDesktop().name(), viewer.name()))
 
 
-def _workspace(pat, sim, sew, frames):
+def _workspace(pat, sim, sew, simulate):
     """Leave the user in a place where something can be done at once: the pattern in a front view on one side, the
     garment on the other, the seam picking tool on, and the garment draping."""
     viewers = [p for p in hou.ui.paneTabs() if p.type() == hou.paneTabType.SceneViewer]
@@ -547,8 +481,8 @@ def _workspace(pat, sim, sew, frames):
     for ne in (p for p in hou.ui.paneTabs() if p.type() == hou.paneTabType.NetworkEditor):
         ne.setPwd(pat)
     pick_seams(sew)                                        # parameters of Garment Sew are shown, edges can be clicked
-    if frames:
-        drape(sew, frames)
+    if simulate:
+        drape(sew)
     hou.ui.setStatusMessage("Garment Chain: pattern view keys: N Segment Sewing, B Edit Sewing, H Polygon, S Rectangle, A Transform Pattern, Z Edit Pattern "
                             "(right mouse button: menu). Shape Garment in Viewport: drag the cloth in the garment view.")
 
@@ -562,66 +496,58 @@ def workspace(node=None):
     if not sews:
         shown = [p.pwd() for p in hou.ui.paneTabs() if p.type() == hou.paneTabType.NetworkEditor]
         sews = [n for n in hou.nodeType(hou.sopNodeTypeCategory(), "garment_sew").instances() if n.parent() in shown]
-    drapes = _drapes_of(sews[0], SOLVERS) if sews else []
-    if not drapes:
-        hou.ui.setStatusMessage("Garment Workspace: select a Garment Sew node that feeds a Garment Sim or a Vellum Drape" if not sews else
-                                "Garment Workspace: no Garment Sim or Vellum Drape is fed by %s" % sews[0].path(), hou.severityType.Warning)
+    sims = _sims_of(sews[0]) if sews else []
+    if not sims:
+        hou.ui.setStatusMessage("Garment Workspace: select a Garment Sew node that feeds a Garment Sim" if not sews else
+                                "Garment Workspace: no Garment Sim is fed by %s" % sews[0].path(), hou.severityType.Warning)
         return None
-    _workspace(sews[0].parent(), drapes[0].parent(), sews[0], 0)
-    return {"pattern": sews[0].parent().path(), "garment": drapes[0].parent().path()}
+    _workspace(sews[0].parent(), sims[0].parent(), sews[0], False)
+    return {"pattern": sews[0].parent().path(), "garment": sims[0].parent().path()}
 
 
 @_main
 def shape(node=None):
-    """Shelf tool Garment Shape and the Shape Garment button of Garment Sew: enter the drag tool of a Garment Shape
-    node (garment_shape.shape) without having to find the node.  Given a Garment Sew node: the Garment Shape behind
-    its Vellum Drape.  Given nothing: the selected Garment Shape, else the one in the network a Network Editor shows,
-    else the one fed by the Garment Sew node that is selected or shown (the workspace leaves the Network Editor on
-    the pattern)."""
+    """Shelf tool Drag Cloth and the Shape Garment button of Garment Sew: enter the drag tool of a Garment Sim node
+    (garment_shape.shape) without having to find the node.  Given a Garment Sew node: the Garment Sim it feeds.
+    Given nothing: the selected Garment Sim, else the one in the network a Network Editor shows, else the one fed by
+    the Garment Sew node that is selected or shown (the workspace leaves the Network Editor on the pattern)."""
     import garment_shape
-    is_shape = lambda n: n.type().name() in ("garment_shape", "garment_sim")
-    behind = lambda sew: [n for d in _drapes_of(sew, SOLVERS) for n in ([d] if is_shape(d) else d.outputs()) if is_shape(n)]
+    is_sim = lambda n: n.type().name() == garment_shape.SIM
     if node is not None:
-        found = [node] if is_shape(node) else behind(node)
+        found = [node] if is_sim(node) else _sims_of(node)
     else:
-        found = [n for n in hou.selectedNodes() if is_shape(n)]
+        found = [n for n in hou.selectedNodes() if is_sim(n)]
     if not found and node is None:
         shown = [p.pwd() for p in hou.ui.paneTabs() if p.type() == hou.paneTabType.NetworkEditor]
-        found = [n for net in shown for n in net.children() if is_shape(n)]
-        sews = [n for n in hou.selectedNodes() if n.type().name() == "garment_sew"] or                [n for n in hou.nodeType(hou.sopNodeTypeCategory(), "garment_sew").instances() if n.parent() in shown]
-        found = found or [n for s in sews for n in behind(s)]
+        found = [n for net in shown for n in net.children() if is_sim(n)]
+        sews = [n for n in hou.selectedNodes() if n.type().name() == "garment_sew"] or \
+               [n for n in hou.nodeType(hou.sopNodeTypeCategory(), "garment_sew").instances() if n.parent() in shown]
+        found = found or [n for s in sews for n in _sims_of(s)]
     if not found:
-        hou.ui.setStatusMessage("Garment Shape: no Garment Sim or Garment Shape node found. Garment Sim takes the placed panels and the body; Garment Shape goes after a Vellum Drape.", hou.severityType.Warning)
+        hou.ui.setStatusMessage("Drag Cloth: no Garment Sim node found. Garment Sim takes the placed panels and the body.", hou.severityType.Warning)
         return None
     garment_shape.shape(found[0], select=False)            # the pattern's parameters and network stay in view
     return found[0].path()
 
 
 @_main
-def drape(node=None, frames=FRAMES, restart=False):
-    """Simulate the garments made from this Garment Sew node (all garments when no node is given).
-
-    A Garment Sim node: its cloth solver is started if it is not running (restart=True: again from the flat panels);
-    a running one already follows the seams and the pattern.
-    A Vellum Drape: a chain with the hold nodes continues from the garment's present shape (short run); restart=True
-    drapes from the flat panels.  Vellum Drape keeps its simulation until it is cooked at the start frame again, so a
-    changed seam or outline does not show on the garment before this."""
-    fed = _drapes_of(node, SOLVERS)
-    sims = [n for n in fed if n.type().name() == "garment_sim"]
-    if sims:
-        import garment_shape
-        garment_shape.start(sims[0], flat=restart)         # one garment is simulated at a time
-    if len(sims) < len(fed) or not fed:
-        _drape(frames, node, restart)
-    return frames
+def drape(node=None, restart=False):
+    """Start the cloth solver of the garment made from this node (of the first Garment Sim found when no node is
+    given; one garment is simulated at a time).  A running solver already follows the seams and the pattern;
+    restart=True starts it again from the flat panels."""
+    sims = _sims_of(node)
+    if not sims:
+        if hou.isUIAvailable():
+            hou.ui.setStatusMessage("Garment: no Garment Sim node is made from this pattern", hou.severityType.Warning)
+        return None
+    import garment_shape
+    garment_shape.start(sims[0], flat=restart)
+    return sims[0].path()
 
 
-SOLVERS = ("vellumdrape", "garment_sim")
-
-
-def _drapes_of(node, kinds=("vellumdrape",)):
-    """Vellum Drape nodes (or the given node types) fed by this node through wires or references (the Object Merge
-    in the garment object)."""
+def _sims_of(node):
+    """Garment Sim nodes fed by this node through wires or references (the Object Merge in the garment object); those
+    fed by any Garment Sew node when node is None."""
     todo = [node] if node is not None else list(hou.nodeType(hou.sopNodeTypeCategory(), "garment_sew").instances())
     seen, found = set(), []
     while todo:
@@ -629,7 +555,7 @@ def _drapes_of(node, kinds=("vellumdrape",)):
         if n.path() in seen:
             continue
         seen.add(n.path())
-        if n.type().name().split("::")[0] in kinds:
+        if n.type().name() == "garment_sim":
             found.append(n)
         else:
             todo.extend(n.outputs())
@@ -637,263 +563,49 @@ def _drapes_of(node, kinds=("vellumdrape",)):
     return found
 
 
-def _upstream(drape, name):
-    """The node called `name` that feeds this Drape, or None."""
-    todo, seen = [drape], set()
-    for _ in range(256):
-        if not todo:
-            return None
-        node = todo.pop()
-        if node is None or node.path() in seen:
-            continue
-        seen.add(node.path())
-        if node.name() == name:
-            return node
-        todo.extend(node.inputs())
-    return None
-
-
-def _restash(drapes):
-    """Hand the current pattern to the garments: press Stash Input on the pattern_at_simulate node of each Drape."""
-    n = 0
-    for d in drapes:
-        stash = _upstream(d, "pattern_at_simulate")
-        if stash is not None:
-            stash.parm("stashinput").pressButton()
-            n += 1
-    return n
-
-
-def _seam_gap(geo):
-    """Largest distance (m) between two points that a seam of this mesh will weld: its detail attributes name the
-    ordered point groups of both sides."""
-    gap = 0.0
-    if geo is None or geo.findGlobalAttrib("numseams") is None:
-        return gap
-    for i in range(geo.attribValue("numseams")):
-        a, b = geo.findPointGroup(geo.attribValue("seam%d_a" % i)), geo.findPointGroup(geo.attribValue("seam%d_b" % i))
-        if a is None or b is None:
-            continue
-        for p, q in zip(a.points(), b.points()):
-            gap = max(gap, (p.position() - q.position()).length())
-    return gap
-
-
-def stretch(drape):
-    """Longest edge / its pattern length of this Drape's result (the stretch_check node of the chain), or None."""
-    check = next((n for n in drape.outputs() if n.name() == "stretch_check"), None)
-    geo = check.geometry() if check is not None else None
-    return geo.attribValue("maxstretch") if geo is not None and geo.findGlobalAttrib("maxstretch") is not None else None
-
-
-def _begin_run(node=None, frames=FRAMES, restart=False):
-    """Prepare the garments of `node` for a simulation; -> (drapes, frames to run, continued).
-
-    A chain made with hold=True continues from the shape the garment has now (unless restart, or the timeline is at
-    the start): that shape is copied into the last_drape Stash, the start_from_last_drape wrangle puts the new mesh
-    on it, and the run is short (Welding Frame Delay by the widest open seam, then RESUME_SETTLE frames).  A seam that
-    is more than RESUME_GAP open makes the run start from the flat panels instead (HOLD_FRAMES frames in such a chain,
-    `frames` in a chain without the hold nodes)."""
-    drapes = _drapes_of(node)
-    continued, run, flat = False, 0, frames
-    with hou.undos.disabler():
-        for d in drapes:
-            last, start = _upstream(d, "last_drape"), _upstream(d, "start_from_last_drape")
-            if last is None or start is None:
-                continue
-            flat = min(frames, HOLD_FRAMES)
-            # only after a run of ours: asking a Drape that was never simulated for its geometry at a late frame
-            # makes it simulate all the way there first
-            draped = d.userData("garment_draped") == "1"
-            d.setUserData("garment_draped", "1")
-            geo = None if restart or not draped or hou.frame() <= d.parm("startframe").eval() else d.geometry()
-            if geo is not None and len(geo.points()) and geo.findPointAttrib("pattern") is not None and geo.findPrimAttrib("panel") is not None:
-                keep = hou.Geometry()
-                keep.merge(geo)
-                last.parm("stash").set(keep)
-                start.bypass(False)
-                continued = True
-            else:
-                start.bypass(True)
-                d.parm("weldframe").set(int(d.userData("garment_weldframe") or 10))
-        _restash(drapes)
-        if continued:
-            for d in drapes:
-                start = _upstream(d, "start_from_last_drape")
-                if start is None or start.isBypassed():
-                    continue
-                full = int(d.userData("garment_weldframe") or 10)
-                gap = _seam_gap(start.geometry())          # the new mesh on the old shape, with the seams of now
-                hou.session._garment_drape_gap = round(gap, 3)
-                if gap > RESUME_GAP:                       # too far apart to pull together around the body: from the flat panels
-                    start.bypass(True)
-                    d.parm("weldframe").set(full)
-                    run = max(run, flat)
-                else:
-                    weld = RESUME_WELD + int(math.ceil(3 * gap / RESUME_GAP))
-                    d.parm("weldframe").set(weld)
-                    run = max(run, weld + RESUME_SETTLE)
-            continued = run < flat
-    import garment_shape
-    for n in (n for d in drapes for n in d.outputs() if n.type().name() == "garment_shape"):
-        garment_shape.reset(n)                             # a kept shape belongs to the drape it was made from
-    return drapes, (run if continued else flat), continued
-
-
-def _drape(frames, node=None, restart=False):
-    """Simulate the garments of `node` from frame 1, one frame per timer tick so the views keep updating.  Each
-    Vellum Drape is cooked explicitly at every frame, the start frame included: moving the timeline alone lets the
-    viewer skip frames, and then the Drape keeps its old simulation.  Stops if the user starts playback."""
-    from PySide6 import QtCore
-    old = getattr(hou.session, "_garment_drape_timer", None)
-    if old is not None:
-        old.stop()
-    began = time.monotonic()
-    full = frames
-    drapes, frames, continued = _begin_run(node, frames, restart)
-    timer = QtCore.QTimer()
-    timer.setInterval(0)
-    done, busy = [0], [False]
-
-    def step():
-        if busy[0]:                                        # a slow cook lets Houdini run timers: this tick is inside the last one
-            hou.session._garment_drape_nested = getattr(hou.session, "_garment_drape_nested", 0) + 1
-            return
-        if done[0] >= frames or hou.playbar.isPlaying():
-            timer.stop()
-            hou.session._garment_drape_took = (done[0], round(time.monotonic() - began, 2))   # frames, seconds
-            worst = max([stretch(d) or 0.0 for d in drapes] or [0.0]) if done[0] >= frames else 0.0
-            hou.session._garment_drape_stretch = round(worst, 2)
-            if continued and worst > TORN:                 # a continued run that tore the cloth: do it again from the flat panels
-                hou.ui.setStatusMessage("Garment: the cloth tore (an edge is %.1f times its length); simulating from the flat panels" % worst, hou.severityType.Warning)
-                _drape(full, node, restart=True)
-                return
-            hou.ui.setStatusMessage("Garment: simulated %d frames in %.1f s" % hou.session._garment_drape_took
-                                    + (" (continued from the last shape)" if continued else " (from the flat panels)"))
-            return
-        busy[0] = hou.session._garment_drape_busy = True    # the viewer states do not cook anything while this is set
-        done[0] += 1
-        try:
-            hou.setFrame(done[0])
-            for d in drapes:
-                # forced at both ends: once a Drape kept showing the garment of the previous seams after a run that
-                # had simulated the new ones (zw_sew_3d.out); a forced cook of a cached frame costs nothing
-                d.cook(force=done[0] in (1, frames))
-        except hou.Error as e:                             # a deleted node ends it too
-            timer.stop()
-            hou.session._garment_drape_error = (done[0], repr(e))
-            hou.ui.setStatusMessage("Garment: the simulation stopped at frame %d: %s" % (done[0], e), hou.severityType.Error)
-        finally:
-            busy[0] = hou.session._garment_drape_busy = False
-
-    timer.timeout.connect(step)
-    hou.session._garment_drape_timer = timer               # keeps the timer alive
-    timer.start()
-
-
 @_main
-def make_chain(workspace=True, frames=FRAMES, outlines="pattern", hold=None, solver="newton"):
+def make_chain(workspace=True):
     """Two objects: the flat pattern and the sewn garment (plan 4.1).  The starter panels are two six-point outlines
-    in a Garment Pattern node (draw and edit them in the viewport); outlines="add" makes them with Add nodes and
-    Garment Edges instead, the route for outlines drawn with Curve nodes.
+    in a Garment Pattern node (draw and edit them in the viewport).  The garment object is the placed panels and a
+    Garment Sim node, whose cloth solver process sews and drapes in real time and follows the pattern while it is
+    edited (plan 5.7).
 
-    solver="newton": the garment object is the placed panels and a Garment Sim node, whose cloth solver process
-    sews and drapes in real time and follows the pattern while it is edited (plan 5.7).  solver="vellum": Vellum
-    Drape and Garment Shape, simulated on request over 13 to 40 frames; hold belongs to this route.
-
-    With workspace=True (the shelf tool) it also arranges the views, turns the seam picking tool on and drapes, so
-    the result is on screen instead of two closed objects.
-
-    hold (default: on when the workspace is made): the garment object reads the pattern through a Stash node that is
-    refreshed only when the garment is simulated (drape()).  Without it every pattern or seam edit makes the garment
-    view cook the whole garment chain again (2.5 s for the starter garment) to show the same old drape."""
-    newton = solver == "newton"
-    if hold is None:
-        hold = bool(workspace and hou.isUIAvailable())
-    hold = hold and not newton
+    With workspace=True (the shelf tool) it also arranges the views, turns the seam picking tool on and starts the
+    solver, so the result is on screen instead of two closed objects."""
+    import garment_pattern
     with hou.undos.group("Garment Chain"):
         root = hou.node("/obj")
         pat = root.createNode("geo", "pattern")
         pts = ((0, 0), (0.5, 0), (0.5, 0.6), (0.35, 0.6), (0.15, 0.6), (0, 0.6))   # hem, side, shoulder, neck, shoulder, side
         seams = ((1, 0.17), (0, 0.17), (0.94, 1), (0.06, 1))  # two side seams and two shoulder seams (the outline probe D sewed and draped)
-        if outlines == "pattern":
-            import garment_pattern
-            edges = pat.createNode("garment_pattern", "garment_pattern")
-            garment_pattern.set_panels(edges, [(name, [(x + px, py) for px, py in pts]) for name, x in (("front", 0.0), ("back", 0.7))])
-            ids = ((2, 8), (6, 12), (3, 9), (5, 11))           # point ids are 1..6 and 7..12; an edge has the id of its first corner
-        else:
-            merge = pat.createNode("merge", "panels")
-            for i, (name, x) in enumerate((("front", 0.0), ("back", 0.7))):
-                add = pat.createNode("add", name + "_outline")
-                add.parm("points").set(len(pts))
-                for k, (px, py) in enumerate(pts):
-                    add.parmTuple("pt%d" % k).set((x + px, py, 0))
-                add.parm("prims").set(1); add.parm("prim0").set(" ".join(str(k) for k in range(len(pts)))); add.parm("closed0").set(1)
-                nm = pat.createNode("name", name); nm.setInput(0, add)
-                nm.parm("attribname").set("panel"); nm.parm("class").set("primitive"); nm.parm("name1").set(name)
-                merge.setInput(i, nm)
-            edges = pat.createNode("garment_edges", "garment_edges"); edges.setInput(0, merge)
-            ids = ()
+        edges = pat.createNode("garment_pattern", "garment_pattern")
+        garment_pattern.set_panels(edges, [(name, [(x + px, py) for px, py in pts]) for name, x in (("front", 0.0), ("back", 0.7))])
+        ids = ((2, 8), (6, 12), (3, 9), (5, 11))           # point ids are 1..6 and 7..12; an edge has the id of its first corner
         sew = pat.createNode("garment_sew", "garment_sew"); sew.setInput(0, edges)
         sew.parm("seams").set(len(seams))
         for i, pos in enumerate(seams, 1):
             sew.parm("panela%d" % i).set("front"); sew.parmTuple("posa%d" % i).set(pos)
             sew.parm("panelb%d" % i).set("back"); sew.parmTuple("posb%d" % i).set(pos)
-            if ids:
-                sew.parm("edgea%d" % i).set(ids[i - 1][0]); sew.parm("edgeb%d" % i).set(ids[i - 1][1])
+            sew.parm("edgea%d" % i).set(ids[i - 1][0]); sew.parm("edgeb%d" % i).set(ids[i - 1][1])
         mesh = pat.createNode("garment_mesh", "garment_mesh"); mesh.setInput(0, sew)
         mesh.setDisplayFlag(True); mesh.setRenderFlag(True)
         pat.layoutChildren()
 
         sim = root.createNode("geo", "garment")
         om = sim.createNode("object_merge", "from_pattern"); om.parm("objpath1").set(mesh.path())
-        if hold:
-            mesh.cook()
-            om = sim.createNode("stash", "pattern_at_simulate")   # the pattern as it was at the last simulation
-            om.setInput(0, sim.node("from_pattern"))
-            om.parm("stashinput").pressButton()
-        if newton:
-            cloth = om
-        else:
-            cloth = sim.createNode("vellumconstraints", "cloth"); cloth.setInput(0, om); cloth.parm("constrainttype").set("cloth")
-        front = sim.createNode("xform", "place_front"); front.setInput(0, cloth, 0)
+        front = sim.createNode("xform", "place_front"); front.setInput(0, om)
         front.parm("grouptype").set("prims"); front.parm("group").set("@panel=front"); front.parmTuple("t").set((0, 0, 0.2))
         back = sim.createNode("xform", "place_back"); back.setInput(0, front)
         back.parm("grouptype").set("prims"); back.parm("group").set("@panel=back"); back.parmTuple("t").set((-0.7, 0, -0.2))
         body = sim.createNode("sphere", "body_placeholder")
         body.parm("type").set("polymesh"); body.parmTuple("rad").set((0.19, 0.4, 0.11)); body.parmTuple("t").set((0.25, 0.25, 0))
         body.parm("rows").set(40); body.parm("cols").set(40)
-        drape = None if newton else sim.createNode("vellumdrape", "drape")
-        if newton:
-            shape = sim.createNode("garment_sim", "sim")       # the cloth solver sews and drapes; its drag tool pulls the cloth (plan 5.7)
-            shape.setInput(0, back); shape.setInput(1, body)
-        else:
-            start = back
-            if hold:                                           # a later simulation continues from the last one (_begin_run)
-                last = sim.createNode("stash", "last_drape")
-                in_pattern = _wrangle(sim, "last_in_pattern_space", last, "point", "v@P3 = @P; @P = v@pattern;")
-                start = _wrangle(sim, "start_from_last_drape", back, "point", VEX_RESUME, inputs=(in_pattern,))
-                start.bypass(True)
-            drape.setInput(0, start); drape.setInput(1, cloth, 1); drape.setInput(2, body)
-            drape.setUserData("garment_weldframe", str(drape.parm("weldframe").eval()))
-            _wrangle(sim, "stretch_check", drape, "detail", VEX_STRETCH)     # read by drape(): did the cloth tear?
-            if hold:
-                # the working chain: 0.08 instead of 0.13 s per frame at 1.2k points, same drape for one layer of cloth
-                # (zx_drape_speed.out).  Turn Self Collisions on again on the Drape for layered garments.
-                drape.parm("doselfcollisions").set(0)
-            # one-time setup: fixed seam slots whose groups and enable flags follow the mesh through channel references
-            drape.parm("doweld").set(1); drape.parm("numseam").set(SLOTS)
-            for i in range(1, SLOTS + 1):
-                drape.parm("seam_group%d" % i).set('`details("../%s", "seam%d_a")`' % (om.name(), i - 1))
-                drape.parm("seam_target%d" % i).set('`details("../%s", "seam%d_b")`' % (om.name(), i - 1))
-                drape.parm("seam_enable%d" % i).setExpression('%d <= detail("../%s", "numseams", 0)' % (i, om.name()))
-            shape = sim.createNode("garment_shape", "shape")   # welds the seams; its drag tool pulls the cloth (plan 5.6)
-            shape.setInput(0, drape, 0); shape.setInput(1, drape, 1); shape.setInput(2, body)
+        shape = sim.createNode("garment_sim", "sim")           # the cloth solver sews and drapes; its drag tool pulls the cloth (plan 5.7)
+        shape.setInput(0, back); shape.setInput(1, body)
         out = sim.createNode("null", "OUT"); out.setInput(0, shape)
         out.setDisplayFlag(True); out.setRenderFlag(True)
         sim.layoutChildren()
         root.layoutChildren((pat, sim))
     if workspace and hou.isUIAvailable():
-        _workspace(pat, sim, sew, frames)
-    return {"pattern": pat.path(), "garment": sim.path(), "sew": sew.path(), "mesh": mesh.path(), "drape": drape.path() if drape else None,
-            "shape": shape.path(), "out": out.path()}
+        _workspace(pat, sim, sew, True)
+    return {"pattern": pat.path(), "garment": sim.path(), "sew": sew.path(), "mesh": mesh.path(), "shape": shape.path(), "out": out.path()}

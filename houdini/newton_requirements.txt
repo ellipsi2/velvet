@@ -1,4 +1,4 @@
-# Python environment of the Garment Shape cloth solver (houdini/python3.13libs/garment_link.py).
+# Python environment of the Garment Sim cloth solver (houdini/python3.13libs/garment_link.py).
 # It is separate from Houdini's Python; nothing is installed into Houdini.
 # Default location: %LOCALAPPDATA%\HoudiniAI\newton_env   (or set NEWTON_PYTHON to its python.exe)
 # Made with Python 3.13:

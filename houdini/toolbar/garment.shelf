@@ -15,8 +15,8 @@ garment_tools.make_chain()]]></script>
     <script scriptType="python"><![CDATA[import garment_tools
 garment_tools.workspace()]]></script>
   </tool>
-  <tool name="garment_shape" label="Garment Shape" icon="SOP_vellumdrape">
-    <helpText><![CDATA[Starts the cloth solver for the draped garment and enters the drag tool in the garment view: press on the cloth and drag. Esc keeps the shape. Uses the selected Garment Sim or Garment Shape node, or the one of the chain the Network Editor shows.]]></helpText>
+  <tool name="garment_shape" label="Drag Cloth" icon="SOP_vellumdrape">
+    <helpText><![CDATA[Starts the cloth solver of the garment if it is not running and enters the drag tool in the garment view: press on the cloth and drag. Uses the selected Garment Sim node, or the one of the chain the Network Editor shows.]]></helpText>
     <script scriptType="python"><![CDATA[import garment_tools
 garment_tools.shape()]]></script>
   </tool>

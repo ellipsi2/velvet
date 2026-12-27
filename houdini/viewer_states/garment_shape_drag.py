@@ -1,10 +1,9 @@
-"""Viewer state of the Garment Sim and Garment Shape assets (a file state, registered from HOUDINI_PATH/viewer_states).
+"""Viewer state of the Garment Sim asset (a file state, registered from HOUDINI_PATH/viewer_states).
 
-Press Drag Cloth in Viewport on a Garment Sim node, or Shape in Viewport on a Garment Shape node.  The cloth solver
-starts if it is not running (a few seconds); then press on the cloth and drag: the points within Grab Radius of the
-pressed point follow the pointer in the view plane, the rest of the garment is simulated.  Release to let go.
-Leaving the tool (Esc, or another tool) keeps the shape in the node; a Garment Sim node goes on simulating, a Garment
-Shape node ends its solver.  Every press answers: the cloth moves, or a message says why it did not."""
+Press Drag Cloth in Viewport on a Garment Sim node.  The cloth solver starts if it is not running (a few seconds);
+then press on the cloth and drag: the points within Grab Radius of the pressed point follow the pointer in the view
+plane, the rest of the garment is simulated.  Release to let go.  Leaving the tool (Esc, or another tool) leaves the
+solver running.  Every press answers: the cloth moves, or a message says why it did not."""
 import time
 
 import numpy as np
@@ -21,17 +20,17 @@ class State(object):
 
     def _say(self, short, detail=None):
         self.scene_viewer.flashMessage(garment_shape.ICON, short, 4.0)
-        self.scene_viewer.setPromptMessage("Garment Shape: " + (detail or short))
+        self.scene_viewer.setPromptMessage("Drag Cloth: " + (detail or short))
 
     # ---- lifecycle
     def onEnter(self, kwargs):
         self._begin(kwargs["node"])
 
     def onGenerate(self, kwargs):
-        # entered by name (the node's Shape in Viewport button): in a pinned viewer the current node is the display
-        # node, so the button passes the node in a session variable
+        # entered by name (the node's Drag Cloth in Viewport button): in a pinned viewer the current node is the
+        # display node, so the button passes the node in a session variable
         node = hou.node(getattr(hou.session, "_garment_shape_node", "") or "") or self.scene_viewer.currentNode()
-        self._begin(node if node is not None and node.type().name() in ("garment_shape", garment_shape.SIM) else None)
+        self._begin(node if node is not None and node.type().name() == garment_shape.SIM else None)
 
     def _begin(self, node):
         self.node, self.idx = node, None
@@ -39,10 +38,6 @@ class State(object):
             self._say("No garment node", "select a Garment Sim node and press its Drag Cloth in Viewport button")
         else:
             garment_shape.start(node)
-
-    def onExit(self, kwargs):
-        if self.node is not None and not garment_shape.is_sim(self.node) and garment_shape.session(self.node) is not None:
-            garment_shape.stop(leave=False)                 # a Garment Sim node goes on simulating
 
     def onDraw(self, kwargs):
         S = garment_shape.session(self.node)
@@ -61,10 +56,8 @@ class State(object):
         S = garment_shape.session(self.node) if self.node is not None else None
         if S is None or S.client is None:
             if press:
-                if S is None and garment_shape.is_sim(self.node):
+                if S is None:
                     garment_shape.start(self.node)
-                elif S is None:
-                    self._say("Shaping is off", "press Shape in Viewport on the Garment Shape node to start again")
                 else:
                     self._say("Still starting...", "the cloth solver is still starting")
             return False
@@ -108,7 +101,7 @@ class State(object):
 
 
 def createViewerStateTemplate():
-    template = hou.ViewerStateTemplate(NAME, "Garment Shape", hou.sopNodeTypeCategory())
+    template = hou.ViewerStateTemplate(NAME, "Drag Cloth", hou.sopNodeTypeCategory())
     template.bindFactory(State)
     template.bindIcon(garment_shape.ICON)
     return template

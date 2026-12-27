@@ -1,4 +1,4 @@
-"""Shared-file link between Houdini and the cloth solver process of Garment Sim / Garment Shape, and that process.
+"""Shared-file link between Houdini and the cloth solver process of Garment Sim, and that process.
 
 Houdini imports this module for the file layout (numpy only).  The Python of the Newton environment runs it:
     <newton_env>/Scripts/python.exe garment_link.py <prefix> [--idle 25] [--mu 0.45] [--ke 100]

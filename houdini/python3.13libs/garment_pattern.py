@@ -9,7 +9,7 @@ stores that id.
 Data: the node's hidden Data parameter `pattern` is a geometry with one closed polygon per panel (prim string
 panel), point ints kind (0 corner, 1 curve point) and id, detail int nextid.
 Output: one polyline per edge (corner to corner, through the curve points in between), prim attributes panel,
-edge (index within the panel) and edgeid: the same contract as Garment Edges, plus edgeid."""
+edge (index within the panel) and edgeid."""
 import time
 
 import hou

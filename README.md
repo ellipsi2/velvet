@@ -10,10 +10,10 @@ Houdini 22 안에서 2D 패턴을 그리고, 재봉하고, 실시간 천 솔버�
 
 | 경로 | 내용 |
 |---|---|
-| `houdini/otls/garment_tools.hdalc` | 에셋: Garment Pattern, Edges, Cut, Sew, Mesh, Sim, Shape |
+| `houdini/otls/garment_tools.hdalc` | 에셋: Garment Pattern, Cut, Sew, Mesh, Sim |
 | `houdini/python3.13libs/garment_*.py` | 에셋 생성(`garment_tools.build_hdas()`), 체인 생성(`make_chain()`), 솔버 연결 |
 | `houdini/viewer_states/garment_*.py` | 패턴 편집, 재봉, 천 끌기 뷰어 스테이트 |
-| `houdini/toolbar/garment.shelf` | 셸프 도구 Garment Chain, Garment Workspace, Garment Shape |
+| `houdini/toolbar/garment.shelf` | 셸프 도구 Garment Chain, Garment Workspace, Drag Cloth |
 | `houdini/newton_requirements.txt` | Newton 솔버 환경의 패키지 버전 |
 | `velvet.json` | Houdini 패키지 파일 |
 
@@ -33,5 +33,7 @@ Houdini 22 안에서 2D 패턴을 그리고, 재봉하고, 실시간 천 솔버�
 ## 헤드리스 확인
 
 ```
-HOUDINI_PACKAGE_DIR=J:/Dev/velvet hython research/garment_probes/w_hda_test.py
+HOUDINI_PACKAGE_DIR=J:/Dev/velvet hython tests/test_chain.py
 ```
+
+Garment Chain이 만드는 체인을 솔버 없이 검사한다: 노드 종류, 노드 오류, 솔버에 넘기는 패널·재봉 점 쌍(`research/garment_probes/zn_panels_1k.npz`와 비교), Simulate와 Stop. 실패하면 종료 코드 1이다. 에셋 파일은 `hython -c "import garment_tools; garment_tools.build_hdas()"`로 다시 만든다.

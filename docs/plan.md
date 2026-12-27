@@ -15,19 +15,17 @@ Houdini 22 안에서 Marvelous Designer처럼 옷을 만드는 도구의 현재 
 5. **속도 하한은 MD 실측이다.** 같은 옷(같은 패턴, Particle Distance 20 mm, 같은 아바타)을 VRChat을 띄워 둔 상태에서 MD와 velvet 양쪽으로 끌며 화면 갱신 횟수와 입력 지연을 잰다. velvet이 MD와 같거나 더 빨라야 한다. 한 겹, 겹옷(자기 충돌), 5 mm 마무리 해상도 세 경우를 각각 잰다. 이전 하한(5.5천 점, 솔버 초당 11~13프레임, 지연 0.2초)은 MD 실측이 나오면 그 값으로 바뀐다.
 6. **모든 주장에 근거를 단다.** [실측](hython), [실측 GUI](열린 Houdini), [문서], [미검증] 중 하나로 표시하고 프로브 스크립트와 출력을 `research/garment_probes/`에 남긴다.
 
-## 2. 현재 상태 (2026-11-18 이후 바뀐 것 없음)
+## 2. 현재 상태 (2026-12-27: Vellum 경로와 Garment Edges를 지움)
 
 ### 노드
 
 | 노드 | 하는 일 |
 |---|---|
 | Garment Pattern | 뷰포트에서 패널을 그리고 고친다(스테이트 `garment_pattern_edit`). 점마다 다시 쓰지 않는 번호를 줘서 재봉이 변을 번호로 가리킨다 |
-| Garment Edges | Curve 노드로 그린 윤곽을 변 곡선으로 나눈다(Garment Pattern 대신 쓰는 경로) |
 | Garment Cut | 패널을 선으로 자른다(선은 숫자로 입력) |
 | Garment Sew | 재봉 목록. 스테이트 `garment_sew_pick`(Segment Sewing N, Edit Sewing B) |
 | Garment Mesh | 패널을 삼각형 메시로 만들고 재봉 점 쌍을 정한다. Edge Length가 해상도 |
 | Garment Sim | Newton Style3D 솔버 프로세스를 띄워 재봉 당기기, 드레이핑, 끌기를 실시간으로 한다(기본 경로) |
-| Garment Shape | Vellum Drape 결과를 Newton으로 끄는 예전 경로. `make_chain(solver="vellum")`에서만 쓴다 |
 
 셸프 **Garment Chain**(`garment_tools.make_chain()`)이 패턴 오브젝트와 옷 오브젝트, 두 화면 작업 공간을 한 번에 만든다.
 
@@ -82,7 +80,7 @@ Houdini 22 안에서 Marvelous Designer처럼 옷을 만드는 도구의 현재 
 - **솔버는 Newton Style3D를 유지하고 보강한다.** GitHub 계정 ellipsi2 아래에 newton-physics/newton의 공개 포크를 만들고, 브랜치 `velvet`에 재봉 스프링, 핀, 레이어, 자기 충돌 수정을 넣는다. `houdini/newton_requirements.txt`가 그 브랜치의 커밋을 가리킨다. 업스트림에 PR은 올리지 않는다. 지금의 실행 중 함수 바꿔치기(`garment_link.py`)는 포크로 옮기면서 없앤다.
 - **여러 벌은 한 프로세스, 한 모델이다.** Garment Sim이 여러 벌의 패널을 받고 솔버 프로세스 하나가 모든 옷을 한 모델로 푼다. MD의 Layer, Freeze, Deactivate는 패널 속성으로 솔버에 전달한다.
 - **원단 물성은 MD의 이름과 단위를 쓴다.** Fabric 속성 창의 Stretch Weft/Warp, Shear, Bending, Buckling, Density, Friction 등이다. MD 값에서 솔버 값으로의 변환은 MD에서 기준 시험(천 한 장을 모서리에 걸쳐 늘어뜨리기, 원판 위 드레이프)을 돌려 형상을 재서 보정한다. 같은 프리셋의 기준 시험 형상 차이가 천 크기의 5% 이내여야 한다.
-- **예전 경로는 지운다.** Vellum 경로(Garment Shape, `make_chain(solver="vellum")`), Curve 노드 + Garment Edges로 그리는 경로, 선을 숫자로 넣는 Garment Cut이다. Garment Cut은 내부 선 우클릭 Cut이 생긴 뒤에 지운다. 이미 만들어 둔 Vellum 체인 장면은 열리지 않게 된다.
+- **예전 경로는 지운다.** Vellum 경로(Garment Shape, `make_chain(solver="vellum")`), Curve 노드 + Garment Edges로 그리는 경로, 선을 숫자로 넣는 Garment Cut이다. Garment Cut은 내부 선 우클릭 Cut이 생긴 뒤에 지운다. 이미 만들어 둔 Vellum 체인 장면은 열리지 않게 된다. Vellum 경로와 Garment Edges는 2026-12-27에 지웠다. 셸프 도구 Garment Shape는 Garment Sim의 끌기 도구로 남기고 이름을 Drag Cloth로 바꿨다. 이 둘을 쓰던 프로브(`w_hda_test.py`, `y_tshirt.py` 등)는 조사 기록으로만 남고 지금 코드로는 돌지 않는다.
 
 ### 3.4 순서
 

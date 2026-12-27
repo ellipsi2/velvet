@@ -18,9 +18,8 @@ The two sewing tools of Marvelous Designer's 2D window, as its manual describes 
   Right mouse button: the same commands as a menu (a right click on a sewn edge selects that seam first), plus
   Check Sewing Length (seams whose halves differ by more than 5 mm are drawn thick red) and Simulate.
   Garment view: every seam, and the seam being made, is drawn as lines between the points of the garment that will
-  meet (a sewn and simulated seam has no length left to show).  With a Garment Sim node the cloth solver runs while
-  you sew and the garment pulls the new seam together at once.  With a Vellum Drape a seam edit does NOT simulate:
-  Enter, the menu's Simulate or the node's Drape Again button drapes the garment (2 to 4 seconds).
+  meet (a sewn and simulated seam has no length left to show).  While the cloth solver of the Garment Sim node runs,
+  the garment pulls a new seam together at once; Enter, the menu's Simulate or the node's Drape Again button starts it.
 
 A seam is stored as before (Seams multiparm: panel name + position inside the panel's bounding box); the position
 is a quarter of the way along the edge from the notch end, so the direction rule of Garment Sew (which half of the
@@ -48,7 +47,7 @@ GUIDES = (  # key, colour, width, dotted; drawn in this order
 TOOLS = (("sew", "Segment Sewing"), ("edit", "Edit Sewing"))
 SAMPLES = 16                                  # lines drawn per seam in the garment view
 GUIDES_3D = (("seams", (0.55, 0.75, 1.0)), ("preview", (0.2, 1.0, 1.0)))   # every seam of the node / the seam being made
-SIMULATE = "The garment view shows the seam as lines; Drape Again on the node (or Enter, or right mouse button > Simulate) drapes the garment with it"
+SIMULATE = "The garment view shows the seam as lines; Drape Again on the node (or Enter, or right mouse button > Simulate) starts the cloth solver"
 LIVE = "The cloth solver is running: the garment view follows"
 PATTERN_KEYS = {"a": "move", "z": "edit", "h": "polygon", "s": "rect", "x": "addpoint", "v": "curve", "c": "bend"}   # tools of garment_pattern_edit
 
@@ -79,8 +78,7 @@ def _hint():
     """What a seam edit needs to show on the garment: nothing while a Garment Sim node is simulated."""
     try:
         import garment_shape
-        S = garment_shape.session()
-        return LIVE if S is not None and garment_shape.is_sim(S.node) else SIMULATE
+        return LIVE if garment_shape.session() is not None else SIMULATE
     except Exception:
         return SIMULATE
 
@@ -203,8 +201,6 @@ class State(object):
     def onMouseEvent(self, kwargs):
         ui_event = kwargs["ui_event"]
         reason = ui_event.reason()
-        if getattr(hou.session, "_garment_drape_busy", False):
-            return False                                   # Houdini handles events while a frame of the drape cooks; cooking from here breaks it
         if self.node is not None and self.node.cookCount() != self.cooks:
             self._refresh()                                # the seams changed outside this tool (undo, edits in the parameter pane)
         if reason == hou.uiEventReason.Located:            # pointer moved, no button
@@ -237,7 +233,7 @@ class State(object):
         self.bad = None
         if hit is None:
             if self._edges() is None or self._edges().findPrimAttrib("edge") is None:
-                self._say("No edges", "connect the output of Garment Edges to this node first")
+                self._say("No edges", "connect the output of Garment Pattern to this node first")
             else:
                 self.first, self.selected = None, None
                 self._say("No edge there", "click on an edge of a panel")
@@ -409,7 +405,7 @@ class State(object):
         if self.garments is None:                          # found once per entry: the search walks the whole dependency graph (0.17 s)
             try:
                 import garment_tools
-                self.garments = {d.parent().path() for d in garment_tools._drapes_of(self.node, garment_tools.SOLVERS)} if self.node is not None else set()
+                self.garments = {d.parent().path() for d in garment_tools._sims_of(self.node)} if self.node is not None else set()
             except Exception:
                 self.garments = set()
         return [p for p in hou.ui.paneTabs() if p.type() == hou.paneTabType.SceneViewer and p.name() != self.scene_viewer.name()
@@ -429,14 +425,12 @@ class State(object):
         # drape stops.  While it needs a cook the lines stay on the last positions read.
         if self.lookup.get(viewer.name(), (None,))[0] != key and not disp.needsToCook():
             geo = disp.geometry()
-            # where each point of the garment lies in the pattern: Garment Mesh writes it to `pattern` and `uv`
-            # (after Garment Shape only `uv` is still a point attribute)
-            names = [n for n in ("pattern", "uv") if geo is not None and geo.findPointAttrib(n) is not None]
-            if not names or not len(geo.points()):
+            # where each point of the garment lies in the pattern: Garment Mesh writes it to `pattern`
+            if geo is None or geo.findPointAttrib("pattern") is None or not len(geo.points()):
                 self.lookup[viewer.name()] = (key, None, None)
             else:
                 self.lookup[viewer.name()] = (key, np.array(geo.pointFloatAttribValues("P")).reshape(-1, 3),
-                                              np.array(geo.pointFloatAttribValues(names[0])).reshape(-1, 3)[:, :2])
+                                              np.array(geo.pointFloatAttribValues("pattern")).reshape(-1, 3)[:, :2])
         _, P, Q = self.lookup.get(viewer.name(), (None, None, None))
         if P is None:
             return None
@@ -481,8 +475,6 @@ class State(object):
             viewer.curViewport().draw()
 
     def _tick_3d(self):
-        if getattr(hou.session, "_garment_drape_busy", False):
-            return                                         # a frame of the drape is cooking: asking for geometry now makes that cook fail
         try:
             if any(self.lookup.get(v.name(), (None,))[0] != self._shown(v)[1] and not self._shown(v)[0].needsToCook() for v in self._garment_views()):
                 self._guides_3d()

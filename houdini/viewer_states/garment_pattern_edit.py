@@ -15,7 +15,7 @@ describes them (plan 5.1, section "MD").  One tool is active at a time; its key 
 
 Every edit is one undo step and is written to the node's hidden `pattern` parameter (garment_pattern.py), so the
 panels' mesh in this view follows while dragging.  The garment view follows at once while a Garment Sim node is
-simulated (the solver takes the new mesh in under a second), and after Drape Again with a Vellum Drape."""
+simulated (the solver takes the new mesh in under a second)."""
 import math
 import time
 
@@ -213,13 +213,6 @@ class State(object):
         reason, dev = ev.reason(), ev.device()
         origin, direction = ev.ray()
         if self.node is None or abs(direction[2]) < 1e-6:
-            return False
-        if getattr(hou.session, "_garment_drape_busy", False):
-            # a frame of the drape is cooking (events arrive then; an edit would break that cook): nothing is
-            # changed, but a release still ends the drag and closes its undo block
-            if reason == hou.uiEventReason.Changed:
-                self._end_drag()
-                self.drag_end = time.monotonic()
             return False
         hit = hou.hmath.intersectPlane(hou.Vector3(0, 0, 0), hou.Vector3(0, 0, 1), origin, direction)
         pos = (hit[0], hit[1])
