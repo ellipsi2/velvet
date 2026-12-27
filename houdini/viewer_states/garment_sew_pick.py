@@ -283,9 +283,18 @@ class State(object):
                 if all(i >= 0 and len(geo.globPrims("@edgeid=%d" % i)) == 1 for i in ids):   # not pieces of a cut edge: those share an id
                     node.parm("edgea%d" % n).set(ids[0]); node.parm("edgeb%d" % n).set(ids[1])
                     node.parm("flip%d" % n).set(self.first[1] != pick[1])
+            mirrored = self._mirror_seams()
         self.first = None
         self._refresh()
-        self._say("Sewn" if _hint() is LIVE else "Sewn: Drape Again", "seam %d: %s <-> %s.  %s" % (n, sides[0][0], sides[1][0], _hint()))
+        self._say("Sewn" if _hint() is LIVE else "Sewn: Drape Again", "seam %d: %s <-> %s%s.  %s" % (
+            n, sides[0][0], sides[1][0], " (and its mirror image: Linked Editing with Sewing)" if mirrored else "", _hint()))
+
+    def _mirror_seams(self):
+        """Panels with a symmetric link with sewing (the pattern tool's Linked Editing) get the mirror image of a new
+        seam too.  -> seams added."""
+        import garment_pattern
+        pat = self._pattern()
+        return garment_pattern.mirror_seams(self.node, garment_pattern.load(pat)[0]) if pat is not None else 0
 
     def _click_edit(self, seam):
         if seam < 0:
@@ -397,8 +406,12 @@ class State(object):
     def _delete(self):
         hou.session._garment_edit_at = time.perf_counter()
         n = self.selected + 1
+        import garment_pattern
+        pat = self._pattern()
+        mirror = garment_pattern.mirror_of_seam(self.node, garment_pattern.load(pat)[0], self.selected) if pat is not None else None
         with hou.undos.group("Garment Sew: delete seam"):
-            self.node.parm("seams").removeMultiParmInstance(self.selected)
+            for i in sorted({self.selected} | ({mirror} if mirror is not None else set()), reverse=True):   # its mirror image goes with it
+                self.node.parm("seams").removeMultiParmInstance(i)
         self.selected = None
         self._refresh()
         self._say("Seam %d deleted" % n, "seam %d deleted.  %s" % (n, _hint()))

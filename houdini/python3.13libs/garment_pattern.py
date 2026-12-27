@@ -22,6 +22,8 @@ import hou
 CORNER, CURVE = 0, 1
 IN, OUT = 4, 5                                        # index of the incoming / outgoing handle in a point
 STATE = "garment_pattern_edit"
+SYM, SYM_SEW, INSTANCE = 1, 2, 3                      # Linked Editing: symmetric, symmetric with sewing, instance
+LINK_KINDS = {SYM: "Symmetric Pattern", SYM_SEW: "Symmetric Pattern (with Sewing)", INSTANCE: "Instance Pattern"}
 
 
 def handle(p, side):
@@ -43,14 +45,17 @@ def set_handle(p, side, h):
 
 
 def load(node):
-    """-> (panels, nextid); a panel is {"name": str, "pts": [[x, y, kind, id(, hin, hout)], ...]} in outline order."""
+    """-> (panels, nextid); a panel is {"name": str, "pts": [[x, y, kind, id(, hin, hout)], ...]} in outline order,
+    and, when it is linked (MD's Linked Editing), "link": {"to": partner panel, "kind": SYM | SYM_SEW | INSTANCE,
+    "pairs": {point id: partner's point id}}."""
     geo = node.parm("pattern").evalAsGeometry()
     if geo is None:
         return [], 1
     has_h = geo.findPointAttrib("hin") is not None and geo.findPointAttrib("hout") is not None
+    has_link = geo.findPointAttrib("link") is not None and geo.findPrimAttrib("linkto") is not None
     panels = []
     for prim in geo.prims():
-        pts = []
+        pts, pairs = [], {}
         for v in prim.vertices():
             pt = v.point()
             pos = pt.position()
@@ -58,8 +63,13 @@ def load(node):
             if has_h:
                 set_handle(p, IN, pt.attribValue("hin"))
                 set_handle(p, OUT, pt.attribValue("hout"))
+            if has_link and pt.attribValue("link") >= 0:
+                pairs[p[3]] = pt.attribValue("link")
             pts.append(p)
-        panels.append({"name": prim.attribValue("panel"), "pts": pts})
+        panel = {"name": prim.attribValue("panel"), "pts": pts}
+        if has_link and prim.attribValue("linkto") and prim.attribValue("linkkind") in LINK_KINDS:
+            panel["link"] = {"to": prim.attribValue("linkto"), "kind": prim.attribValue("linkkind"), "pairs": pairs}
+        panels.append(panel)
     return panels, geo.attribValue("nextid")
 
 
@@ -69,17 +79,26 @@ def store(node, panels, nextid):
     geo.addAttrib(hou.attribType.Point, "id", 0)
     geo.addAttrib(hou.attribType.Point, "hin", (0.0, 0.0))
     geo.addAttrib(hou.attribType.Point, "hout", (0.0, 0.0))
+    geo.addAttrib(hou.attribType.Point, "link", -1)
     geo.addAttrib(hou.attribType.Prim, "panel", "")
+    geo.addAttrib(hou.attribType.Prim, "linkto", "")
+    geo.addAttrib(hou.attribType.Prim, "linkkind", 0)
     geo.addAttrib(hou.attribType.Global, "nextid", 1)
     for panel in panels:
         poly = geo.createPolygon()
+        link = panel.get("link") or {}
+        pairs = link.get("pairs", {})
         for p, pt in zip(panel["pts"], geo.createPoints([(p[0], p[1], 0.0) for p in panel["pts"]])):
             pt.setAttribValue("kind", p[2])
             pt.setAttribValue("id", p[3])
             pt.setAttribValue("hin", handle(p, IN) or (0.0, 0.0))
             pt.setAttribValue("hout", handle(p, OUT) or (0.0, 0.0))
+            pt.setAttribValue("link", pairs.get(p[3], -1))
             poly.addVertex(pt)
         poly.setAttribValue("panel", panel["name"])
+        if link:
+            poly.setAttribValue("linkto", link["to"])
+            poly.setAttribValue("linkkind", link["kind"])
     geo.setGlobalAttribValue("nextid", nextid)
     node.parm("pattern").set(geo)
 
@@ -355,10 +374,12 @@ def edge_length(panel, run):
     return sum(((b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2) ** 0.5 for a, b in zip(line, line[1:]))
 
 
-def set_length(panel, run, length, fixed="start"):
+def set_length(panel, run, length, fixed="start", keep_curve=False):
     """MD's Change Length: the edge through control indices `run` gets `length` (m).  Its points, and the Bezier
     handles that shape it, are scaled about the end that stays (fixed "start" or "end"; "middle": both ends move), so
-    a curve keeps its shape; the moved end corner takes the neighbouring edge with it.  -> the old length."""
+    a curve keeps its shape; the moved end corner takes the neighbouring edge with it.  keep_curve (MD10's Lock Curve
+    Points): the curve points and handles stay where they are and only the end corner(s) move, along the line from
+    the fixed place, until the edge has the length (the curve changes shape).  -> the old length."""
     old = edge_length(panel, run)
     if old < 1e-9 or length <= 0:
         return old
@@ -366,6 +387,25 @@ def set_length(panel, run, length, fixed="start"):
     a, b = pts[run[0]], pts[run[-1]]
     o = {"start": a, "end": b}.get(fixed) or ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
     o = (o[0], o[1])
+    if keep_curve and len(run) > 2 and run[0] != run[-1]:
+        ends = [p for p, moves in ((a, fixed != "start"), (b, fixed != "end")) if moves]
+        base = [(p[0], p[1]) for p in ends]
+
+        def at(k):
+            for p, (x, y) in zip(ends, base):
+                p[0], p[1] = o[0] + (x - o[0]) * k, o[1] + (y - o[1]) * k
+            return edge_length(panel, run)
+        if at(0.0) > length:                               # shorter than the curve points allow: left as it was
+            at(1.0)
+            return old
+        lo, hi = 0.0, 1.0
+        while at(hi) < length and hi < 1e6:
+            lo, hi = hi, hi * 2
+        for _ in range(60):
+            mid = (lo + hi) / 2
+            lo, hi = (mid, hi) if at(mid) < length else (lo, mid)
+        at((lo + hi) / 2)
+        return old
     k = length / old
     for i in dict.fromkeys(run):                            # a closed single edge lists its first point twice
         p = pts[i]
@@ -402,6 +442,15 @@ def cook(py):
             poly.setAttribValue("edgeid", eid)
 
 
+def _unique_name(panels, name):
+    """`name`, or with a number after it when a panel has it already (panel1, panel2, ...)."""
+    used = {p["name"] for p in panels}
+    if name and name not in used:
+        return name
+    base = name or "panel"
+    return next("%s%d" % (base, k) for k in range(1, len(used) + 2) if "%s%d" % (base, k) not in used)
+
+
 def area(pts):
     return 0.5 * sum(pts[i][0] * pts[(i + 1) % len(pts)][1] - pts[(i + 1) % len(pts)][0] * pts[i][1] for i in range(len(pts)))
 
@@ -412,13 +461,7 @@ def add_panel(panels, nextid, pts, name=None):
     pts = [(p[0], p[1], p[2] if len(p) > 2 else CORNER, handle(p, IN), handle(p, OUT)) for p in pts]
     if area(pts) < 0:
         pts = [(x, y, kind, hout, hin) for x, y, kind, hin, hout in [pts[0]] + pts[:0:-1]]
-    used = {p["name"] for p in panels}
-    if not name or name in used:
-        base, k = name or "panel", 1
-        for k in range(1, len(used) + 2):
-            if "%s%d" % (base, k) not in used:
-                break
-        name = "%s%d" % (base, k)
+    name = _unique_name(panels, name)
     out = []
     for i, (x, y, kind, hin, hout) in enumerate(pts):
         p = [x, y, kind, nextid + i]
@@ -436,6 +479,575 @@ def set_panels(node, named):
         nextid = add_panel(panels, nextid, pts, name)
     store(node, panels, nextid)
     return panels
+
+
+# ---- numbers typed in the dialogs of the pattern tool (mm in the dialogs, m in the data)
+def number(text, default=None):
+    """A number typed in a dialog, or `default` when the field is empty or not a number."""
+    try:
+        return float(str(text).strip().replace(",", "."))
+    except ValueError:
+        return default
+
+
+def is_on(text):
+    """An on/off field of a dialog: on, yes, y, 1, true."""
+    return str(text).strip().lower() in ("on", "yes", "y", "1", "true")
+
+
+def changed(initial, typed):
+    """The field was changed from what the dialog showed (as numbers when both are numbers)."""
+    a, b = number(initial), number(typed)
+    return (a is None) != (b is None) or (a is not None and abs(a - b) > 1e-9) or (a is None and str(initial).strip() != str(typed).strip())
+
+
+def point_at_length(last, toward, length):
+    """MD's Polygon length input: the point `length` (m) from `last` in the direction of `toward` (+x when toward is
+    on last)."""
+    dx, dy = toward[0] - last[0], toward[1] - last[1]
+    d = math.hypot(dx, dy)
+    dx, dy = (dx / d, dy / d) if d > 1e-12 else (1.0, 0.0)
+    return (last[0] + dx * length, last[1] + dy * length)
+
+
+def rect_size(shown, typed, lock):
+    """Create Rectangle with Width and Height linked (MD: Lock Ratio): the field changed from `shown` (w, h) drives
+    the other at the shown ratio; both changed: width drives.  Unlinked: as typed.  -> (w, h)."""
+    w, h = typed
+    if lock and shown[0] > 0 and shown[1] > 0:
+        if changed(shown[0], w) or not changed(shown[1], h):
+            h = w * shown[1] / shown[0]
+        else:
+            w = h * shown[0] / shown[1]
+    return w, h
+
+
+def typed_offset(shown, typed, direction):
+    """MD's Distance Moved / X-Axis / Y-Axis dialog.  `shown` and `typed`: (distance, x, y) as shown and as typed (mm);
+    a changed distance moves that far along `direction` (the drag, else +x), else X and Y are the move.  -> (dx, dy)
+    in m, or None when a field is not a number."""
+    vals = [number(t) for t in typed]
+    if any(v is None for v in vals):
+        return None
+    if changed(shown[0], typed[0]):
+        d = math.hypot(direction[0], direction[1])
+        ux, uy = (direction[0] / d, direction[1] / d) if d > 1e-12 else (1.0, 0.0)
+        return (ux * vals[0] / 1000, uy * vals[0] / 1000)
+    return (vals[1] / 1000, vals[2] / 1000)
+
+
+# ---- 2D affine maps (a, b, c, d, tx, ty): x' = a x + b y + tx, y' = c x + d y + ty
+def apply(T, p):
+    return (T[0] * p[0] + T[1] * p[1] + T[4], T[2] * p[0] + T[3] * p[1] + T[5])
+
+
+def apply_vec(T, h):
+    return None if h is None else (T[0] * h[0] + T[1] * h[1], T[2] * h[0] + T[3] * h[1])
+
+
+def scale_T(anchor, sx, sy):
+    return (sx, 0.0, 0.0, sy, anchor[0] * (1 - sx), anchor[1] * (1 - sy))
+
+
+def rotate_T(c, ang):
+    co, si = math.cos(ang), math.sin(ang)
+    return (co, -si, si, co, c[0] - co * c[0] + si * c[1], c[1] - si * c[0] - co * c[1])
+
+
+def place(p, orig, T):
+    """Point p (a list) becomes point `orig` mapped by T: its position, and its handles by T's linear part."""
+    p[0], p[1] = apply(T, orig)
+    for side in (IN, OUT):
+        set_handle(p, side, apply_vec(T, handle(orig, side)))
+
+
+def fit(src, dst, reflect=False):
+    """The rigid map (with a mirror when `reflect`) that takes the points src onto dst best (least squares).  -> T."""
+    n = len(src)
+    cs = (sum(p[0] for p in src) / n, sum(p[1] for p in src) / n)
+    cd = (sum(p[0] for p in dst) / n, sum(p[1] for p in dst) / n)
+    sxx = sxy = 0.0
+    for p, q in zip(src, dst):
+        ux, uy = p[0] - cs[0], (p[1] - cs[1]) * (-1 if reflect else 1)
+        vx, vy = q[0] - cd[0], q[1] - cd[1]
+        sxx += ux * vx + uy * vy
+        sxy += ux * vy - uy * vx
+    t = math.atan2(sxy, sxx)
+    co, si = math.cos(t), math.sin(t)
+    a, b, c, d = (co, si, si, -co) if reflect else (co, -si, si, co)
+    return (a, b, c, d, cd[0] - a * cs[0] - b * cs[1], cd[1] - c * cs[0] - d * cs[1])
+
+
+def bbox(pts):
+    xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+    return (min(xs), min(ys), max(xs), max(ys))
+
+
+def in_box(p, box):
+    return box[0] <= p[0] <= box[2] and box[1] <= p[1] <= box[3]
+
+
+def line_hits_box(line, box):
+    """A polyline [(x, y, ...)] has a point in the box or a segment that crosses it (Liang-Barsky)."""
+    for a, b in zip(line, line[1:]):
+        t0, t1 = 0.0, 1.0
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        for p, q in ((-dx, a[0] - box[0]), (dx, box[2] - a[0]), (-dy, a[1] - box[1]), (dy, box[3] - a[1])):
+            if abs(p) < 1e-15:
+                if q < 0:
+                    t0, t1 = 1.0, 0.0
+                    break
+            else:
+                r = q / p
+                t0, t1 = (max(t0, r), t1) if p < 0 else (t0, min(t1, r))
+        if t0 <= t1:
+            return True
+    return len(line) == 1 and in_box(line[0], box)
+
+
+# ---- Polygon: Mirror Creation (MD ver5.1.0)
+MIRROR = ("off", "local", "x", "y")
+
+
+def mirror_axis(draft, mode):
+    """The axis of Mirror Creation: through the first point; "x" horizontal, "y" vertical, "local" through the first
+    and the last point.  -> (origin, unit direction) or None."""
+    if mode not in ("local", "x", "y") or not draft:
+        return None
+    o = (draft[0][0], draft[0][1])
+    if mode == "x":
+        return o, (1.0, 0.0)
+    if mode == "y":
+        return o, (0.0, 1.0)
+    dx, dy = draft[-1][0] - o[0], draft[-1][1] - o[1]
+    d = math.hypot(dx, dy)
+    return (o, (dx / d, dy / d)) if d > 1e-9 else None
+
+
+def reflect(p, axis):
+    (ox, oy), (ux, uy) = axis
+    vx, vy = p[0] - ox, p[1] - oy
+    k = 2 * (vx * ux + vy * uy)
+    return (ox + k * ux - vx, oy + k * uy - vy)
+
+
+def mirror_creation(draft, mode):
+    """The outline Mirror Creation makes of the points drawn: they, then their mirror images in reverse order (the
+    points on the axis once), handles mirrored.  -> [(x, y, kind, None, hin, hout)] (the draft as it is when off)."""
+    axis = mirror_axis(draft, mode)
+    out = [(p[0], p[1], p[2], None, handle(p, IN), handle(p, OUT)) for p in draft]
+    if axis is None:
+        return out
+    (ox, oy), (ux, uy) = axis
+    mir = lambda h: None if h is None else (lambda k: (k * ux - h[0], k * uy - h[1]))(2 * (h[0] * ux + h[1] * uy))
+    for p in reversed(draft):
+        off = abs((p[0] - ox) * uy - (p[1] - oy) * ux)
+        if off > 1e-6:
+            q = reflect(p, axis)
+            out.append((q[0], q[1], p[2], None, mir(handle(p, OUT)), mir(handle(p, IN))))
+    return out
+
+
+# ---- Split Line (MD: Add Point/Split Line, Edit Curve Point)
+def split_request(shown, typed, button):
+    """What the Split Line dialog asks.  Fields (Line 1 mm, Line 2 mm, Ratio of Line 1 %, Segment Length mm, Number of
+    Segments, Direction start / end / center) as shown and as typed; button 0 Split into Two Lines, 1 Split by Length,
+    2 Uniform Split.  -> {"mode", "line1" | "line2" | "ratio" | "seglen", "count", "reverse"(, "center")} or None."""
+    v = [number(t) for t in typed[:5]]
+    way = str(typed[5]).strip().lower()
+    req = {"reverse": is_on(way) or way in ("end", "e", "reverse")}
+    if way in ("center", "centre", "c", "middle"):
+        req["center"] = True
+    if button == 0:
+        req["mode"] = "two"
+        if changed(shown[1], typed[1]) and not changed(shown[0], typed[0]) and v[1] is not None:
+            req["line2"] = v[1] / 1000
+        elif changed(shown[2], typed[2]) and not changed(shown[0], typed[0]) and v[2] is not None:
+            req["ratio"] = v[2] / 100
+        elif v[0] is not None:
+            req["line1"] = v[0] / 1000
+        else:
+            return None
+    elif button == 1:
+        if v[3] is None or v[3] <= 0:
+            return None
+        req.update(mode="length", seglen=v[3] / 1000, count=int(v[4]) if v[4] and v[4] >= 1 else 0)
+    elif button == 2:
+        if v[4] is None or v[4] < 2:
+            return None
+        req.update(mode="uniform", count=int(v[4]))
+    else:
+        return None
+    return req
+
+
+def split_distances(L, req):
+    """Distances (m) from the start of a line of length L where Split Line puts points.  "two": one point, Line 1 from
+    the start (Line 2 from the end, or a ratio); "length": a point every Segment Length, Number of Segments of them
+    (0: as many as fit); "uniform": Number of Segments equal pieces.  Reverse Direction measures from the end; center
+    (Split by Length) lays the Segment Length pieces about the middle, so what is left over is shared by both ends."""
+    mode = req["mode"]
+    if mode == "two":
+        d = [req["line1"] if "line1" in req else L - req["line2"] if "line2" in req else L * req["ratio"]]
+    elif mode == "length" and req.get("center"):
+        n = int(L / req["seglen"] + 1e-9)
+        n = min(n, req["count"]) if req["count"] else n
+        d = [(L - n * req["seglen"]) / 2 + req["seglen"] * k for k in range(n + 1)]
+    elif mode == "length":
+        n = int(L / req["seglen"] + 1e-9)
+        d = [req["seglen"] * k for k in range(1, (min(n, req["count"]) if req["count"] else n) + 1)]
+    else:
+        d = [L * k / req["count"] for k in range(1, req["count"])]
+    if req.get("reverse"):
+        d = [L - x for x in d]
+    return sorted(x for x in d if 1e-6 < x < L - 1e-6)
+
+
+def as_bezier(panel, run):
+    """The free curve (Catmull-Rom) spans of the edge through `run` get the Bezier handles of the same curve, so
+    points can be put in without changing its shape.  A straight edge is left as it is."""
+    pts = panel["pts"]
+    ctrl = [pts[i] for i in run]
+    if len(ctrl) < 3:
+        return
+    Bs = [(s, bezier(ctrl, s)) for s in range(len(ctrl) - 1) if not (handle(ctrl[s], OUT) or handle(ctrl[s + 1], IN))]
+    for s, B in Bs:
+        set_handle(ctrl[s], OUT, (B[1][0] - B[0][0], B[1][1] - B[0][1]))
+        set_handle(ctrl[s + 1], IN, (B[2][0] - B[3][0], B[2][1] - B[3][1]))
+
+
+def run_of(panel, eid):
+    """Control indices of the edge with this id, or None."""
+    return next((run for run, e in edges(panel) if e == eid), None)
+
+
+def insert_at(panel, eid, q, kind, pid):
+    """A new point (kind, id pid) on the edge `eid` at the place of its line nearest to q (see split)."""
+    run = run_of(panel, eid)
+    line = curve([panel["pts"][i] for i in run], 48)
+    j = min(range(len(line) - 1), key=lambda j: _seg_near(q, line[j], line[j + 1])[0])
+    return split(panel, run, line[j][2], _seg_near(q, line[j], line[j + 1])[1], kind, pid)
+
+
+def chain_length(panel, eids):
+    return sum(edge_length(panel, run_of(panel, e)) for e in eids)
+
+
+def split_chain(panel, eids, distances, kind, nextid):
+    """Split Line of the edges `eids` (in outline order), taken as one line (MD: several selected segments are one
+    line): a point of `kind` at each distance (m) from the start of the first edge.  Curved edges keep their shape.
+    -> (new point ids, nextid)."""
+    lines = []
+    for e in eids:
+        run = run_of(panel, e)
+        line = curve([panel["pts"][i] for i in run], 48)
+        lines.append((e, line, sum(math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip(line, line[1:]))))
+    todo, start = [], 0.0
+    for e, line, L in lines:
+        for d in distances:
+            if start + 1e-6 < d < start + L - 1e-6:
+                todo.append((e, d - start, along(line, (d - start) / L)))
+        start += L
+    for e in dict.fromkeys(t[0] for t in todo):
+        as_bezier(panel, run_of(panel, e))
+    ids = []
+    for e, local, q in sorted(todo, key=lambda t: -t[1]):  # the farthest first: the edge keeps its start
+        insert_at(panel, e, q, kind, nextid)
+        ids.append(nextid)
+        nextid += 1
+    return ids, nextid
+
+
+def chains(panel, eids):
+    """The selected edges of a panel grouped into runs of neighbours in outline order.  -> [[edge id, ...]]."""
+    order = [e for run, e in edges(panel)]
+    on = [e in eids for e in order]
+    if all(on):
+        return [order]
+    k0 = on.index(False)                                   # start after an unselected edge, so a run is not cut at 0
+    out, cur = [], []
+    for k in range(k0 + 1, k0 + 1 + len(order)):
+        e = order[k % len(order)]
+        if e in eids:
+            cur.append(e)
+        elif cur:
+            out.append(cur)
+            cur = []
+    if cur:
+        out.append(cur)
+    return out
+
+
+# ---- Delete a segment
+def delete_segments(panel, eids):
+    """MD's Delete of a selected segment: its curve points go and its two end corners become one corner at its
+    middle (with the id of the end corner, so the next edge and its seams stay), keeping the panel a closed outline.
+    A panel that would have fewer than 3 points keeps the segment.  -> (deleted, kept)."""
+    done = kept = 0
+    for eid in eids:
+        pts = panel["pts"]
+        run = run_of(panel, eid)
+        if run is None:
+            continue
+        if run[0] == run[-1] or len(pts) - (len(run) - 1) < 3:
+            kept += 1
+            continue
+        a, b = pts[run[0]], pts[run[-1]]
+        m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, CORNER, b[3]]
+        set_handle(m, IN, handle(a, IN))
+        set_handle(m, OUT, handle(b, OUT))
+        gone = {pts[i][3] for i in run[:-1]}
+        panel["pts"] = [m if p is b else p for p in pts if p[3] not in gone]
+        done += 1
+    return done, kept
+
+
+# ---- Linked Editing (MD: Clone Pattern with Linked Editing, Apply / Remove Linked Editing)
+def _xy(pts):
+    return [(p[0], p[1]) for p in pts]
+
+
+def shape_changed(before, now):
+    """The outline `now` is not `before` moved and turned as a whole (points, kinds and handles)."""
+    if [(p[2], p[3]) for p in before] != [(p[2], p[3]) for p in now]:
+        return True
+    if not now:
+        return False
+    T = fit(_xy(before), _xy(now))
+    if max(math.hypot(*(lambda q: (q[0] - p[0], q[1] - p[1]))(apply(T, o))) for o, p in zip(before, now)) > 1e-6:
+        return True
+    for o, p in zip(before, now):
+        for side in (IN, OUT):
+            h, g = apply_vec(T, handle(o, side)), handle(p, side)
+            if (h is None) != (g is None) or (h and math.hypot(h[0] - g[0], h[1] - g[1]) > 1e-6):
+                return True
+    return False
+
+
+def follow(lead, lead_before, fol, nextid):
+    """The linked panel `fol` takes the shape of `lead`: the map from lead as it was to fol (a mirror for a symmetric
+    link) is fitted on the linked points, and fol becomes lead mapped by it, point for point (new points of lead get
+    new partners, partners of deleted points go).  -> nextid."""
+    link = lead["link"]
+    mirror = link["kind"] in (SYM, SYM_SEW)
+    was = {p[3]: p for p in lead_before["pts"]}
+    has = {p[3]: p for p in fol["pts"]}
+    pairs = [(was[a], has[b]) for a, b in link["pairs"].items() if a in was and b in has]
+    if not pairs:
+        return nextid
+    T = fit(_xy([a for a, b in pairs]), _xy([b for a, b in pairs]), mirror)
+    new, ids = [], {}
+    for p in lead["pts"]:
+        fid = link["pairs"].get(p[3])
+        if fid is None or fid not in has:
+            fid, nextid = nextid, nextid + 1
+        x, y = apply(T, p)
+        q = [x, y, p[2], fid]
+        hin, hout = apply_vec(T, handle(p, IN)), apply_vec(T, handle(p, OUT))
+        set_handle(q, IN, hout if mirror else hin)
+        set_handle(q, OUT, hin if mirror else hout)
+        new.append(q)
+        ids[p[3]] = fid
+    if mirror:
+        new.reverse()
+    first = fol["pts"][0][3] if fol["pts"] else None   # the follower keeps its first point first
+    k = next((i for i, q in enumerate(new) if q[3] == first), 0)
+    fol["pts"] = new[k:] + new[:k]
+    link["pairs"] = ids
+    fol["link"] = {"to": lead["name"], "kind": link["kind"], "pairs": {b: a for a, b in ids.items()}}
+    return nextid
+
+
+def sync_links(panels, before, nextid):
+    """After an edit: the partner of every linked panel whose shape changed (not only moved or turned) follows it
+    (MD: Linked Editing edits both).  A panel whose partner is gone loses its link; when both partners changed,
+    neither follows.  `before`: the panels before the edit.  -> nextid."""
+    named = {p["name"]: p for p in panels}
+    old = {p["name"]: p for p in before}
+    done = set()
+    for A in panels:
+        link = A.get("link")
+        if not link:
+            continue
+        B = named.get(link["to"])
+        if B is None or B is A or (B.get("link") or {}).get("to") != A["name"]:
+            A.pop("link")
+            continue
+        if A["name"] in done:
+            continue
+        done |= {A["name"], B["name"]}
+        ca = A["name"] in old and shape_changed(old[A["name"]]["pts"], A["pts"])
+        cb = B["name"] in old and shape_changed(old[B["name"]]["pts"], B["pts"])
+        if ca != cb:
+            lead, fol = (A, B) if ca else (B, A)
+            nextid = follow(lead, old[lead["name"]], fol, nextid)
+    return nextid
+
+
+def other_name(panels, name, kind):
+    """Name of a clone: the other side's name for a symmetric one (sleeve_l -> sleeve_r) when free, else numbered."""
+    if kind in (SYM, SYM_SEW):
+        from garment_arrange import mirror
+        side = mirror(name)
+        if side and side not in {p["name"] for p in panels}:
+            return side
+    return _unique_name(panels, name)
+
+
+def clone_shapes(panels, names, kind, at):
+    """Outlines the clones of the panels `names` would have with the centre of their box at `at`: mirrored about the
+    vertical line through that centre for a symmetric clone.  -> {name: [point lists]} in each panel's order."""
+    src = [p for p in panels if p["name"] in names]
+    c = centre([q for p in src for q in p["pts"]])
+    T = (-1.0 if kind in (SYM, SYM_SEW) else 1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
+    T = T[:4] + (at[0] - T[0] * c[0], at[1] - c[1])
+    out = {}
+    for p in src:
+        pts = []
+        for q in p["pts"]:
+            r = list(apply(T, q)) + [q[2], q[3]]
+            set_handle(r, IN, apply_vec(T, handle(q, IN)))
+            set_handle(r, OUT, apply_vec(T, handle(q, OUT)))
+            pts.append(r)
+        out[p["name"]] = pts
+    return out
+
+
+def clone(panels, names, kind, at, nextid):
+    """Clone Pattern with Linked Editing: a linked copy of each panel of `names` (see clone_shapes), outline stored
+    counter-clockwise like every panel.  -> (clone names, nextid)."""
+    made = []
+    for name, pts in clone_shapes(panels, names, kind, at).items():
+        mirror = kind in (SYM, SYM_SEW)
+        new, pairs = [], {}
+        for q in pts:
+            r = [q[0], q[1], q[2], nextid]
+            hin, hout = handle(q, IN), handle(q, OUT)
+            set_handle(r, IN, hout if mirror else hin)
+            set_handle(r, OUT, hin if mirror else hout)
+            pairs[q[3]] = nextid
+            nextid += 1
+            new.append(r)
+        if mirror:
+            new.reverse()
+        src = next(p for p in panels if p["name"] == name)
+        cname = other_name(panels, name, kind)
+        panels.append({"name": cname, "pts": new, "link": {"to": name, "kind": kind, "pairs": {b: a for a, b in pairs.items()}}})
+        src["link"] = {"to": cname, "kind": kind, "pairs": pairs}
+        made.append(cname)
+    return made, nextid
+
+
+def match(a, b, mirror):
+    """Point pairs {id of a: id of b} that make b the image of a (mirrored when `mirror`), or None when b is not
+    one: the same number and kinds of points, within 2 % of a's size after the best fit."""
+    A, B = a["pts"], b["pts"]
+    if len(A) != len(B) or len(A) < 2:
+        return None
+    order = B[::-1] if mirror else B
+    best = None
+    for k in range(len(order)):
+        cand = order[k:] + order[:k]
+        if any(p[2] != q[2] for p, q in zip(A, cand)):
+            continue
+        T = fit(_xy(A), _xy(cand), mirror)
+        r = max(math.hypot(*(lambda u: (u[0] - q[0], u[1] - q[1]))(apply(T, p))) for p, q in zip(A, cand))
+        if best is None or r < best[0]:
+            best = (r, cand)
+    box = bbox(A)
+    if best is None or best[0] > 0.02 * math.hypot(box[2] - box[0], box[3] - box[1]):
+        return None
+    return {p[3]: q[3] for p, q in zip(A, best[1])}
+
+
+def link(panels, a, b, kind, nextid):
+    """Apply Linked Editing to two existing panels (names a, b): b becomes exactly the image of a.  -> (ok, nextid)."""
+    A = next(p for p in panels if p["name"] == a)
+    B = next(p for p in panels if p["name"] == b)
+    pairs = match(A, B, kind in (SYM, SYM_SEW))
+    if pairs is None:
+        return False, nextid
+    for P in (A, B):                                       # links they had before go
+        old = P.pop("link", None)
+        if old:
+            other = next((p for p in panels if p["name"] == old["to"]), None)
+            if other is not None:
+                other.pop("link", None)
+    A["link"] = {"to": b, "kind": kind, "pairs": pairs}
+    B["link"] = {"to": a, "kind": kind, "pairs": {v: k for k, v in pairs.items()}}
+    return True, follow(A, A, B, nextid)
+
+
+def unlink(panels, names):
+    """Remove Linked Editing from these panels and their partners.  -> the names unlinked."""
+    gone = set()
+    for p in panels:
+        if p["name"] in names and p.get("link"):
+            gone |= {p["name"], p["link"]["to"]}
+    for p in panels:
+        if p["name"] in gone:
+            p.pop("link", None)
+    return sorted(gone)
+
+
+# ---- the seams of Garment Sew with a symmetric link with sewing
+def seam_rows(sew):
+    """The seams of a Garment Sew node: [{"a", "b", "flip", "panela", "panelb", "posa", "posb"}]."""
+    rows = []
+    for i in range(1, sew.evalParm("seams") + 1):
+        rows.append({"a": sew.evalParm("edgea%d" % i), "b": sew.evalParm("edgeb%d" % i), "flip": sew.evalParm("flip%d" % i),
+                     "panela": sew.evalParm("panela%d" % i), "panelb": sew.evalParm("panelb%d" % i),
+                     "posa": sew.parmTuple("posa%d" % i).eval(), "posb": sew.parmTuple("posb%d" % i).eval()})
+    return rows
+
+
+def mirror_edge(panels, eid):
+    """The edge of the symmetric partner (linked with sewing) that is the mirror image of edge `eid`, or None.  The
+    mirror runs the other way, so it starts at the partner of this edge's end corner."""
+    for p in panels:
+        run = run_of(p, eid) if p.get("link") and p["link"]["kind"] == SYM_SEW else None
+        if run is not None:
+            return p["link"]["pairs"].get(p["pts"][run[-1]][3]), p["link"]["to"]
+    return None
+
+
+def mirrored_seam(rows, panels, row):
+    """The seam that mirrors `row` through symmetric links with sewing: (edge a, edge b, panel a, panel b) or None
+    when one side has no partner or the mirror is the seam itself."""
+    ma, mb = mirror_edge(panels, row["a"]), mirror_edge(panels, row["b"])
+    if ma is None or mb is None or ma[0] is None or mb[0] is None or {ma[0], mb[0]} == {row["a"], row["b"]}:
+        return None
+    return ma[0], mb[0], ma[1], mb[1]
+
+
+def mirror_seams(sew, panels):
+    """Garment Sew gets the mirror image of every seam on a panel with a symmetric link with sewing whose mirror is
+    missing (both of its edges free).  Mirror images run the other way on both sides, so Reverse stays.  -> seams added."""
+    rows = seam_rows(sew)
+    sewn = {e for r in rows for e in (r["a"], r["b"])}
+    added = 0
+    for r in list(rows):
+        m = mirrored_seam(rows, panels, r)
+        if m is None or m[0] in sewn or m[1] in sewn:
+            continue
+        n = sew.evalParm("seams") + 1
+        sew.parm("seams").set(n)
+        sew.parm("edgea%d" % n).set(m[0]); sew.parm("edgeb%d" % n).set(m[1]); sew.parm("flip%d" % n).set(r["flip"])
+        sew.parm("panela%d" % n).set(m[2]); sew.parm("panelb%d" % n).set(m[3])
+        sew.parmTuple("posa%d" % n).set((1 - r["posa"][0], r["posa"][1])); sew.parmTuple("posb%d" % n).set((1 - r["posb"][0], r["posb"][1]))
+        sewn |= {m[0], m[1]}
+        rows.append({"a": m[0], "b": m[1]})
+        added += 1
+    return added
+
+
+def mirror_of_seam(sew, panels, index):
+    """Index (0-based) of the seam that mirrors seam `index` through a symmetric link with sewing, or None."""
+    rows = seam_rows(sew)
+    m = mirrored_seam(rows, panels, rows[index])
+    if m is None:
+        return None
+    return next((i for i, r in enumerate(rows) if i != index and {r["a"], r["b"]} == {m[0], m[1]}), None)
 
 
 def asked_tool(name):

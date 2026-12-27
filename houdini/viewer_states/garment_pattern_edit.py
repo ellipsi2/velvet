@@ -6,15 +6,36 @@ describes them (plan 5.1, section "MD").  One tool is active at a time; its key 
                         to take its outgoing handle away (the next line leaves it straight), or press it and drag to
                         pull that handle alone.  Ctrl+click makes a curve point, Shift keeps the line (or the handle)
                         horizontal, vertical or at 45 degrees, Del / Backspace takes the last point back, Esc drops the
-                        unfinished panel.  The length of every line (mm) is written at its middle.
-  S  Rectangle          press, drag, release.  Shift: square.  Ctrl: from the centre.
-  A  Transform Pattern  click a panel to select it (Shift: several), drag to move it (Shift: straight), Del deletes.
-  Z  Edit Pattern       click a point or a segment (Shift: several), drag to move (Shift: straight), Del deletes points.
+                        unfinished panel.  The length of every line (mm) is written at its middle.  Menu Length /
+                        Mirror Creation (MD's Create Polygon window): the next point that many mm from the last one
+                        toward the pointer; Mirror Creation (Local / X-Axis / Y-Axis through the first point) draws
+                        the mirror image too and the panel closes as both halves.
+  S  Rectangle          press, drag, release.  Shift: square.  Ctrl: from the centre.  A click: Create Rectangle
+                        window (Width, Height in mm, Lock Ratio), the rectangle's lower left corner at the click.
+  A  Transform Pattern  click a panel to select it (Shift: several), drag on empty space for a box (panels inside it;
+                        Ctrl+drag: every panel it touches), drag a panel to move it (Shift: straight).  The selection
+                        box has 8 size handles (Shift: keep the ratio), a rotation handle above it (Shift: 15 degree
+                        steps) and a pivot in the middle: double-click it to use it (it turns orange and can be
+                        dragged), then size and rotation go about it.  Del deletes.
+  Z  Edit Pattern       click a point or a segment (Shift: several), drag on empty space for a box, drag to move
+                        (Shift: straight).  Where several points or segments lie under the pointer, each click takes
+                        the next (menu Select Overlapping: a list).  Del deletes the selected points and segments (a
+                        segment's two ends become one corner at its middle).
   X  Add Point          click on a segment: it is split there by a new point (a Bezier segment keeps its shape).
-  V  Edit Curve Point   click on a segment to add a curve point, drag a curve point to move it.
+  V  Edit Curve Point   click on a segment to add a curve point; click a curve point (Shift: several, or a box) and
+                        drag to move them.
   C  Edit Curvature     press on a segment and drag: Bezier handles grow at both ends and the line bends to follow the
                         pointer (no point is added); drag the end of a handle to fine-tune the curvature.
   Arrow keys            move the selected panels (A) or points (Z, V) by the node's Arrow Key Step; Shift: ten times.
+  F1                    (A, Z, V; also while dragging) Move by Distance: Distance, X, Y in mm.
+  Right mouse button    on a segment or point (Z, X, V) selects it first, as in MD.  Split Line... (X, Z: corner
+                        points; V: curve points): Line 1 / Line 2 / ratio, by segment length and count, uniform, from
+                        the end or the center; several selected neighbouring segments are one line.  Change Length... shows the
+                        new outline before it is applied; Lock Curve Points keeps the curve points.  Linked Editing
+                        (A): Clone as Symmetric (with Sewing) / Symmetric / Instance (the clone follows the pointer,
+                        click to place), Apply Linked Editing to two selected panels, Remove Linked Editing.  An
+                        edit of the shape of a linked panel is made on its partner too (mirrored for a symmetric
+                        link); with Sewing the seams are mirrored as well.
   2D Environment        (menu, and the node's parameters)
     Fix Grid Display    a grid of Grid Spacing is drawn, the same spacing at every zoom.
     Snap to Grid        points drawn or dragged land on the grid of Grid Spacing.
@@ -26,11 +47,11 @@ describes them (plan 5.1, section "MD").  One tool is active at a time; its key 
   Change Length         (menu) the one selected segment (Z) gets the length typed (mm), keeping its start, middle
                         or end in place.
   N / B                 Segment Sewing / Edit Sewing of the Garment Sew node this pattern feeds.
-  Right mouse button    the same as a menu.
 
 Every edit is one undo step and is written to the node's hidden `pattern` parameter (garment_pattern.py), so the
 panels' mesh in this view follows while dragging.  The garment view follows at once while a Garment Sim node is
 simulated (the solver takes the new mesh in under a second)."""
+import copy
 import math
 import time
 
@@ -45,23 +66,31 @@ CLOSE = 6.0                                   # pixels within which a click on t
 SNAP = 10.0                                   # pixels within which Snap to Pattern takes a point or a line
 GUIDE = 6.0                                   # pixels within which Smart Guide lines a point up
 PULL = 3.0                                    # pixels a press must be dragged to give the point handles
-TOOLS = (("polygon", "Polygon", "h", "Polygon: click the points, click the first point again to close.  Drag: Bezier handles; click the last point: break.  Ctrl+click: curve point.  Shift: straight.  Del: back.  Esc: drop"),
-         ("rect", "Rectangle", "s", "Rectangle: press, drag, release.  Shift: square.  Ctrl: from the centre"),
-         ("move", "Transform Pattern", "a", "Transform Pattern: click a panel (Shift: several), drag to move it, Del deletes it"),
-         ("edit", "Edit Pattern", "z", "Edit Pattern: click a point or a segment (Shift: several), drag to move it, Del deletes points"),
-         ("addpoint", "Add Point", "x", "Add Point: click on a segment to split it there"),
-         ("curve", "Edit Curve Point", "v", "Edit Curve Point: click on a segment to add a curve point, drag a curve point to move it"),
+ROT = 25.0                                    # pixels the rotation handle sits above the selection box
+DOUBLE = 0.4                                  # seconds between the two clicks of a double click
+TOOLS = (("polygon", "Polygon", "h", "Polygon: click the points, click the first point again to close.  Drag: Bezier handles; click the last point: break.  Ctrl+click: curve point.  Shift: straight.  Del: back.  Esc: drop.  Right mouse button: Length / Mirror Creation"),
+         ("rect", "Rectangle", "s", "Rectangle: press, drag, release.  Shift: square.  Ctrl: from the centre.  Click: width and height"),
+         ("move", "Transform Pattern", "a", "Transform Pattern: click a panel (Shift: several) or drag a box, drag to move it, box handles size and rotate it, double-click the pivot, F1: move by distance, Del deletes it"),
+         ("edit", "Edit Pattern", "z", "Edit Pattern: click a point or a segment (Shift: several; again: the next one under the pointer) or drag a box, drag to move it, F1: move by distance, Del deletes"),
+         ("addpoint", "Add Point", "x", "Add Point: click on a segment to split it there; right mouse button: Split Line"),
+         ("curve", "Edit Curve Point", "v", "Edit Curve Point: click on a segment to add a curve point, click (Shift: several) or box curve points and drag to move them; right mouse button: Split Line"),
          ("bend", "Edit Curvature", "c", "Edit Curvature: press on a segment and drag to bend it; drag the end of a handle to adjust it"))
 KEYS = {t[2]: t[0] for t in TOOLS}
 ARROWS = {"uparrow": (0, 1), "downarrow": (0, -1), "leftarrow": (-1, 0), "rightarrow": (1, 0)}
 SEW_KEYS = {"n": "sew", "b": "edit"}
 ENV = (("fixgrid", "Fix Grid Display"), ("snapgrid", "Snap to Grid"), ("snappattern", "Snap to Pattern"), ("smartguide", "Smart Guide"))
+CLONES = (("clonesymsew", gp.SYM_SEW), ("clonesym", gp.SYM), ("cloneinst", gp.INSTANCE))
+LINKS = (("linksymsew", gp.SYM_SEW), ("linksym", gp.SYM), ("linkinst", gp.INSTANCE))
+SIZERS = {"sw": "ne", "s": "n", "se": "nw", "e": "w", "ne": "sw", "n": "s", "nw": "se", "w": "e"}   # size handle: the one opposite
 LINES = (("grid", (0.3, 0.3, 0.3), 1.0, False), ("gridmajor", (0.42, 0.42, 0.42), 1.0, False),   # drawn in this order
-         ("outline", (0.95, 0.95, 0.95), 2.0, False), ("selline", (1.0, 0.95, 0.2), 5.0, False), ("hoverline", (1.0, 1.0, 1.0), 6.0, False),
-         ("draft", (1.0, 0.75, 0.1), 3.0, False), ("handles", (0.3, 0.9, 1.0), 1.5, False), ("smart", (1.0, 0.3, 0.85), 1.5, True))
+         ("linkline", (0.45, 0.8, 1.0), 4.0, False), ("outline", (0.95, 0.95, 0.95), 2.0, False), ("selline", (1.0, 0.95, 0.2), 5.0, False),
+         ("hoverline", (1.0, 1.0, 1.0), 6.0, False), ("draft", (1.0, 0.75, 0.1), 3.0, False), ("preview", (0.3, 1.0, 0.45), 2.0, True),
+         ("handles", (0.3, 0.9, 1.0), 1.5, False), ("smart", (1.0, 0.3, 0.85), 1.5, True), ("xbox", (1.0, 0.6, 0.1), 1.0, False),
+         ("marquee", (1.0, 1.0, 1.0), 1.0, True))
 POINTS = (("corners", (0.95, 0.95, 0.95), 5.0, "LinearSquare"), ("curves", (0.3, 0.9, 1.0), 4.0, "LinearCircle"),
           ("selpts", (1.0, 0.95, 0.2), 7.0, "LinearSquare"), ("hoverpt", (1.0, 1.0, 1.0), 8.0, "Ring"), ("draftpts", (1.0, 0.75, 0.1), 5.0, "LinearSquare"),
-          ("handletips", (0.3, 0.9, 1.0), 5.0, "LinearCircle"), ("snappt", (1.0, 0.3, 0.85), 10.0, "Ring"))
+          ("handletips", (0.3, 0.9, 1.0), 5.0, "LinearCircle"), ("snappt", (1.0, 0.3, 0.85), 10.0, "Ring"),
+          ("xhandles", (1.0, 0.6, 0.1), 7.0, "LinearSquare"), ("pivot", (1.0, 1.0, 1.0), 10.0, "Ring"), ("pivoton", (1.0, 0.6, 0.1), 10.0, "Ring"))
 
 
 def _near(p, a, b):
@@ -83,6 +112,20 @@ def _geo(polys, points=False):
     return g
 
 
+def _path_lines(path):
+    """Lines of an open outline being drawn: straight between corners, a curve through curve points, Bezier with
+    handles."""
+    lines, run = [], [path[0]]
+    for p in path[1:]:
+        run.append(p)
+        if p[2] == gp.CORNER:
+            lines.append(gp.curve(run))
+            run = [p]
+    if len(run) > 1:
+        lines.append(gp.curve(run))
+    return lines
+
+
 def _straight(pos, origin):
     """pos on the horizontal, vertical or 45 degree line through origin."""
     dx, dy = pos[0] - origin[0], pos[1] - origin[1]
@@ -100,6 +143,11 @@ class State(object):
         self.labels, self.closing = [], False              # (text, position) of the lengths shown; pointer snapped to the first point
         self.acted, self.drag_end, self.cooks, self.view_type = 0.0, 0.0, -1, None
         self.snapped, self.smart, self.ortho = None, [], None   # Snap to Pattern target, Smart Guide lines, Houdini's own grid before Fix Grid
+        self.sel_edges, self.base, self.pointer = set(), [], None   # selected segments (edge ids), the panels as last stored, last pointer
+        self.box, self.pivot, self.clicked = None, None, (0.0, None)   # marquee being dragged, pivot in use (A), (time, where) of the last click
+        self.cycle, self.menu_at, self.placing, self.preview = None, None, None, []   # overlap cycling, right click place, clone following the pointer, preview lines
+        self.mirror, self.rect_last, self.rect_lock, self.keep_curve = "off", (500.0, 500.0), False, False   # dialog options kept between uses
+        self.last_move = (0.0, 0.0)
         self.guides = {}
         for key, color, width, dashed in LINES:
             d = hou.GeometryDrawable(scene_viewer, hou.drawableGeometryType.Line, "%s_%s" % (state_name, key), hou.Geometry())
@@ -126,6 +174,7 @@ class State(object):
     def _start(self, node):
         self.node = node
         self.sel_pts, self.sel_panels, self.hover, self.draft, self.drag, self.text = set(), set(), None, [], None, None
+        self.sel_edges, self.box, self.placing, self.pivot, self.preview = set(), None, None, None, []
         self._load()
         self._front_view()
         if node is None:
@@ -185,19 +234,27 @@ class State(object):
     def _load(self):
         self.panels, self.nextid = gp.load(self.node) if self.node is not None else ([], 1)
         self.lines = [gp.outline(p) for p in self.panels]
+        self.base = copy.deepcopy(self.panels)
         ids = {p[3] for panel in self.panels for p in panel["pts"]}
         self.sel_pts &= ids
+        self.sel_edges &= {e for panel in self.panels for run, e in gp.edges(panel)}
         self.sel_panels = {i for i in self.sel_panels if i < len(self.panels)}
         self.cooks = self.node.cookCount() if self.node is not None else -1
 
     def _commit(self, label=None):
-        """Write the panels to the node; with a label as one undo step (a drag has its own undo block)."""
+        """Write the panels to the node; with a label as one undo step (a drag has its own undo block).  The partner
+        of a linked panel whose shape changed follows it first (Linked Editing)."""
+        self.nextid = gp.sync_links(self.panels, self.base, self.nextid)
         if label:
             with hou.undos.group("Garment Pattern: " + label):
                 gp.store(self.node, self.panels, self.nextid)
         else:
             gp.store(self.node, self.panels, self.nextid)
+        self.base = copy.deepcopy(self.panels)
         self.lines = [gp.outline(p) for p in self.panels]
+        ids = {p[3] for panel in self.panels for p in panel["pts"]}
+        self.sel_pts &= ids
+        self.sel_edges &= {e for panel in self.panels for run, e in gp.edges(panel)}
         self._redraw()
 
     def _point(self, pid):
@@ -271,6 +328,54 @@ class State(object):
                 best = (d, pid, side)
         return best and best[1:]
 
+    def _candidates(self, pos, r, kind=None):
+        """Everything under the pointer that a click of Edit Pattern could select, nearest first: the points (of
+        `kind`) when there are any, else the segments.  -> [("pt", panel, index) | ("edge", panel, edge, run, span, q)]."""
+        pts = sorted((math.hypot(p[0] - pos[0], p[1] - pos[1]), pi, i) for pi, panel in enumerate(self.panels)
+                     for i, p in enumerate(panel["pts"]) if kind is None or p[2] == kind)
+        pts = [("pt", pi, i) for d, pi, i in pts if d <= r]
+        if pts or kind is not None:
+            return pts
+        best = {}
+        for pi, lines in enumerate(self.lines):
+            for k, run, eid, line in lines:
+                for j in range(len(line) - 1):
+                    d, q = _near(pos, line[j], line[j + 1])
+                    if d <= r and ((pi, k) not in best or d < best[pi, k][0]):
+                        best[pi, k] = (d, ("edge", pi, k, run, line[j][2], q))
+        return [c for d, c in sorted(best.values(), key=lambda b: b[0])]
+
+    def _key(self, item):
+        """("pt", id) or ("edge", edge id) of a candidate."""
+        if item[0] == "pt":
+            return ("pt", self.panels[item[1]]["pts"][item[2]][3])
+        return ("edge", self.lines[item[1]][item[2]][2])
+
+    def _xbox(self):
+        """The selection box of Transform Pattern: {handle name: (x, y)} for the 8 size handles, "rot" and "pivot",
+        and "box": (xmin, ymin, xmax, ymax) of the selected panels' lines; None without a selection."""
+        line = [q for pi in self.sel_panels if pi < len(self.lines) for k, run, eid, l in self.lines[pi] for q in l]
+        if not line:
+            return None
+        x0, y0, x1, y1 = gp.bbox(line)
+        cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+        return {"sw": (x0, y0), "s": (cx, y0), "se": (x1, y0), "e": (x1, cy), "ne": (x1, y1), "n": (cx, y1), "nw": (x0, y1), "w": (x0, cy),
+                "rot": (cx, y1 + self._radius(ROT)), "pivot": self.pivot or (cx, cy), "centre": (cx, cy), "box": (x0, y0, x1, y1)}
+
+    def _hit_xhandle(self, pos):
+        box = self._xbox() if self.tool == "move" else None
+        if box is None:
+            return None
+        r = self._radius()
+        hits = sorted((math.hypot(box[n][0] - pos[0], box[n][1] - pos[1]), n) for n in list(SIZERS) + ["rot", "pivot"])
+        return hits[0][1] if hits[0][0] <= r else None
+
+    def _double(self, pos):
+        """This click and the one before it are a double click on the same place."""
+        now, (then, at) = time.monotonic(), self.clicked
+        self.clicked = (now, pos)
+        return at is not None and now - then < DOUBLE and math.hypot(pos[0] - at[0], pos[1] - at[1]) <= self._radius()
+
     # ---- where a point drawn or dragged lands: 2D Environment
     def _env(self, name):
         return bool(self.node is not None and self.node.evalParm(name))
@@ -321,7 +426,39 @@ class State(object):
             self._load()                                   # changed outside this tool (undo, another viewer)
         if reason == hou.uiEventReason.Changed:
             self.drag_end = time.monotonic()
+        self.pointer = pos
+        if self.drag is not None and self.drag.get("kind") == "box":
+            return self._box_drag(reason, pos)
         return bool(getattr(self, "_m_" + self.tool)(reason, pos, shift, ctrl, screen))
+
+    def _box_drag(self, reason, pos):
+        """A press on empty space and a drag: the marquee; on release what it holds is selected (Shift: added).
+        Transform Pattern takes the panels inside it (Ctrl: every panel it touches), Edit Pattern the points
+        inside it and the segments with both ends inside, Edit Curve Point the curve points inside it."""
+        d = self.drag
+        a = d["start"]
+        box = (min(a[0], pos[0]), min(a[1], pos[1]), max(a[0], pos[0]), max(a[1], pos[1]))
+        if reason == hou.uiEventReason.Active:
+            self.box = box
+        elif reason == hou.uiEventReason.Changed:
+            self.drag, self.box = None, None
+            if self.tool == "move":
+                got = {pi for pi, lines in enumerate(self.lines) if lines and
+                       (any(gp.line_hits_box(l, box) for k, run, eid, l in lines) if d["ctrl"] else all(gp.in_box(q, box) for k, run, eid, l in lines for q in l))}
+                self.sel_panels = (self.sel_panels | got) if d["shift"] else got
+                self.sel_pts = {p[3] for i in self.sel_panels for p in self.panels[i]["pts"]}
+                self.pivot = None
+                self._say("%d panels selected" % len(self.sel_panels))
+            else:
+                kind = gp.CURVE if self.tool == "curve" else None
+                got = {p[3] for panel in self.panels for p in panel["pts"] if gp.in_box(p, box) and (kind is None or p[2] == kind)}
+                edges = set() if kind is not None else {e for panel in self.panels for run, e in gp.edges(panel)
+                                                         if len(panel["pts"]) > 1 and all(panel["pts"][i][3] in got for i in run)}
+                self.sel_pts = (self.sel_pts | got) if d["shift"] else got
+                self.sel_edges = (self.sel_edges | edges) if d["shift"] else edges
+                self._say("%d points selected" % len(self.sel_pts))
+        self._redraw()
+        return True
 
     def _click(self, reason):
         """True once per click: a real click arrives as Picked alone, a press that moves as Start, Active, Changed."""
@@ -387,15 +524,18 @@ class State(object):
             gp.set_handle(pt, gp.IN, (-h[0], -h[1]) if h else None)
 
     def _close_draft(self):
-        self.nextid = gp.add_panel(self.panels, self.nextid, self.draft)
+        self.nextid = gp.add_panel(self.panels, self.nextid, gp.mirror_creation(self.draft, self.mirror))
         name, self.draft, self.closing, self.cursor = self.panels[-1]["name"], [], False, None
         self.sel_panels = {len(self.panels) - 1}           # the new panel is shown selected, as in MD
         self._commit("polygon")
-        self._say("Panel %s" % name, "panel %s made.  Draw the next one, or Z: Edit Pattern, N: Segment Sewing" % name)
+        self._say("Panel %s" % name, "panel %s made%s.  Draw the next one, or Z: Edit Pattern, N: Segment Sewing"
+                  % (name, " with Mirror Creation (%s)" % self.mirror if self.mirror != "off" else ""))
 
     def _closes(self, pos):
-        """The pointer is on the first point of the polygon being drawn (MD closed at 3 pixels and not at 12)."""
-        return len(self.draft) >= 3 and math.hypot(pos[0] - self.draft[0][0], pos[1] - self.draft[0][1]) <= self._radius(CLOSE)
+        """The pointer is on the first point of the polygon being drawn (MD closed at 3 pixels and not at 12), and the
+        panel it closes (with its mirror half under Mirror Creation) has 3 points or more."""
+        return (len(self.draft) >= 2 and len(gp.mirror_creation(self.draft, self.mirror)) >= 3
+                and math.hypot(pos[0] - self.draft[0][0], pos[1] - self.draft[0][1]) <= self._radius(CLOSE))
 
     def _rect(self, a, b, shift, ctrl):
         dx, dy = b[0] - a[0], b[1] - a[1]
@@ -425,7 +565,8 @@ class State(object):
             else:
                 self._redraw()
         elif reason == hou.uiEventReason.Picked:
-            self._say("Drag to draw", "Rectangle: press, drag and release")
+            if self._click(reason):                        # a click, not the end of a drag: MD's Create Rectangle window
+                self._rect_dialog(pos)
         else:
             self._redraw()                                 # where the corner would land (Snap, Smart Guide)
             return False
@@ -464,44 +605,162 @@ class State(object):
     def _end_drag(self):
         if self.drag is not None and ("orig" in self.drag or self.drag.get("undo")):
             self.scene_viewer.endStateUndo()
-        self.drag, self.cursor, self.smart, self.snapped = None, None, [], None
+        self.drag, self.cursor, self.smart, self.snapped, self.box = None, None, [], None, None
 
     def _m_move(self, reason, pos, shift, ctrl, screen):
-        if reason == hou.uiEventReason.Located:
-            pi = self._hit_panel(pos)
-            self._hover(None if pi is None else ("panel", pi))
+        R = hou.uiEventReason
+        d = self.drag
+        if d is not None and d.get("kind") in ("scale", "rotate", "pivot"):
+            if reason == R.Active:
+                self._xform(pos, shift)
+            elif reason == R.Changed:
+                self._end_drag()
+                self._redraw()
+            return True
+        if self.placing is not None:                       # a clone follows the pointer until a click places it
+            self.placing["at"] = pos
+            if reason == R.Located:
+                self._redraw()
+                return False
+            if reason in (R.Start, R.Picked) and self._click(reason):
+                self._place_clone(pos)
+            return True
+        if reason == R.Located:
+            hx = self._hit_xhandle(pos)
+            pi = None if hx else self._hit_panel(pos)
+            self._hover(("xhandle", hx) if hx else None if pi is None else ("panel", pi))
             return False
-        if reason in (hou.uiEventReason.Start, hou.uiEventReason.Picked):
+        if reason in (R.Start, R.Picked):
+            hx = None if ctrl else self._hit_xhandle(pos)
+            if hx == "pivot":
+                if reason == R.Picked and self._double(pos):      # MD: double-click the pivot to use it
+                    self.pivot = None if self.pivot else self._xbox()["centre"]
+                    self._say("Pivot %s" % ("on" if self.pivot else "off"), "size and rotation go about the %s" % ("pivot (drag it to move it)" if self.pivot else "selection box"))
+                    self._redraw()
+                    return True
+                if reason == R.Start and self.pivot is not None:
+                    self.drag = {"kind": "pivot"}
+                    return True
+                hx = None
+            if hx is not None and hx != "pivot":
+                if reason == R.Start:
+                    self._start_xform(hx, pos)
+                return True
             pi = self._hit_panel(pos)
-            if pi is None:
-                if not shift:
-                    self.sel_panels = set()
-            elif shift:
+            if ctrl or pi is None:                         # empty space (Ctrl: anywhere): a box
+                if reason == R.Start:
+                    self.drag = {"kind": "box", "start": pos, "shift": shift, "ctrl": ctrl}
+                elif not shift:
+                    self.sel_panels, self.sel_pts, self.pivot = set(), set(), None
+                    self._double(pos)
+                self._redraw()
+                return True
+            before = set(self.sel_panels)
+            if shift:
                 self.sel_panels ^= {pi}
             elif pi not in self.sel_panels:
                 self.sel_panels = {pi}
+            if self.sel_panels != before:
+                self.pivot = None
             self.sel_pts = {p[3] for i in self.sel_panels for p in self.panels[i]["pts"]}
-            if pi is not None:
-                self._say("Panel %s" % self.panels[pi]["name"], "panel %s selected: drag to move it, Del deletes it" % self.panels[pi]["name"])
+            link = self.panels[pi].get("link")
+            self._say("Panel %s" % self.panels[pi]["name"], "panel %s selected%s: drag to move it, Del deletes it"
+                      % (self.panels[pi]["name"], " (linked to %s: %s)" % (link["to"], gp.LINK_KINDS[link["kind"]]) if link else ""))
         self._drag_points(reason, pos, shift, "move panel")
         self._redraw()
         return True
 
+    def _start_xform(self, name, pos):
+        """A press on a size handle or the rotation handle of the selection box."""
+        box = self._xbox()
+        self.scene_viewer.beginStateUndo("Garment Pattern: " + ("rotate" if name == "rot" else "size"))
+        orig = {pid: list(self._point(pid)) for pid in self.sel_pts}
+        if name == "rot":
+            c = self.pivot or box["centre"]
+            self.drag = {"kind": "rotate", "c": c, "a0": math.atan2(pos[1] - c[1], pos[0] - c[0]), "orig": orig, "undo": True}
+        else:
+            self.drag = {"kind": "scale", "handle": name, "h0": box[name], "anchor": self.pivot or box[SIZERS[name]], "orig": orig, "undo": True}
+
+    def _xform(self, pos, shift):
+        """Size (Shift: keep the ratio, at least 1 %) or turn (Shift: 15 degree steps) the selected panels while a
+        handle of the selection box is dragged; or move the pivot."""
+        d = self.drag
+        if d["kind"] == "pivot":
+            self.pivot = pos
+            self._redraw()
+            return
+        if d["kind"] == "rotate":
+            c = d["c"]
+            ang = math.atan2(pos[1] - c[1], pos[0] - c[0]) - d["a0"]
+            if shift:
+                ang = round(ang / math.radians(15)) * math.radians(15)
+            T = gp.rotate_T(c, ang)
+        else:
+            (ax, ay), (hx, hy), name = d["anchor"], d["h0"], d["handle"]
+            sx = (pos[0] - ax) / (hx - ax) if ("e" in name or "w" in name) and abs(hx - ax) > 1e-9 else 1.0
+            sy = (pos[1] - ay) / (hy - ay) if ("n" in name or "s" in name) and abs(hy - ay) > 1e-9 else 1.0
+            if shift:
+                if len(name) == 2:
+                    L = (hx - ax) ** 2 + (hy - ay) ** 2
+                    sx = sy = ((pos[0] - ax) * (hx - ax) + (pos[1] - ay) * (hy - ay)) / L if L > 1e-18 else 1.0
+                else:
+                    sx = sy = sx if name in ("e", "w") else sy
+            T = gp.scale_T((ax, ay), max(sx, 0.01), max(sy, 0.01))
+        for pid, o in d["orig"].items():
+            gp.place(self._point(pid), o, T)
+        self._commit()
+
+    def _select_item(self, item, shift):
+        """Select a point or a segment of the candidates (Shift: toggled)."""
+        key = self._key(item)
+        if item[0] == "pt":
+            ids = [key[1]]
+            if not shift and key[1] not in self.sel_pts:
+                self.sel_edges = set()
+        else:
+            ids = [self.panels[item[1]]["pts"][i][3] for i in item[3]]
+            if shift:                                      # a segment toggled: its points with it (shared corners stay)
+                self.sel_edges ^= {key[1]}
+                self.sel_pts = (self.sel_pts | set(ids)) if key[1] in self.sel_edges else (self.sel_pts - set(ids))
+                return
+            if not set(ids) <= self.sel_pts:
+                self.sel_edges = {key[1]}
+            else:
+                self.sel_edges |= {key[1]}
+        self._select(ids, shift)
+
     def _m_edit(self, reason, pos, shift, ctrl, screen):
+        R = hou.uiEventReason
         r = self._radius()
-        if reason == hou.uiEventReason.Located:
+        if reason == R.Located:
             hp = self._hit_point(pos, r)
             he = None if hp else self._hit_edge(pos, r)
             self._hover(("pt",) + hp if hp else ("edge",) + he[:2] if he else None)
             return False
-        if reason in (hou.uiEventReason.Start, hou.uiEventReason.Picked):
-            hp = self._hit_point(pos, r)
-            he = None if hp else self._hit_edge(pos, r)
-            ids = [self.panels[hp[0]]["pts"][hp[1]][3]] if hp else [self.panels[he[0]]["pts"][i][3] for i in he[2]] if he else []
-            if ids:
-                self._select(ids, shift)
-            elif not shift:
-                self.sel_pts = set()
+        if reason in (R.Start, R.Picked):
+            cands = self._candidates(pos, r)
+            if not cands:
+                self.cycle = None
+                if reason == R.Start:
+                    self.drag = {"kind": "box", "start": pos, "shift": shift, "ctrl": ctrl}
+                    self._redraw()
+                    return True
+                if not shift:
+                    self.sel_pts, self.sel_edges = set(), set()
+            else:
+                keys = [self._key(c) for c in cands]
+                if reason == R.Picked:                     # MD: overlapping points or segments: each click takes the next
+                    c = self.cycle
+                    again = c is not None and c["keys"] == keys and math.hypot(pos[0] - c["at"][0], pos[1] - c["at"][1]) <= r
+                    i = (c["i"] + 1) % len(cands) if again else 0
+                    self.cycle = {"keys": keys, "at": pos, "i": i}
+                    if again and not shift:
+                        self.sel_pts, self.sel_edges = set(), set()
+                else:                                      # a drag takes what is selected of them, else the nearest
+                    i = next((k for k, key in enumerate(keys) if (key[1] in self.sel_pts if key[0] == "pt" else key[1] in self.sel_edges)), 0)
+                self._select_item(cands[i], shift)
+                if len(cands) > 1 and reason == R.Picked:
+                    self._say("%d of %d here" % (i + 1, len(cands)), "%d points or segments lie here: click again for the next, or right mouse button > Select Overlapping" % len(cands))
             self.sel_panels = set()
         self._drag_points(reason, pos, shift, "move points")
         self._redraw()
@@ -540,8 +799,19 @@ class State(object):
         if reason in (hou.uiEventReason.Start, hou.uiEventReason.Picked):
             hp = self._hit_point(pos, r, gp.CURVE)
             he = None if hp else self._hit_edge(pos, r)
-            if hp:
-                self.sel_pts = {self.panels[hp[0]]["pts"][hp[1]][3]}
+            if hp:                                         # MD 4.2: several curve points move together
+                pid = self.panels[hp[0]]["pts"][hp[1]][3]
+                if shift:
+                    self.sel_pts ^= {pid}
+                elif pid not in self.sel_pts:
+                    self.sel_pts = {pid}
+                self.sel_edges = set() if not shift else self.sel_edges
+            elif he and shift:                             # Shift on a line: nothing is added, the selection stays
+                pass
+            elif he is None and reason == hou.uiEventReason.Start:
+                self.drag = {"kind": "box", "start": pos, "shift": shift, "ctrl": ctrl}
+                self._redraw()
+                return True
             elif he:
                 if reason == hou.uiEventReason.Start:
                     self.scene_viewer.beginStateUndo("Garment Pattern: curve")
@@ -552,9 +822,9 @@ class State(object):
                     self.drag = {"start": pos, "orig": orig, "lead": min(orig), "centres": []}
                     self._redraw()
                     return True
-            else:
-                self.sel_pts = set()
-                self._say("No line there", "press on a segment of a panel")
+            elif not shift:
+                self.sel_pts, self.sel_edges = set(), set()
+                self._say("No line there", "click a segment to add a curve point, or a curve point to select it")
         self._drag_points(reason, pos, False, "curve")
         self._redraw()
         return True
@@ -641,13 +911,20 @@ class State(object):
             self._sew(SEW_KEYS[key])
         elif key in ("del", "delete", "backspace"):
             self._delete()
+        elif key == "f1":                                  # MD: F1 (also while dragging) types the distance moved
+            self._move_dialog()
         elif key.split("+")[-1] in ARROWS and self.sel_pts and self.tool != "polygon":
             dx, dy = ARROWS[key.split("+")[-1]]
             step = self.node.evalParm("arrowstep") * (10 if key.startswith("shift+") else 1)
             gp.move_points(self.panels, self.sel_pts, dx * step, dy * step)
+            self.last_move = (dx * step, dy * step)
             self._commit("arrow keys")
-        elif key in ("esc", "escape") and (self.draft or self.sel_pts or self.sel_panels):
-            self.draft, self.sel_pts, self.sel_panels, self.text = [], set(), set(), None
+        elif key in ("esc", "escape") and self.placing is not None:
+            self.placing = None
+            self._say("Clone cancelled")
+            self._redraw()
+        elif key in ("esc", "escape") and (self.draft or self.sel_pts or self.sel_panels or self.sel_edges):
+            self.draft, self.sel_pts, self.sel_panels, self.sel_edges, self.text, self.pivot = [], set(), set(), set(), None, None
             if self.drag is not None and "pull" in self.drag:
                 self.drag = None
             self._redraw()
@@ -659,6 +936,8 @@ class State(object):
         try:
             if kwargs["menu"] == "tool":
                 kwargs["menu_states"]["value"] = self.tool
+            elif kwargs["menu"] == MENU:
+                self._menu_pick()
         except Exception:
             pass
         states = kwargs.get("menu_item_states") or {}
@@ -667,6 +946,27 @@ class State(object):
                 states[item]["value"] = self._env(item)
             except Exception:
                 pass
+
+    def _menu_pick(self):
+        """MD: a right click on a point or a segment (Z, X, V) or a panel (A) is about it: it is selected first,
+        unless it is part of the selection already.  The place clicked is kept for Split Line."""
+        h, self.menu_at = self.hover, None
+        if h is None or h[0] not in ("pt", "edge", "panel") or h[1] >= len(self.panels):
+            return
+        if self.tool == "move" and h[0] == "panel" and h[1] not in self.sel_panels:
+            self.sel_panels, self.pivot = {h[1]}, None
+            self.sel_pts = {p[3] for p in self.panels[h[1]]["pts"]}
+        elif self.tool in ("edit", "addpoint", "curve") and h[0] == "edge" and h[2] < len(self.lines[h[1]]):
+            k, run, eid, line = self.lines[h[1]][h[2]]
+            if eid not in self.sel_edges:
+                self.sel_edges = {eid}
+                self.sel_pts = {self.panels[h[1]]["pts"][i][3] for i in run}
+            self.menu_at = (h[1], eid, self.pointer)
+        elif self.tool in ("edit", "curve") and h[0] == "pt" and h[2] < len(self.panels[h[1]]["pts"]):
+            pid = self.panels[h[1]]["pts"][h[2]][3]
+            if pid not in self.sel_pts:
+                self.sel_pts, self.sel_edges = {pid}, set()
+        self._redraw()
 
     def onMenuAction(self, kwargs):
         item = kwargs["menu_item"]
@@ -681,10 +981,23 @@ class State(object):
             self._change_length()
         elif item == "flatten":
             n = gp.drop_curve_points(self.panels, self.sel_pts)
-            self.sel_pts &= {p[3] for panel in self.panels for p in panel["pts"]}
             if n:
                 self._commit("delete all curve points")
             self._say("Straight" if n else "No curve points", "%d curve points and handles deleted" % n if n else "select a curved segment (Z) first")
+        elif item == "polylength":
+            self._polygon_dialog()
+        elif item == "move":
+            self._move_dialog()
+        elif item == "split":
+            self._split_dialog()
+        elif item == "overlap":
+            self._overlap_menu()
+        elif item in dict(CLONES):
+            self._start_clone(dict(CLONES)[item])
+        elif item in dict(LINKS):
+            self._apply_link(dict(LINKS)[item])
+        elif item == "unlink":
+            self._unlink()
         elif item in ("sew", "editsew"):
             self._sew("sew" if item == "sew" else "edit")
         elif item == "drape":
@@ -700,39 +1013,280 @@ class State(object):
         self._redraw()
         self._say("%s %s" % (dict(ENV)[name], "on" if on else "off"))
 
+    # ---- dialogs (MD's windows; numbers in mm)
+    def _polygon_dialog(self):
+        """MD's Create Polygon window, opened with the right mouse button while drawing: the next line's Length
+        (from the last point toward the pointer) and Mirror Creation (off, local, x, y)."""
+        if self.tool != "polygon":
+            self._say("Polygon only", "H: Polygon, then right mouse button > Length / Mirror Creation")
+            return
+        last = self.draft[-1] if self.draft else None
+        toward = self.pointer if self.pointer is not None else last
+        now = math.hypot(toward[0] - last[0], toward[1] - last[1]) * 1000 if last and toward else 0.0
+        button, vals = hou.ui.readMultiInput(
+            "Length of the next line from the last point toward the pointer (empty: no point).  Mirror Creation: off, local "
+            "(axis through the first and the last point), x (horizontal axis through the first point), y (vertical axis)",
+            ("Length (mm)", "Mirror Creation"), buttons=("OK", "Cancel"), default_choice=0, close_choice=1, title="Create Polygon",
+            initial_contents=("%.1f" % now if last else "", self.mirror))
+        if button != 0:
+            return
+        mode = vals[1].strip().lower().replace("-axis", "").replace(" axis", "")
+        if mode in gp.MIRROR:
+            self.mirror = mode
+        length = gp.number(vals[0])
+        if length and length > 0:
+            if last is None:
+                self._say("Click the first point", "the length is measured from the last point: click the first point first")
+            else:
+                p = gp.point_at_length(last, toward, length / 1000)
+                self.draft.append([p[0], p[1], gp.CORNER, None])
+                self._say("%.1f mm" % length, "a point %.1f mm from the last one" % length)
+        self._redraw()
+
+    def _rect_dialog(self, at):
+        """MD's Create Rectangle window (a click of the Rectangle tool): Width, Height and Lock Ratio; the rectangle's
+        lower left corner goes on the click."""
+        w0, h0 = self.rect_last
+        button, vals = hou.ui.readMultiInput(
+            "Rectangle at the click.  Lock Ratio on: the size you change drives the other one at the shown ratio",
+            ("Width (mm)", "Height (mm)", "Lock Ratio"), buttons=("OK", "Cancel"), default_choice=0, close_choice=1, title="Create Rectangle",
+            initial_contents=("%.1f" % w0, "%.1f" % h0, "on" if self.rect_lock else "off"))
+        w, h = gp.number(vals[0]), gp.number(vals[1])
+        if button != 0 or w is None or h is None:
+            return
+        self.rect_lock = gp.is_on(vals[2])
+        w, h = gp.rect_size((w0, h0), (w, h), self.rect_lock)
+        if w <= 0 or h <= 0:
+            self._say("Size must be above 0")
+            return
+        self.rect_last = (w, h)
+        x, y, W, H = at[0], at[1], w / 1000, h / 1000
+        self.nextid = gp.add_panel(self.panels, self.nextid, [(x, y), (x + W, y), (x + W, y + H), (x, y + H)])
+        self.sel_panels = {len(self.panels) - 1}
+        self._commit("rectangle")
+        self._say("Panel %s" % self.panels[-1]["name"], "panel %s made: %.1f x %.1f mm" % (self.panels[-1]["name"], w, h))
+
+    def _move_dialog(self):
+        """MD's Distance Moved / X-Axis / Y-Axis window (F1 or the menu; during a drag it replaces the drag)."""
+        if self.tool not in ("move", "edit", "curve") or not self.sel_pts:
+            self._say("Nothing selected", "select panels (A), points or segments (Z) or curve points (V) first")
+            return
+        d = self.drag if self.drag is not None and "orig" in self.drag and self.drag.get("kind") is None else None
+        direction = self.last_move
+        if d is not None:                                  # back to where the drag began; the typed move replaces it
+            lx, ly = d["orig"][d["lead"]]
+            lead = self._point(d["lead"])
+            direction = (lead[0] - lx, lead[1] - ly)
+            for pid, (x, y) in d["orig"].items():
+                p = self._point(pid)
+                p[0], p[1] = x, y
+        shown = ("%.1f" % (math.hypot(*direction) * 1000), "%.1f" % (direction[0] * 1000), "%.1f" % (direction[1] * 1000))
+        button, vals = hou.ui.readMultiInput(
+            "Distance Moved (along the drag), or X and Y", ("Distance (mm)", "X (mm)", "Y (mm)"), buttons=("OK", "Cancel"),
+            default_choice=0, close_choice=1, title="Move", initial_contents=shown)
+        off = gp.typed_offset(shown, vals, direction) if button == 0 else None
+        if off is not None:
+            gp.move_points(self.panels, self.sel_pts, off[0], off[1])
+            self.last_move = off
+        if d is not None:
+            self._commit()
+            self._end_drag()
+            self._redraw()
+        elif off is not None:
+            self._commit("move by distance")
+        if off is not None:
+            self._say("Moved %.1f mm" % (math.hypot(*off) * 1000), "moved by X %.1f, Y %.1f mm" % (off[0] * 1000, off[1] * 1000))
+
+    def _overlap_menu(self):
+        """Select Overlapping: a list of the points or segments under the place last clicked or right-clicked."""
+        at = self.cycle["at"] if self.cycle else self.pointer
+        cands = self._candidates(at, self._radius(), gp.CURVE if self.tool == "curve" else None) if at else []
+        if not cands:
+            self._say("Nothing here", "click where points or segments lie on each other first")
+            return
+        names = []
+        for c in cands:
+            panel = self.panels[c[1]]
+            if c[0] == "pt":
+                p = panel["pts"][c[2]]
+                names.append("%s: %s point %d" % (panel["name"], "curve" if p[2] == gp.CURVE else "corner", p[3]))
+            else:
+                names.append("%s: segment %d (%.1f mm)" % (panel["name"], self._key(c)[1], gp.edge_length(panel, c[3]) * 1000))
+        got = hou.ui.selectFromList(names, exclusive=True, title="Select Overlapping", message="Points or segments here", clear_on_cancel=True)
+        if got:
+            self.sel_pts, self.sel_edges = set(), set()
+            self._select_item(cands[got[0]], False)
+            self._redraw()
+
+    def _split_dialog(self):
+        """MD's Split Line window (Add Point X and Edit Pattern Z: corner points; Edit Curve Point V: curve points) for
+        the selected segments, neighbours taken as one line, or the one right-clicked."""
+        if self.tool not in ("addpoint", "edit", "curve"):
+            self._say("Split Line", "X: Add Point, Z: Edit Pattern or V: Edit Curve Point, then right mouse button on a segment")
+            return
+        groups = [(pi, ch) for pi, panel in enumerate(self.panels) for ch in gp.chains(panel, self.sel_edges & {e for r, e in gp.edges(panel)})]
+        if not groups:
+            self._say("Select a segment", "right-click a segment, or select segments (Z) first")
+            return
+        if self.menu_at is not None:                       # the right-clicked line first: Line 1 runs to the place clicked
+            groups.sort(key=lambda g: self.menu_at[1] not in g[1])
+        pi, ch = groups[0]
+        L = gp.chain_length(self.panels[pi], ch)
+        d0 = L / 2
+        if self.menu_at is not None and self.menu_at[1] in ch and self.menu_at[2] is not None:
+            line = [q for e in ch for q in gp.curve([self.panels[pi]["pts"][i] for i in gp.run_of(self.panels[pi], e)], 48)]
+            j = min(range(len(line) - 1), key=lambda j: _near(self.menu_at[2], line[j], line[j + 1])[0])
+            q = _near(self.menu_at[2], line[j], line[j + 1])[1]
+            d0 = sum(math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip(line[:j + 1], line[1:j + 1])) + math.hypot(q[0] - line[j][0], q[1] - line[j][1])
+        shown = ("%.1f" % (d0 * 1000), "%.1f" % ((L - d0) * 1000), "%.1f" % (100 * d0 / L), "%.1f" % (d0 * 1000), "2", "start")
+        button, vals = hou.ui.readMultiInput(
+            "Split Line: %d line(s), the first %.1f mm.  Split into Two Lines takes Line 1, or Line 2, or the Ratio you change; "
+            "Split by Length a point every Segment Length (Number of Segments of them, 0: as many as fit); Uniform Split "
+            "Number of Segments equal pieces.  Direction: from the start, the end or the center" % (len(groups), L * 1000),
+            ("Line 1 (mm)", "Line 2 (mm)", "Ratio of Line 1 (%)", "Segment Length (mm)", "Number of Segments", "Direction (start / end / center)"),
+            buttons=("Split into Two Lines", "Split by Length", "Uniform Split", "Cancel"), default_choice=0, close_choice=3, title="Split Line",
+            initial_contents=shown)
+        req = gp.split_request(shown, vals, button) if button in (0, 1, 2) else None
+        if req is None:
+            return
+        kind = gp.CURVE if self.tool == "curve" else gp.CORNER
+        new = []
+        for pi, ch in groups:
+            ids, self.nextid = gp.split_chain(self.panels[pi], ch, gp.split_distances(gp.chain_length(self.panels[pi], ch), req), kind, self.nextid)
+            new += ids
+        if not new:
+            self._say("No point added", "the values put no point inside the line")
+            return
+        if kind == gp.CURVE:
+            self.sel_pts, self.sel_edges = set(new), set()
+        self._commit("split line")
+        self._say("%d points added" % len(new), "Split Line: %d %s points added" % (len(new), "curve" if kind == gp.CURVE else "corner"))
+
     def _selected_edge(self):
-        """(panel index, control indices) of the one segment whose two ends are selected, or None."""
+        """(panel index, control indices) of the one selected segment (or of the one segment whose two ends are
+        selected), or None."""
+        if len(self.sel_edges) == 1:
+            eid = next(iter(self.sel_edges))
+            for pi, panel in enumerate(self.panels):
+                run = gp.run_of(panel, eid)
+                if run is not None:
+                    return pi, run
         found = [(pi, run) for pi, panel in enumerate(self.panels) for run, eid in gp.edges(panel)
                  if panel["pts"][run[0]][3] in self.sel_pts and panel["pts"][run[-1]][3] in self.sel_pts]
         return found[0] if len(found) == 1 else None
 
     def _change_length(self):
+        """MD's Change Length window: the length, Lock Curve Points and the place that stays; the new outline is
+        shown (green, dashed) and applied with OK, Change goes back to the window."""
         hit = self._selected_edge()
         if hit is None:
-            self._say("Select one segment", "Change Length: Z, click one segment, then right mouse button > Change Length")
+            self._say("Select one segment", "Change Length: right-click one segment (Z), then Change Length")
             return
         pi, run = hit
         old = gp.edge_length(self.panels[pi], run)
-        button, text = hou.ui.readInput("Length of the segment (mm), now %.1f mm" % (old * 1000), buttons=("Keep Start", "Keep Middle", "Keep End", "Cancel"),
-                                        default_choice=0, close_choice=3, title="Change Length", initial_contents="%.1f" % (old * 1000))
+        text, keep = "%.1f" % (old * 1000), self.keep_curve
         try:
-            length = float(text) / 1000
-        except ValueError:
-            length = 0.0
-        if button == 3 or length <= 0:
+            while True:
+                button, vals = hou.ui.readMultiInput(
+                    "Length of the segment, now %.1f mm.  Lock Curve Points on: only the end corners move" % (old * 1000),
+                    ("Length (mm)", "Lock Curve Points"), buttons=("Keep Start", "Keep Middle", "Keep End", "Cancel"),
+                    default_choice=0, close_choice=3, title="Change Length", initial_contents=(text, "on" if keep else "off"))
+                length = (gp.number(vals[0]) or 0.0) / 1000
+                if button not in (0, 1, 2) or length <= 0:
+                    return
+                text, keep = vals[0], gp.is_on(vals[1])
+                self.keep_curve = keep
+                trial = copy.deepcopy(self.panels[pi])
+                gp.set_length(trial, run, length, ("start", "middle", "end")[button], keep)
+                self.preview = [line for k, r, e, line in gp.outline(trial)]
+                self._redraw()
+                answer = hou.ui.displayMessage("Change Length to %.1f mm (%s%s): the new outline is drawn green.  Apply it?"
+                                               % (length * 1000, ("keep start", "keep middle", "keep end")[button], ", curve points locked" if keep else ""),
+                                               buttons=("OK", "Change", "Cancel"), default_choice=0, close_choice=2, title="Change Length")
+                if answer == 0:
+                    self.panels[pi]["pts"] = trial["pts"]
+                    self.preview = []
+                    self._commit("change length")
+                    self._say("%.1f mm" % (gp.edge_length(self.panels[pi], run) * 1000),
+                              "the segment was %.1f mm, now %.1f mm" % (old * 1000, gp.edge_length(self.panels[pi], run) * 1000))
+                    return
+                if answer != 1:
+                    return
+        finally:
+            self.preview = []
+            self._redraw()
+
+    # ---- Linked Editing
+    def _selected_names(self):
+        return [self.panels[i]["name"] for i in sorted(self.sel_panels) if i < len(self.panels)]
+
+    def _start_clone(self, kind):
+        """Clone Pattern with Linked Editing: the clone of the selected panels follows the pointer (drawn dashed);
+        a click places it, Esc cancels."""
+        names = self._selected_names() if self.tool == "move" else []
+        if not names:
+            self._say("Select a panel", "A: Transform Pattern, select the panels to clone, then right mouse button > Clone")
             return
-        gp.set_length(self.panels[pi], run, length, ("start", "middle", "end")[button])
-        self._commit("change length")
-        self._say("%.1f mm" % (length * 1000), "the segment was %.1f mm, now %.1f mm" % (old * 1000, length * 1000))
+        box = self._xbox()["box"]
+        self.placing = {"kind": kind, "names": names, "at": (box[2] + (box[2] - box[0]) / 2 + 0.05, (box[1] + box[3]) / 2)}
+        self._say("Click to place", "%s: click where the clone goes (Esc cancels)" % gp.LINK_KINDS[kind])
+        self._redraw()
+
+    def _place_clone(self, at):
+        p, self.placing = self.placing, None
+        names, self.nextid = gp.clone(self.panels, p["names"], p["kind"], at, self.nextid)
+        self.sel_panels = {i for i, panel in enumerate(self.panels) if panel["name"] in names}
+        self.sel_pts = {q[3] for i in self.sel_panels for q in self.panels[i]["pts"]}
+        with hou.undos.group("Garment Pattern: clone with linked editing"):
+            self._commit()
+            seams = self._mirror_seams() if p["kind"] == gp.SYM_SEW else 0
+        self._say("Cloned: %s" % ", ".join(names), "%s of %s%s" % (gp.LINK_KINDS[p["kind"]], ", ".join(p["names"]),
+                                                                   ", %d seams mirrored" % seams if p["kind"] == gp.SYM_SEW else ""))
+
+    def _mirror_seams(self):
+        sew = gp.downstream(self.node)
+        return gp.mirror_seams(sew, self.panels) if sew is not None else 0
+
+    def _apply_link(self, kind):
+        """Apply Linked Editing to the two selected panels: the second takes the exact shape of the first."""
+        names = self._selected_names() if self.tool == "move" else []
+        if len(names) != 2:
+            self._say("Select two panels", "A: Transform Pattern, Shift+click two panels, then right mouse button > Apply Linked Editing")
+            return
+        ok, self.nextid = gp.link(self.panels, names[0], names[1], kind, self.nextid)
+        if not ok:
+            self._say("Not linked", "%s and %s are not %s of each other (same points, mirrored or not)"
+                      % (names[0], names[1], "mirror images" if kind != gp.INSTANCE else "copies"))
+            return
+        self.base = [copy.deepcopy(p) if p["name"] == names[1] else b for p, b in zip(self.panels, self.base)] \
+            if len(self.base) == len(self.panels) else copy.deepcopy(self.panels)   # the snapped panel is not an edit to follow
+        with hou.undos.group("Garment Pattern: apply linked editing"):
+            self._commit()
+            seams = self._mirror_seams() if kind == gp.SYM_SEW else 0
+        self._say("Linked", "%s and %s: %s%s" % (names[0], names[1], gp.LINK_KINDS[kind], ", %d seams mirrored" % seams if kind == gp.SYM_SEW else ""))
+
+    def _unlink(self):
+        names = self._selected_names() if self.tool == "move" else []
+        gone = gp.unlink(self.panels, names)
+        if not gone:
+            self._say("Not linked", "select linked panels (A) first")
+            return
+        self._commit("remove linked editing")
+        self._say("Unlinked", "Linked Editing removed: %s" % ", ".join(gone))
 
     def _tool(self, tool):
         info = {t[0]: t for t in TOOLS}.get(tool)
         if info is None:
             return
         self._end_drag()
+        if self.tool == "move" and tool != "move":         # panels selected in Transform Pattern are not points to edit
+            self.sel_pts = set()
         self.tool, self.draft, self.hover, self.text, self.cursor, self.closing = tool, [], None, None, None, False
+        self.placing, self.box = None, None
         if tool != "move":
-            self.sel_panels = set()
+            self.sel_panels, self.pivot = set(), None
+        if tool == "curve":                                # Edit Curve Point selects and moves curve points only
+            self.sel_pts = {p[3] for panel in self.panels for p in panel["pts"] if p[2] == gp.CURVE and p[3] in self.sel_pts}
         self._say(info[1], info[3] + ".  Right mouse button: menu")
         self._redraw()
 
@@ -754,17 +1308,28 @@ class State(object):
         if self.tool == "move" and self.sel_panels:
             names = [self.panels[i]["name"] for i in sorted(self.sel_panels)]
             self.panels = [p for i, p in enumerate(self.panels) if i not in self.sel_panels]
-            self.sel_panels, self.sel_pts = set(), set()
+            self.sel_panels, self.sel_pts, self.pivot = set(), set(), None
             self._commit("delete panel")
             self._say("Panel deleted", "deleted: %s" % ", ".join(names))
-        elif self.sel_pts:
+        elif self.sel_pts or self.sel_edges:
+            # selected segments collapse; points selected apart from them are deleted
+            seg_pts = {panel["pts"][i][3] for panel in self.panels for run, e in gp.edges(panel) if e in self.sel_edges for i in run}
+            points = self.sel_pts - seg_pts
+            done = kept = 0
             for panel in self.panels:
-                panel["pts"] = [p for p in panel["pts"] if p[3] not in self.sel_pts]
+                d, k = gp.delete_segments(panel, [e for run, e in gp.edges(panel) if e in self.sel_edges])
+                done, kept = done + d, kept + k
+            for panel in self.panels:
+                panel["pts"] = [p for p in panel["pts"] if p[3] not in points]
             gone = [p["name"] for p in self.panels if len(p["pts"]) < 3]
             self.panels = [p for p in self.panels if len(p["pts"]) >= 3]
-            n, self.sel_pts, self.sel_panels = len(self.sel_pts), set(), set()
-            self._commit("delete points")
-            self._say("Deleted", "%d points deleted%s" % (n, (" (panel %s is gone: fewer than 3 points)" % ", ".join(gone)) if gone else ""))
+            self.sel_pts, self.sel_edges, self.sel_panels = set(), set(), set()
+            if done or points:
+                self._commit("delete")
+            parts = (["%d segments" % done] if done else []) + (["%d points" % len(points)] if points else [])
+            self._say("Deleted" if parts else "Not deleted", "%s deleted%s%s" % (" and ".join(parts) or "nothing",
+                      " (%d segments kept: a panel needs 3 points)" % kept if kept else "",
+                      " (panel %s is gone: fewer than 3 points)" % ", ".join(gone) if gone else ""))
 
     # ---- feedback
     def _view_box(self):
@@ -815,8 +1380,11 @@ class State(object):
                 if pi in self.sel_panels or (len(run) > 1 and all(self.panels[pi]["pts"][i][3] in self.sel_pts for i in run))]
         hover_line, hover_pt = [], []
         handles = self._handles()
+        xbox = self._xbox() if self.tool == "move" else None
         if self.hover is not None and self.hover[0] == "handle":
             hover_pt = [tip for pid, side, anchor, tip in handles if (pid, side) == self.hover[1:]]
+        elif self.hover is not None and self.hover[0] == "xhandle":
+            hover_pt = [xbox[self.hover[1]]] if xbox else []
         elif self.hover is not None and self.hover[1] < len(self.lines):
             if self.hover[0] == "panel":
                 hover_line = [line for k, run, eid, line in self.lines[self.hover[1]]]
@@ -824,22 +1392,23 @@ class State(object):
                 hover_line = [self.lines[self.hover[1]][self.hover[2]][3]]
             elif self.hover[0] == "pt" and self.hover[2] < len(self.panels[self.hover[1]]["pts"]):
                 hover_pt = [self.panels[self.hover[1]]["pts"][self.hover[2]]]
-        draft, draft_pts = [], list(self.draft)
+        draft, draft_pts, preview = [], list(self.draft), list(self.preview)
+        if self.placing is not None:                       # the clone following the pointer
+            shapes = gp.clone_shapes(self.panels, self.placing["names"], self.placing["kind"], self.placing["at"])
+            preview += [gp.curve(pts + pts[:1]) for pts in shapes.values()]
         if self.tool == "polygon" and self.draft:
             cursor = self.cursor if self.cursor is not None and self.drag is None else None
             path = list(self.draft) + ([self.draft[0] if self.closing else (cursor[0], cursor[1], gp.CORNER)] if cursor is not None else [])
             if self.drag is not None and self.drag.get("pull") == "close":
                 path.append(self.draft[0])
-            run = [path[0]]
-            for p in path[1:]:                             # straight between corners, a curve through curve points, Bezier with handles
-                run.append(p)
-                if p[2] == gp.CORNER:
-                    draft.append(gp.curve(run))
-                    run = [p]
-            if len(run) > 1:
-                draft.append(gp.curve(run))
+            draft = _path_lines(path)
             if self.closing:
                 hover_pt = [self.draft[0]]
+            if self.mirror != "off":                       # Mirror Creation: the mirror half, drawn as it will be made
+                more = [] if self.closing or cursor is None else [[cursor[0], cursor[1], gp.CORNER, None]]
+                whole = gp.mirror_creation(list(self.draft) + more, self.mirror)
+                if len(whole) > len(self.draft) + len(more):
+                    preview += _path_lines(whole[len(self.draft) + len(more) - 1:] + whole[:1])
         elif self.tool == "rect" and isinstance(self.cursor, list):
             draft = [self.cursor + self.cursor[:1]]
         elif self.tool == "addpoint" and self.cursor:
@@ -867,11 +1436,22 @@ class State(object):
                  "selpts": _geo([] if bend else [p for p in pts if p[3] in self.sel_pts and not self.sel_panels], True),
                  "hoverpt": _geo(hover_pt, True), "draftpts": _geo(draft_pts, True),
                  "handletips": _geo([tip for pid, side, anchor, tip in handles], True),
-                 "snappt": _geo([self.snapped] if self.snapped else [], True)}
+                 "snappt": _geo([self.snapped] if self.snapped else [], True),
+                 "linkline": _geo([line for pi, lines in enumerate(self.lines) if self.panels[pi].get("link") for k, run, eid, line in lines]),
+                 "preview": _geo(preview), "marquee": _geo([self._ring(self.box)] if self.box else []),
+                 "xbox": _geo([self._ring(xbox["box"]), (xbox["n"], xbox["rot"])] if xbox else []),
+                 "xhandles": _geo([xbox[n] for n in list(SIZERS) + ["rot"]] if xbox else [], True),
+                 "pivot": _geo([xbox["pivot"]] if xbox and self.pivot is None else [], True),
+                 "pivoton": _geo([self.pivot] if xbox and self.pivot is not None else [], True)}
         for key, g in shown.items():
             self.guides[key].setGeometry(g)
             self.guides[key].show(len(g.points()) > 0)
         self.scene_viewer.curViewport().draw()
+
+    @staticmethod
+    def _ring(box):
+        x0, y0, x1, y1 = box
+        return [(x0, y0), (x1, y0), (x1, y1), (x0, y1), (x0, y0)]
 
     def _say(self, short, detail=None):
         self.scene_viewer.flashMessage("SOP_planarpatchfromcurves", short, 4.0)
@@ -887,9 +1467,21 @@ def createViewerStateTemplate():
     for tool, label, key, _ in TOOLS:
         menu.addRadioStripItem("tool", tool, "%s (%s)" % (label, key.upper()))
     menu.addSeparator()
+    menu.addActionItem("polylength", "Length / Mirror Creation...")
+    menu.addActionItem("move", "Move by Distance... (F1)")
+    menu.addActionItem("overlap", "Select Overlapping...")
     menu.addActionItem("delete", "Delete (Del)")
     menu.addActionItem("flatten", "Delete All Curve Points")
     menu.addActionItem("length", "Change Length...")
+    menu.addActionItem("split", "Split Line...")
+    menu.addSeparator()
+    clone = hou.ViewerStateMenu("garment_pattern_clone", "Clone Pattern with Linked Editing")
+    apply_ = hou.ViewerStateMenu("garment_pattern_link", "Apply Linked Editing")
+    for sub, items in ((clone, CLONES), (apply_, LINKS)):
+        for item, kind in items:
+            sub.addActionItem(item, gp.LINK_KINDS[kind])
+        menu.addMenu(sub)
+    menu.addActionItem("unlink", "Remove Linked Editing")
     menu.addSeparator()
     env = hou.ViewerStateMenu("garment_pattern_env", "2D Environment")
     for item, label in ENV:

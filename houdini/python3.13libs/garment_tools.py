@@ -397,7 +397,7 @@ def build_hdas():
     ptg.append(hou.ButtonParmTemplate(
         "edit", "Edit in Viewport", script_callback="import garment_pattern; garment_pattern.edit(kwargs['node'])",
         script_callback_language=hou.scriptLanguage.Python,
-        help="Enters the pattern tool. Keys: H Polygon (drag: Bezier handles), S Rectangle, A Transform Pattern, Z Edit Pattern, X Add Point, V Edit Curve Point, C Edit Curvature (Bezier handles); N and B go to the sewing tools. Right mouse button: the same as a menu, with the 2D Environment toggles."))
+        help="Enters the pattern tool. Keys: H Polygon (drag: Bezier handles), S Rectangle (click: width and height), A Transform Pattern (box select, size and rotation handles, pivot), Z Edit Pattern (box select, overlapping points: click again), X Add Point, V Edit Curve Point, C Edit Curvature (Bezier handles), F1 Move by Distance; N and B go to the sewing tools. Right mouse button: the same as a menu, with Length / Mirror Creation, Split Line, Change Length (preview, Lock Curve Points), Delete of points and segments, Linked Editing (Clone as Symmetric with Sewing / Symmetric / Instance, Apply, Remove) and the 2D Environment toggles."))
     ptg.append(_drape_button())
     ptg.append(hou.ToggleParmTemplate("snapgrid", "Snap to Grid", default_value=False, join_with_next=True,
                                       help="Points drawn or moved in the pattern tool land on the grid crossings."))
