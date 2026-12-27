@@ -19,6 +19,7 @@ Build the asset file (Indie licence, run with hython):
 Shelf tool Garment > Garment Chain calls make_chain()."""
 import functools, os, shutil, threading, time
 import hou
+import garment_link
 
 HDA_FILE = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "otls", "garment_tools.hdalc")).replace("\\", "/")
 SHELF_FILE = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "toolbar", "garment.shelf")).replace("\\", "/")
@@ -472,6 +473,20 @@ def build_hdas():
                                      help="The points within this distance (metres) of the pressed point are grabbed."))
     ptg.append(hou.ToggleParmTemplate("selfcollide", "Cloth Against Cloth", default_value=False,
                                       help="Collisions of the cloth with itself, for layered garments. It doubles the time of a step (5.3k points: 24 instead of 13 ms) and leaves the seams up to 5 mm open. The body is always collided with."))
+    D = garment_link.SETTINGS
+    ptg.append(hou.FloatParmTemplate("skinoffset", "Skin Offset", 1, default_value=(D["skinoffset"],), min=0.0, max=0.1,
+                                     help="The distance (metres) the cloth keeps from the body and the ground. Marvelous Designer's default is 3 mm."))
+    ptg.append(hou.FloatParmTemplate("friction", "Avatar Friction", 1, default_value=(D["friction"],), min=0.0, max=2.0,
+                                     help="Friction between the cloth and the body or the ground: one coefficient for sticking and sliding."))
+    ptg.append(hou.FloatParmTemplate("thickness", "Collision Thickness", 1, default_value=(D["thickness"],), min=0.0, max=0.01,
+                                     disable_when="{ selfcollide == 0 }",
+                                     help="Half the distance (metres) two layers of cloth keep apart with Cloth Against Cloth. Marvelous Designer's default is 1.5 mm."))
+    ptg.append(hou.ToggleParmTemplate("ground", "Ground", default_value=bool(D["ground"]), join_with_next=True,
+                                      help="The cloth collides with a ground plane at Ground Height."))
+    ptg.append(hou.FloatParmTemplate("groundheight", "Ground Height", 1, default_value=(D["groundheight"],), min=-1.0, max=1.0,
+                                     disable_when="{ ground == 0 }", help="Height (metres) of the ground plane."))
+    ptg.append(hou.FloatParmTemplate("gravity", "Gravity", 1, default_value=(D["gravity"],), min=-20.0, max=0.0,
+                                     help="Acceleration (m/s², along Y) of gravity."))
     ptg.append(hou.IntParmTemplate("seq", "Solver Frame", 1, is_hidden=True))
     ptg.append(hou.DataParmTemplate("shape_kept", "Kept Shape", 1, is_hidden=True))
     _finish(sub, py, "garment_sim", "Garment Sim", ptg, state="garment_shape_drag", messages="from_solver", inputs=2)   # houdini/viewer_states/garment_shape_drag.py

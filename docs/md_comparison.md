@@ -35,10 +35,10 @@ Marvelous Designer(이하 MD) 공식 매뉴얼의 글 609개를 한 줄씩 velve
 
 | 상태 | 개수 |
 |---|---|
-| 만듦 | 41 |
-| 일부 | 53 |
+| 만듦 | 43 |
+| 일부 | 56 |
 | 다름 | 17 |
-| 없음 | 408 |
+| 없음 | 403 |
 | 제외 | 90 |
 | 합계 | 609 |
 
@@ -55,7 +55,7 @@ Marvelous Designer(이하 MD) 공식 매뉴얼의 글 609개를 한 줄씩 velve
 
 | 단계 | 만듦 | 일부 | 다름 | 없음 | 제외 |
 |---|---|---|---|---|---|
-| 1 | 6 | 29 | 9 | 17 | 0 |
+| 1 | 8 | 32 | 9 | 12 | 0 |
 | 2 | 0 | 0 | 1 | 167 | 0 |
 | 3 | 0 | 0 | 0 | 15 | 0 |
 | 4 | 0 | 1 | 0 | 30 | 0 |
@@ -258,7 +258,7 @@ Marvelous Designer(이하 MD) 공식 매뉴얼의 글 609개를 한 줄씩 velve
 | [Camera Setting](https://support.marvelousdesigner.com/hc/en-us/articles/47358382562713-Camera-Setting) | 기본 카메라 속성: 화각, Spherical/Absolute 방향, 근·원 클립 | 범용 | — | 만듦 | Houdini 뷰 카메라 설정 [미검증] |
 | [Wind Controller Setting](https://support.marvelousdesigner.com/hc/en-us/articles/47358383927065-Wind-Controller-Setting) | 바람 컨트롤러: 켜기, Spherical/Planar, 세기, 감쇠, 주기, 난류, 기즈모로 방향 | 의상 고유 | 4 | 없음 | 솔버에 바람이 없다 |
 | [Wind Controller Setting (Above ver. 2024.0)](https://support.marvelousdesigner.com/hc/en-us/articles/47358369726233-Wind-Controller-Setting-Above-ver-2024-0) | (2024.0) 바람 여러 개, 무한 범위, 위치·회전 애니메이션 키 | 의상 고유 | 4 | 없음 |  |
-| [Ground Setting](https://support.marvelousdesigner.com/hc/en-us/articles/47358402072985-Ground-Setting) | 바닥 충돌 켜고 끄기, 바닥 높이 | 의상 고유 | 1 | 없음 | 솔버 모델에 바닥이 없다 |
+| [Ground Setting](https://support.marvelousdesigner.com/hc/en-us/articles/47358402072985-Ground-Setting) | 바닥 충돌 켜고 끄기, 바닥 높이 | 의상 고유 | 1 | 만듦 | Garment Sim의 Ground(켜기, 기본 켬)와 Ground Height. 천은 바닥 위 Skin Offset에 놓인다(test_drape.py ground: 2.5 mm, Skin Offset 3 mm) |
 | [Complete Nonlinear Simulation](https://support.marvelousdesigner.com/hc/en-us/articles/47358403695129-Complete-Nonlinear-Simulation) | Complete(Nonlinear) 시뮬레이션: 늘어남을 비선형으로 더 정확하게 | 의상 고유 | 후 | 없음 | Newton Style3D 모델의 비선형 옵션 여부 확인 필요 |
 | [Zoom Extents All (3D)](https://support.marvelousdesigner.com/hc/en-us/articles/47358424644121-Zoom-Extents-All-3D) | 3D 창에서 모든 패턴이 보이게 화면 맞춤 | 범용 | — | 만듦 | Houdini Home(H) [미검증] |
 
@@ -327,11 +327,11 @@ Marvelous Designer(이하 MD) 공식 매뉴얼의 글 609개를 한 줄씩 velve
 | [[Library] 18 Default MetaHuman Body Types Supported (ver 2024.0.173)](https://support.marvelousdesigner.com/hc/en-us/articles/47358187017113--Library-18-Default-MetaHuman-Body-Types-Supported-ver-2024-0-173) | 라이브러리의 MetaHuman 체형 18종(.avte) | 결과만 맞춤 | — | 제외 | MD 내장 콘텐츠 |
 | [Auto Convert to Avatar (Ver. 2024.0 and above)](https://support.marvelousdesigner.com/hc/en-us/articles/47358210639897-Auto-Convert-to-Avatar-Ver-2024-0-and-above) | 외부 아바타를 MD 기본 아바타 형식(뼈대, 피부 스타일, 치수 편집 가능)으로 자동 변환 | 결과만 맞춤 | — | 제외 | MD 기본 아바타 체형·뼈대 데이터에 기댄다(계획서 3.1) |
 | [[Size Editor] Adjust Avatar Size (ver. 10)](https://support.marvelousdesigner.com/hc/en-us/articles/47358221206297--Size-Editor-Adjust-Avatar-Size-ver-10) | Size Editor: 키·폭과 세부 치수로 실측 스캔 기반 체형 만들기 | 결과만 맞춤 | — | 제외 | 계획서 3.1에서 Avatar Size Editor 체형 데이터를 뺐다 |
-| [Avatar Properties](https://support.marvelousdesigner.com/hc/en-us/articles/47358263976729-Avatar-Properties) | 아바타 속성: 피부 스타일, 눈 방향, Skin Offset, 정지·운동 마찰, 소프트 바디, 메시 세분, 재질, 점 수 | 의상 고유 | 1 | 없음 | 몸은 노드 입력일 뿐이고 몸 쪽 속성이 없다. 충돌 거리와 마찰은 솔버 코드 값이다 |
+| [Avatar Properties](https://support.marvelousdesigner.com/hc/en-us/articles/47358263976729-Avatar-Properties) | 아바타 속성: 피부 스타일, 눈 방향, Skin Offset, 정지·운동 마찰, 소프트 바디, 메시 세분, 재질, 점 수 | 의상 고유 | 1 | 일부 | Garment Sim에 Skin Offset과 Avatar Friction이 있다. 피부 스타일, 눈 방향, 소프트 바디, 메시 세분, 재질이 없다 |
 | [Avatar - Smooth and Division (ver.4.2.0)](https://support.marvelousdesigner.com/hc/en-us/articles/47358298797849-Avatar-Smooth-and-Division-ver-4-2-0) | 아바타 표면 세분(1~3단계) | 의상 고유 | 후 | 없음 | Houdini Subdivide SOP를 몸 입력 앞에 두면 같은 결과 [미검증] |
 | [[Property] Scale Avatars](https://support.marvelousdesigner.com/hc/en-us/articles/47358293035289--Property-Scale-Avatars) | OBJ·FBX 아바타를 기즈모나 수치로 크기 조절 | 범용 | — | 만듦 | 몸 입력 앞의 Transform SOP로 된다 |
-| [Avatar Skin Offset Setting](https://support.marvelousdesigner.com/hc/en-us/articles/47358339835929-Avatar-Skin-Offset-Setting) | Skin Offset(몸과 옷 사이 거리, 기본 3 mm, 0~100) | 의상 고유 | 1 | 없음 | 충돌 거리를 사용자가 바꿀 수 없다 |
-| [Avatar Friction Setting](https://support.marvelousdesigner.com/hc/en-us/articles/47358326952601-Avatar-Friction-Setting) | 아바타 정지·운동 마찰 계수 | 의상 고유 | 1 | 없음 | 마찰을 사용자가 바꿀 수 없다 |
+| [Avatar Skin Offset Setting](https://support.marvelousdesigner.com/hc/en-us/articles/47358339835929-Avatar-Skin-Offset-Setting) | Skin Offset(몸과 옷 사이 거리, 기본 3 mm, 0~100) | 의상 고유 | 1 | 만듦 | Garment Sim의 Skin Offset(기본 3 mm, 0~100 mm). 접촉이 부드러워 천이 오프셋 안으로 조금 들어간다: 3 mm일 때 가장 가까운 점 0.8 mm(타원체)·2.0 mm(아바타), 12 mm일 때 11 mm(test_drape.py) |
+| [Avatar Friction Setting](https://support.marvelousdesigner.com/hc/en-us/articles/47358326952601-Avatar-Friction-Setting) | 아바타 정지·운동 마찰 계수 | 의상 고유 | 1 | 일부 | Garment Sim의 Avatar Friction(몸과 바닥). Newton 마찰 계수가 하나라서 정지·운동 마찰을 따로 두지 않는다. MD 기본값은 확인하지 않았다(0.45는 Newton 예제 값) |
 | [Avatar Materials](https://support.marvelousdesigner.com/hc/en-us/articles/47358328615705-Avatar-Materials) | 아바타 색, 텍스처, 스펙큘러, 발광, 불투명도 | 범용 | — | 만듦 | 몸 메시의 재질은 Houdini 재질로 준다 |
 | [Avatar Right-Click Pop-Up Menu](https://support.marvelousdesigner.com/hc/en-us/articles/47358360352153-Avatar-Right-Click-Pop-Up-Menu) | 아바타 우클릭 메뉴: 모든 면 선택, 아바타와 옷 함께 선택(2026.2), 삭제, 가운데·바닥으로 이동, 관절 초기화, 굽 높이, 비활성화, 숨기기, 텍스처 새로 고침, USD 레이어 내보내기 | 범용 | 1 | 일부 | 몸이 노드 입력이라 숨기기·이동·삭제는 Houdini 노드 조작으로 된다. 3D 창 우클릭 메뉴와 비활성화가 없다 |
 | [Avatar/ Joints Right-Click Menu](https://support.marvelousdesigner.com/hc/en-us/articles/47358347146649-Avatar-Joints-Right-Click-Menu) | 아바타·관절 우클릭 메뉴: 위와 같은 항목에 관절 숨기기·전부 보이기 | 범용 | 1 | 일부 | 위 줄과 같다. 관절이 없다 |
@@ -481,7 +481,7 @@ Marvelous Designer(이하 MD) 공식 매뉴얼의 글 609개를 한 줄씩 velve
 | [Pinching Simulation Override](https://support.marvelousdesigner.com/hc/en-us/articles/59782132043289-Pinching-Simulation-Override) | (2026.1) Pinching Simulation Override: 집는 동안 시뮬레이션 속성 덮어쓰기, 휴지 형상 갱신·되돌리기 | 의상 고유 | 후 | 없음 |  |
 | [Sculpt (Ver. 2025.0)](https://support.marvelousdesigner.com/hc/en-us/articles/47358157142297-Sculpt-Ver-2025-0) | (2025.0) Sculpt: 주름·풀기·조각·평탄·잡기·스탬프·집기 브러시, 세기·크기·초점·간격·깊이·알파·반전, 임시 재질, Shift+Q 패턴 보이기 | 의상 고유 | 후 | 없음 |  |
 | [Seamline Rip](https://support.marvelousdesigner.com/hc/en-us/articles/59816167297433-Seamline-Rip) | (2026.1) Seamline Rip: 재봉선 구간을 찢어지게(저항), 올 풀림 표현, 되살리기 | 의상 고유 | — | 제외 | 찢어진 옷은 목적과 거리가 멀다 ⚑ |
-| [Simulation Properties](https://support.marvelousdesigner.com/hc/en-us/articles/47358125463321-Simulation-Properties) | 시뮬레이션 속성: 프리셋(Normal/Animation/Fitting), Time Step, 프레임당 횟수, CG 종료 조건, 자기 충돌 횟수, 공기 저항, 중력(-9800), CPU 수, 비선형, 바닥·아바타·자기 충돌 검출, 교차 해결, 레이어 충돌 | 의상 고유 | 1 | 일부 | 중력 -9.81 m/s²와 솔기가 닫힐 때까지 중력 대기, 입자 반지름 5 mm는 garment_link.py 코드 값이다. 사용자가 바꿀 수 있는 것은 Edge Length와 Cloth Against Cloth뿐이다. 바닥·바람·비선형 설정이 없다(rg 확인) |
+| [Simulation Properties](https://support.marvelousdesigner.com/hc/en-us/articles/47358125463321-Simulation-Properties) | 시뮬레이션 속성: 프리셋(Normal/Animation/Fitting), Time Step, 프레임당 횟수, CG 종료 조건, 자기 충돌 횟수, 공기 저항, 중력(-9800), CPU 수, 비선형, 바닥·아바타·자기 충돌 검출, 교차 해결, 레이어 충돌 | 의상 고유 | 1 | 일부 | Garment Sim에 Gravity, Ground, Skin Offset, Collision Thickness, Cloth Against Cloth가 있다. 프리셋, Time Step, 반복 횟수, CG 종료 조건, 공기 저항, 비선형 설정이 없다 |
 | [Select/Move (3D)](https://support.marvelousdesigner.com/hc/en-us/articles/47358168697497-Select-Move-3D) | Select/Move(3D): 시뮬레이션 중 드래그하면 옷이 자연스럽게 따라오고, 시뮬레이션이 꺼져 있으면 패턴 배치 모드로 패턴째 이동 | 의상 고유 | 1 | 일부 | 시뮬레이션 중 드래그는 있다(5,777점에서 50 fps, 지연 중앙값 37 ms). 시뮬레이션이 꺼졌을 때 3D 패턴째 이동이 없다 |
 | [Copy/Paste Patterns (3D)](https://support.marvelousdesigner.com/hc/en-us/articles/47358196143513-Copy-Paste-Patterns-3D) | 3D 창 패턴 복사·붙여넣기(Ctrl+C/V), 대칭 붙여넣기(Ctrl+R), 번호 자동 부여 | 의상 고유 | 2 | 없음 |  |
 | [Fold Arrangement](https://support.marvelousdesigner.com/hc/en-us/articles/47358260153881-Fold-Arrangement) | Fold Arrangement: 내부선을 골라 접기 기즈모로 접기(대칭이면 함께, 시뮬레이션 뒤에도) | 의상 고유 | 2 | 없음 |  |
@@ -599,9 +599,9 @@ Marvelous Designer(이하 MD) 공식 매뉴얼의 글 609개를 한 줄씩 velve
 | [FABRIC PHYSICAL PROPERTIES: Adjust Buckling Stiffness](https://support.marvelousdesigner.com/hc/en-us/articles/47358443144985-FABRIC-PHYSICAL-PROPERTIES-Adjust-Buckling-Stiffness) | Buckling Stiffness(굽힘 세기의 몇 %로 모서리가 접히는지) | 의상 고유 | 2 | 없음 |  |
 | [FABRIC PHYSICAL PROPERTIES: Adjust Internal Damping](https://support.marvelousdesigner.com/hc/en-us/articles/47358433418905-FABRIC-PHYSICAL-PROPERTIES-Adjust-Internal-Damping) | 내부 감쇠(움직이는 옷이 튀는 속도) | 의상 고유 | 후 | 없음 | 애니메이션에서 의미가 크다 |
 | [FABRIC PHYSICAL PROPERTIES: Adjust Density/Weight (Ver. 2024.1)](https://support.marvelousdesigner.com/hc/en-us/articles/47358460243737-FABRIC-PHYSICAL-PROPERTIES-Adjust-Density-Weight-Ver-2024-1) | (2024.1) 무게(gsm) | 의상 고유 | 2 | 없음 | density 0.3 고정 |
-| [FABRIC PHYSICAL PROPERTIES: Adjust Friction Coefficient](https://support.marvelousdesigner.com/hc/en-us/articles/47358444242457-FABRIC-PHYSICAL-PROPERTIES-Adjust-Friction-Coefficient) | 천 마찰 계수(옷끼리) | 의상 고유 | 2 | 없음 | 마찰 mu 0.45는 솔버 실행 인자(--mu)로만 바뀐다. 노드 파라미터가 없다 |
+| [FABRIC PHYSICAL PROPERTIES: Adjust Friction Coefficient](https://support.marvelousdesigner.com/hc/en-us/articles/47358444242457-FABRIC-PHYSICAL-PROPERTIES-Adjust-Friction-Coefficient) | 천 마찰 계수(옷끼리) | 의상 고유 | 2 | 없음 | 마찰 파라미터는 몸·바닥과의 Avatar Friction뿐이다. 옷끼리의 마찰 계수가 없다 |
 | [FABRIC PHYSICAL PROPERTIES: Open/Save Fabric](https://support.marvelousdesigner.com/hc/en-us/articles/47358434392857-FABRIC-PHYSICAL-PROPERTIES-Open-Save-Fabric) | 물성 .psp 저장·열기 | 의상 고유 | — | 제외 | MD 전용 파일 ⚑ |
-| [FABRIC PHYSICAL PROPERTIES: Adjust Collision Thickness](https://support.marvelousdesigner.com/hc/en-us/articles/47358430412441-FABRIC-PHYSICAL-PROPERTIES-Adjust-Collision-Thickness) | 충돌 두께(기본 한쪽 1.5 mm, 합 3 mm), 2026.1에서 렌더 두께 방향과 맞춤 | 의상 고유 | 1 | 없음 | 입자 반지름 5 mm 고정(garment_link.py). 패턴별 충돌 두께가 없다 |
+| [FABRIC PHYSICAL PROPERTIES: Adjust Collision Thickness](https://support.marvelousdesigner.com/hc/en-us/articles/47358430412441-FABRIC-PHYSICAL-PROPERTIES-Adjust-Collision-Thickness) | 충돌 두께(기본 한쪽 1.5 mm, 합 3 mm), 2026.1에서 렌더 두께 방향과 맞춤 | 의상 고유 | 1 | 일부 | Garment Sim의 Collision Thickness(한쪽, 기본 1.5 mm)를 Cloth Against Cloth에 쓴다. 옷 전체에 하나라서 패턴·천마다 다르게 줄 수 없다 |
 | [FABRIC PHYSICAL PROPERTIES: Adjust Rendering Thickness](https://support.marvelousdesigner.com/hc/en-us/articles/47358450148761-FABRIC-PHYSICAL-PROPERTIES-Adjust-Rendering-Thickness) | 렌더 두께(기본 0.5 mm, 천 단위·패턴 단위) | 의상 고유 | 5 | 없음 |  |
 
 ## 20. Material

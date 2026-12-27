@@ -1,0 +1,122 @@
+Setting breakpad minidump AppID = 502570
+SteamInternal_SetMinidumpSteamID:  Caching Steam ID:  76561198063657916 [API loaded no]
+== default {'selfcollide': 0, 'skinoffset': 0.003, 'thickness': 0.0015, 'friction': 0.45, 'ground': 1, 'groundheight': 0.3, 'gravity': -9.81} (22.5 s)
+Warp 1.19.0 initialized:
+   CUDA Toolkit 13.4, Driver 13.3
+   Devices:
+     "cpu"      : "AMD64 Family 23 Model 113 Stepping 0, AuthenticAMD"
+     "cuda:0"   : "NVIDIA GeForce RTX 3080 Ti" (12 GiB, sm_86, mempool enabled)
+   Kernel cache:
+     \\?\C:\Users\Luria\AppData\Local\NVIDIA\warp\Cache\1.19.0
+Module newton._src.geometry.inertia ffeb5ba load on device 'cuda:0' took 2.45 ms  (cached)
+Module newton._src.utils.mesh 8cb6ac2 load on device 'cpu' took 2.67 ms  (cached)
+Module validate_and_correct_inertia_kernel_dad5ce26 dad5ce2 load on device 'cuda:0' took 2.20 ms  (cached)
+Module compute_body_inverses_kernel_9c3de82e 9c3de82 load on device 'cuda:0' took 2.20 ms  (cached)
+Module newton._src.geometry.bvh b8a138d load on device 'cuda:0' took 2.18 ms  (cached)
+Module newton._src.solvers.style3d.kernels 8bd3f84 load on device 'cuda:0' took 2.20 ms  (cached)
+Module newton._src.solvers.style3d.collision.bvh.kernels 67fe9b0 load on device 'cuda:0' took 2.09 ms  (cached)
+    Module newton._src.solvers.style3d.builder 134f15a load on device 'cpu' took 1.38 ms  (cached)
+    Module newton._src.solvers.style3d.builder 07940fa load on device 'cuda:0' took 2.04 ms  (cached)
+SolverStyle3D::precompute() took 17.09 ms
+Module newton._src.sim.collide cb709a0 load on device 'cuda:0' took 2.09 ms  (cached)
+Module newton._src.geometry.broad_phase_nxn 5cc826e load on device 'cuda:0' took 1.72 ms  (cached)
+Module narrow_phase_primitive_write_contact_False_False_False ae46fde load on device 'cuda:0' took 2.24 ms  (cached)
+Module narrow_phase_mesh_overlaps_0 2c9aefb load on device 'cuda:0' took 1.77 ms  (cached)
+Module narrow_phase_mesh_overlaps_8 a84acde load on device 'cuda:0' took 1.76 ms  (cached)
+Module newton._src.geometry.contact_reduction_global 9d18bcf load on device 'cuda:0' took 2.39 ms  (cached)
+Module newton._src.geometry.narrow_phase 103542a load on device 'cuda:0' took 2.01 ms  (cached)
+Module newton._src.geometry.sdf_contact 668b8b6 load on device 'cuda:0' took 1.61 ms  (cached)
+Module narrow_phase_mesh_plane_write_contact_to_reducer_True ca49fa1 load on device 'cuda:0' took 1.90 ms  (cached)
+Module mesh_triangle_contacts_to_reducer_kernel_80756b33 ab0b97d load on device 'cuda:0' took 4.93 ms  (cached)
+Module newton._src.geometry.contact_reduction_global 98b6c91 load on device 'cuda:0' took 2.88 ms  (cached)
+Module export_reduced_contacts_write_contact e63426e load on device 'cuda:0' took 2.31 ms  (cached)
+Module newton._src.geometry.kernels bb6ad79 load on device 'cuda:0' took 2.83 ms  (cached)
+Module newton._src.solvers.style3d.collision.kernels 457c88a load on device 'cuda:0' took 2.14 ms  (cached)
+Module __main__ 48793f9 load on device 'cuda:0' took 1.55 ms  (cached)
+Module newton._src.solvers.style3d.linear_solver e2317d0 load on device 'cuda:0' took 2.14 ms  (cached)
+solver ready: generation 0, 1209 points, device cuda:0
+generation 0 frame 300, last 300 frames 7.9 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.04, y 1.125..1.551, moved 5.2e-02 m
+generation 0 frame 600, last 300 frames 8.1 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.06, y 0.302..0.420, moved 6.2e-04 m
+generation 0 frame 900, last 300 frames 8.1 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.07, y 0.302..0.420, moved 1.1e-04 m
+generation 0 ended after 19.8 s: no heartbeat for 18 s
+solver ended (no heartbeat for 18 s): 1050 frames in 19.8 s = 52.9 frames/s, step median 8.1 ms
+== friction 1.5 {'selfcollide': 0, 'skinoffset': 0.003, 'thickness': 0.0015, 'friction': 1.5, 'ground': 1, 'groundheight': 0.3, 'gravity': -9.81} (22.5 s)
+Warp 1.19.0 initialized:
+   CUDA Toolkit 13.4, Driver 13.3
+   Devices:
+     "cpu"      : "AMD64 Family 23 Model 113 Stepping 0, AuthenticAMD"
+     "cuda:0"   : "NVIDIA GeForce RTX 3080 Ti" (12 GiB, sm_86, mempool enabled)
+   Kernel cache:
+     \\?\C:\Users\Luria\AppData\Local\NVIDIA\warp\Cache\1.19.0
+Module newton._src.geometry.inertia ffeb5ba load on device 'cuda:0' took 2.55 ms  (cached)
+Module newton._src.utils.mesh 8cb6ac2 load on device 'cpu' took 2.65 ms  (cached)
+Module validate_and_correct_inertia_kernel_dad5ce26 dad5ce2 load on device 'cuda:0' took 2.05 ms  (cached)
+Module compute_body_inverses_kernel_9c3de82e 9c3de82 load on device 'cuda:0' took 3.24 ms  (cached)
+Module newton._src.geometry.bvh b8a138d load on device 'cuda:0' took 2.24 ms  (cached)
+Module newton._src.solvers.style3d.kernels 8bd3f84 load on device 'cuda:0' took 2.18 ms  (cached)
+Module newton._src.solvers.style3d.collision.bvh.kernels 67fe9b0 load on device 'cuda:0' took 1.93 ms  (cached)
+    Module newton._src.solvers.style3d.builder 134f15a load on device 'cpu' took 1.38 ms  (cached)
+    Module newton._src.solvers.style3d.builder 07940fa load on device 'cuda:0' took 1.89 ms  (cached)
+SolverStyle3D::precompute() took 15.66 ms
+Module newton._src.sim.collide cb709a0 load on device 'cuda:0' took 2.85 ms  (cached)
+Module newton._src.geometry.broad_phase_nxn 5cc826e load on device 'cuda:0' took 1.81 ms  (cached)
+Module narrow_phase_primitive_write_contact_False_False_False ae46fde load on device 'cuda:0' took 2.32 ms  (cached)
+Module narrow_phase_mesh_overlaps_0 2c9aefb load on device 'cuda:0' took 2.30 ms  (cached)
+Module narrow_phase_mesh_overlaps_8 a84acde load on device 'cuda:0' took 2.22 ms  (cached)
+Module newton._src.geometry.contact_reduction_global 9d18bcf load on device 'cuda:0' took 2.45 ms  (cached)
+Module newton._src.geometry.narrow_phase 103542a load on device 'cuda:0' took 2.14 ms  (cached)
+Module newton._src.geometry.sdf_contact 668b8b6 load on device 'cuda:0' took 1.77 ms  (cached)
+Module narrow_phase_mesh_plane_write_contact_to_reducer_True ca49fa1 load on device 'cuda:0' took 1.97 ms  (cached)
+Module mesh_triangle_contacts_to_reducer_kernel_80756b33 ab0b97d load on device 'cuda:0' took 3.28 ms  (cached)
+Module newton._src.geometry.contact_reduction_global 98b6c91 load on device 'cuda:0' took 2.76 ms  (cached)
+Module export_reduced_contacts_write_contact e63426e load on device 'cuda:0' took 2.31 ms  (cached)
+Module newton._src.geometry.kernels bb6ad79 load on device 'cuda:0' took 3.04 ms  (cached)
+Module newton._src.solvers.style3d.collision.kernels 457c88a load on device 'cuda:0' took 2.01 ms  (cached)
+Module __main__ 48793f9 load on device 'cuda:0' took 1.85 ms  (cached)
+Module newton._src.solvers.style3d.linear_solver e2317d0 load on device 'cuda:0' took 2.32 ms  (cached)
+solver ready: generation 0, 1209 points, device cuda:0
+generation 0 frame 300, last 300 frames 7.9 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.05, y 1.477..2.116, moved 5.1e-02 m
+generation 0 frame 600, last 300 frames 8.1 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.06, y 0.302..0.391, moved 2.1e-04 m
+generation 0 frame 900, last 300 frames 8.1 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.06, y 0.302..0.380, moved 4.6e-05 m
+generation 0 ended after 19.8 s: no heartbeat for 18 s
+solver ended (no heartbeat for 18 s): 1050 frames in 19.8 s = 53.0 frames/s, step median 8.1 ms
+== cloth against cloth {'selfcollide': 1, 'skinoffset': 0.003, 'thickness': 0.0015, 'friction': 0.45, 'ground': 1, 'groundheight': 0.3, 'gravity': -9.81} (22.4 s)
+Warp 1.19.0 initialized:
+   CUDA Toolkit 13.4, Driver 13.3
+   Devices:
+     "cpu"      : "AMD64 Family 23 Model 113 Stepping 0, AuthenticAMD"
+     "cuda:0"   : "NVIDIA GeForce RTX 3080 Ti" (12 GiB, sm_86, mempool enabled)
+   Kernel cache:
+     \\?\C:\Users\Luria\AppData\Local\NVIDIA\warp\Cache\1.19.0
+Module newton._src.geometry.inertia ffeb5ba load on device 'cuda:0' took 2.57 ms  (cached)
+Module newton._src.utils.mesh 8cb6ac2 load on device 'cpu' took 2.79 ms  (cached)
+Module validate_and_correct_inertia_kernel_dad5ce26 dad5ce2 load on device 'cuda:0' took 4.16 ms  (cached)
+Module compute_body_inverses_kernel_9c3de82e 9c3de82 load on device 'cuda:0' took 1.70 ms  (cached)
+Module newton._src.geometry.bvh b8a138d load on device 'cuda:0' took 2.14 ms  (cached)
+Module newton._src.solvers.style3d.kernels 8bd3f84 load on device 'cuda:0' took 2.10 ms  (cached)
+Module newton._src.solvers.style3d.collision.bvh.kernels 67fe9b0 load on device 'cuda:0' took 1.78 ms  (cached)
+    Module newton._src.solvers.style3d.builder 134f15a load on device 'cpu' took 1.38 ms  (cached)
+    Module newton._src.solvers.style3d.builder 07940fa load on device 'cuda:0' took 1.92 ms  (cached)
+SolverStyle3D::precompute() took 15.82 ms
+Module newton._src.sim.collide cb709a0 load on device 'cuda:0' took 2.36 ms  (cached)
+Module newton._src.geometry.broad_phase_nxn 5cc826e load on device 'cuda:0' took 1.66 ms  (cached)
+Module narrow_phase_primitive_write_contact_False_False_False ae46fde load on device 'cuda:0' took 3.70 ms  (cached)
+Module narrow_phase_mesh_overlaps_0 2c9aefb load on device 'cuda:0' took 1.84 ms  (cached)
+Module narrow_phase_mesh_overlaps_8 a84acde load on device 'cuda:0' took 1.80 ms  (cached)
+Module newton._src.geometry.contact_reduction_global 9d18bcf load on device 'cuda:0' took 2.04 ms  (cached)
+Module newton._src.geometry.narrow_phase 103542a load on device 'cuda:0' took 1.72 ms  (cached)
+Module newton._src.geometry.sdf_contact 668b8b6 load on device 'cuda:0' took 1.59 ms  (cached)
+Module narrow_phase_mesh_plane_write_contact_to_reducer_True ca49fa1 load on device 'cuda:0' took 1.80 ms  (cached)
+Module mesh_triangle_contacts_to_reducer_kernel_80756b33 ab0b97d load on device 'cuda:0' took 3.43 ms  (cached)
+Module newton._src.geometry.contact_reduction_global 98b6c91 load on device 'cuda:0' took 2.30 ms  (cached)
+Module export_reduced_contacts_write_contact e63426e load on device 'cuda:0' took 1.78 ms  (cached)
+Module newton._src.geometry.kernels bb6ad79 load on device 'cuda:0' took 2.78 ms  (cached)
+Module newton._src.solvers.style3d.collision.bvh.kernels 13ab458 load on device 'cuda:0' took 3.17 ms  (cached)
+Module newton._src.solvers.style3d.collision.kernels 457c88a load on device 'cuda:0' took 2.48 ms  (cached)
+Module __main__ 48793f9 load on device 'cuda:0' took 1.69 ms  (cached)
+Module newton._src.solvers.style3d.linear_solver e2317d0 load on device 'cuda:0' took 2.18 ms  (cached)
+solver ready: generation 0, 1209 points, device cuda:0
+generation 0 frame 300, last 300 frames 21.8 ms median, 0 grabbed, 56 seam pairs (widest 0.0011 m), edge max 1.17, y 0.302..0.431, moved 5.1e-03 m
+generation 0 frame 600, last 300 frames 22.5 ms median, 0 grabbed, 56 seam pairs (widest 0.0012 m), edge max 1.17, y 0.302..0.423, moved 7.1e-03 m
+generation 0 ended after 19.8 s: no heartbeat for 18 s
+solver ended (no heartbeat for 18 s): 728 frames in 19.8 s = 36.7 frames/s, step median 22.4 ms

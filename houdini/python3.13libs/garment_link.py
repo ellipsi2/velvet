@@ -1,7 +1,7 @@
 """Shared-file link between Houdini and the cloth solver process of Garment Sim, and that process.
 
 Houdini imports this module for the file layout (numpy only).  The Python of the Newton environment runs it:
-    <newton_env>/Scripts/python.exe garment_link.py <prefix> [--idle 25] [--mu 0.45] [--ke 100] [--until-rest]
+    <newton_env>/Scripts/python.exe garment_link.py <prefix> [--idle 25] [--ke 100] [--eps 0.0001] [--until-rest]
 The solver reads <prefix>_<generation>.npz (written by garment_shape: the garment and the body), simulates it with
 Newton's Style3D solver and shares every frame.  Points named in the control file become kinematic and follow their
 targets, at most MAXSTEP per frame.  The seam file names pairs of points that are sewn: each pair is a spring inside
@@ -29,6 +29,11 @@ import os, time
 import numpy as np
 
 MAXG = 512
+# Garment Sim's solver settings (its parameters of the same names), written into each generation's npz; a changed one
+# makes a new generation.  Metres, m/s^2.  MD's names and defaults: Skin Offset 3 mm, collision thickness 1.5 mm a side,
+# ground on, gravity -9800 mm/s^2 (docs/md_comparison.md 333, 604, 261, 484); friction is Newton's single coefficient
+# (MD's static and kinetic avatar friction, 334: its default not checked)
+SETTINGS = {"selfcollide": 0, "skinoffset": 0.003, "thickness": 0.0015, "friction": 0.45, "ground": 1, "groundheight": 0.0, "gravity": -9.81}
 MAXP = 4096                                                 # seam point pairs; more are not sewn (garment_shape warns)
 HDR, CTL, SEW = 16, 8 + MAXG, 4 + 2 * MAXP
 
@@ -117,7 +122,7 @@ def write_generation(ctl, gen):
     ctl[0] += 1
 
 
-def solve(prefix, idle, mu, ke, until_rest=False):
+def solve(prefix, idle, ke, eps, until_rest=False):
     import gc
     import warp as wp
     import newton
@@ -179,6 +184,7 @@ def solve(prefix, idle, mu, ke, until_rest=False):
         solver and graph live in this call only: two models alive in one process break the body contact."""
         with np.load("%s_%d.npz" % (prefix, gen)) as f:
             d = {k: f[k] for k in f.files}
+        cfg = {k: float(d[k]) if k in d else v for k, v in SETTINGS.items()}
         uv, uvidx, tris = d["panel_verts"], d["panel_indices"].copy(), d["indices"].copy()
         t = uv[uvidx]
         neg = ((t[:, 1, 0] - t[:, 0, 0]) * (t[:, 2, 1] - t[:, 0, 1]) - (t[:, 2, 0] - t[:, 0, 0]) * (t[:, 1, 1] - t[:, 0, 1])) < 0
@@ -192,7 +198,7 @@ def solve(prefix, idle, mu, ke, until_rest=False):
             b, pos=wp.vec3(0, 0, 0), rot=wp.quat_identity(), vel=wp.vec3(0, 0, 0),
             panel_verts=uv.tolist(), panel_indices=uvidx.reshape(-1).tolist(),
             vertices=d["vertices"].tolist(), indices=tris.reshape(-1).tolist(),
-            density=0.3, scale=1.0, particle_radius=5.0e-3,
+            density=0.3, scale=1.0, particle_radius=max(cfg["skinoffset"], 1.0e-4),   # Style3D uses it for the body contact only
             tri_aniso_ke=wp.vec3(1.0e2, 1.0e2, 1.0e1), edge_aniso_ke=wp.vec3(2.0e-5, 1.0e-5, 5.0e-6))
         # Houdini winds polygons clockwise seen from outside, Warp counter-clockwise.  On a closed body Newton tells
         # inside from outside by ray parity and the order does not matter; on an open one (an avatar's skin: neck,
@@ -200,13 +206,17 @@ def solve(prefix, idle, mu, ke, until_rest=False):
         # was pushed into the body (za_avatar.out)
         b.add_shape_mesh(body=b.add_body(), xform=wp.transform(p=wp.vec3(0, 0, 0), q=wp.quat_identity()),
                          mesh=newton.Mesh(d["body_vertices"], d["body_indices"][:, [0, 2, 1]].reshape(-1)))
+        if cfg["ground"]:
+            b.add_ground_plane(height=cfg["groundheight"])
         model = b.finalize()
-        model.soft_contact_ke, model.soft_contact_kd, model.soft_contact_mu = ke, 1.0e-5, mu
-        model.shape_material_mu.fill_(mu)
-        model.set_gravity((0.0, -9.81, 0.0))
+        model.soft_contact_ke, model.soft_contact_kd, model.soft_contact_mu = ke, 1.0e-5, cfg["friction"]
+        model.shape_material_mu.fill_(cfg["friction"])      # Newton mixes sqrt(mu * shape mu): this keeps it mu
+        model.set_gravity((0.0, cfg["gravity"], 0.0))
         solver = newton.solvers.SolverStyle3D(model=model, config=newton.solvers.SolverStyle3D.Config(iterations=4))
         col = solver.collision
-        if not int(d.get("selfcollide", 1)):                # cloth against cloth off, the body contact stays
+        col.radius = cfg["thickness"]                       # a side: two layers keep twice this apart
+        col.friction_epsilon = eps
+        if not cfg["selfcollide"]:                # cloth against cloth off, the body contact stays
             col.stiff_vf = col.stiff_ee = col.stiff_ef = 0.0
         pa, pb = wp.zeros(MAXP, dtype=wp.int32), wp.zeros(MAXP, dtype=wp.int32)
         count, length = wp.zeros(1, dtype=wp.int32), wp.full(MAXP, 1.0e9, dtype=float)
@@ -301,11 +311,12 @@ def solve(prefix, idle, mu, ke, until_rest=False):
             gate = gate - 1 if gate > 0 and widest > CLOSED else 0
             if (gate == 0) != gravity:
                 gravity = gate == 0
-                model.set_gravity((0.0, -9.81 if gravity else 0.0, 0.0))
+                model.set_gravity((0.0, cfg["gravity"] if gravity else 0.0, 0.0))
             wp.capture_launch(cap.graph)
             Q = s0.particle_q.numpy()
             ms = (time.perf_counter() - t0) * 1000
-            still = still + 1 if gate == 0 and float(np.abs(Q - P).max()) < REST else 0
+            motion = float(np.abs(Q - P).max())
+            still = still + 1 if gate == 0 and motion < REST else 0
             P = Q
             edge = np.linalg.norm(P[tris] - P[np.roll(tris, 1, axis=1)], axis=2) / np.maximum(rest, 1e-9)
             frame += 1
@@ -316,8 +327,8 @@ def solve(prefix, idle, mu, ke, until_rest=False):
             state["frames"] += 1
             state["times"].append(ms)
             if frame % 300 == 0:
-                print("generation %d frame %d, last 300 frames %.1f ms median, %d grabbed, %d seam pairs (widest %.4f m), edge max %.2f, y %.3f..%.3f" % (
-                    gen, frame, float(np.median(state["times"][-300:])), len(grab), len(pairs), widest, edge.max(), P[:, 1].min(), P[:, 1].max()), flush=True)
+                print("generation %d frame %d, last 300 frames %.1f ms median, %d grabbed, %d seam pairs (widest %.4f m), edge max %.2f, y %.3f..%.3f, moved %.1e m" % (
+                    gen, frame, float(np.median(state["times"][-300:])), len(grab), len(pairs), widest, edge.max(), P[:, 1].min(), P[:, 1].max(), motion), flush=True)
             spare = 1.0 / FPS - (time.perf_counter() - t0)   # no faster than the display: the GPU is shared with Houdini
             if spare > 0:
                 time.sleep(spare)
@@ -345,9 +356,10 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("prefix")
     ap.add_argument("--idle", type=float, default=25.0)
-    ap.add_argument("--mu", type=float, default=0.45)
     ap.add_argument("--ke", type=float, default=100.0)   # contact stiffness: at 10 (Newton's example) the cloth sank up to 15 mm into the body (zs_contact.out)
+    ap.add_argument("--eps", type=float, default=1.0e-4)  # m/s: slower sliding meets a friction that grows with the speed; at
+    # Newton's 1e-2 cloth on the ground crept on at 0.1 mm a frame and never came to rest (zc_ground*.out)
     ap.add_argument("--until-rest", action="store_true")
     a = ap.parse_args()
-    solve(a.prefix, a.idle, a.mu, a.ke, a.until_rest)
+    solve(a.prefix, a.idle, a.ke, a.eps, a.until_rest)
     os._exit(0)                                             # skip the interpreter's teardown of Warp and CUDA (2 to 10 s)

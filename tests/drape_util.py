@@ -37,7 +37,7 @@ def solve_until_rest(sim, idle=60):
     info = gs._gather(sim.node("start_from_last").geometry(), sim.node("body_triangles").geometry(), sim)
     prefix = os.path.join(tempfile.mkdtemp(prefix="velvet_drape_"), "s").replace("\\", "/")
     np.savez(prefix + "_0.npz", vertices=info["P"], indices=info["tris"], panel_verts=info["uv"], panel_indices=info["tris"],
-             body_vertices=info["bodyP"], body_indices=info["bodytris"], selfcollide=info["selfcollide"])
+             body_vertices=info["bodyP"], body_indices=info["bodytris"], **info["settings"])
     ctl, tgt, sew = gl.control(prefix, create=True)
     gl.write_sew(sew, info["pairs"], 0)
     gl.write_generation(ctl, 0)
@@ -73,4 +73,4 @@ def measure(info, P, body):
     sd = signed_distance(P, body)
     return {"gap": float(np.linalg.norm(P[pairs[:, 0]] - P[pairs[:, 1]], axis=1).max()) if len(pairs) else 0.0,
             "stretch": float((np.linalg.norm(P[tris] - P[np.roll(tris, 1, axis=1)], axis=2) / np.maximum(rest, 1e-9)).max()),
-            "inside": int((sd < -0.001).sum()), "deepest": float(max(0.0, -sd.min())), "moved": float(np.linalg.norm(P - info["P"], axis=1).max())}
+            "inside": int((sd < -0.001).sum()), "deepest": float(max(0.0, -sd.min())), "nearest": float(sd.min()), "moved": float(np.linalg.norm(P - info["P"], axis=1).max())}

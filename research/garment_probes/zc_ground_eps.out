@@ -1,0 +1,15 @@
+Setting breakpad minidump AppID = 502570
+SteamInternal_SetMinidumpSteamID:  Caching Steam ID:  76561198063657916 [API loaded no]
+== eps 0.001 {'selfcollide': 0, 'skinoffset': 0.003, 'thickness': 0.0015, 'friction': 0.45, 'ground': 1, 'groundheight': 0.3, 'gravity': -9.81} (22.5 s)
+solver ready: generation 0, 1209 points, device cuda:0
+generation 0 frame 300, last 300 frames 7.9 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.05, y 0.965..1.287, moved 5.6e-02 m
+generation 0 frame 600, last 300 frames 8.1 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.07, y 0.302..0.392, moved 6.7e-04 m
+generation 0 frame 900, last 300 frames 8.0 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.05, y 0.302..0.391, moved 9.4e-05 m
+generation 0 ended after 19.8 s: no heartbeat for 18 s
+solver ended (no heartbeat for 18 s): 1051 frames in 19.8 s = 53.0 frames/s, step median 8.0 ms
+== eps 0.0001 {'selfcollide': 0, 'skinoffset': 0.003, 'thickness': 0.0015, 'friction': 0.45, 'ground': 1, 'groundheight': 0.3, 'gravity': -9.81} (17.4 s)
+solver ready: generation 0, 1209 points, device cuda:0
+generation 0 frame 300, last 300 frames 7.9 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.24, y 0.269..0.455, moved 6.8e-02 m
+generation 0 frame 600, last 300 frames 8.1 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.09, y 0.302..0.392, moved 2.4e-04 m
+generation 0 ended after 14.8 s: at rest
+solver ended (at rest): 756 frames in 14.8 s = 51.1 frames/s, step median 8.1 ms

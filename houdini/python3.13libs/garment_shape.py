@@ -69,7 +69,7 @@ def cook(py):
     geo, asset = py.geometry(), py.parent()
     asset.evalParm("seq")                                  # the timer changes this parameter to ask for a cook
     S = session(asset)
-    selfcollide = asset.evalParm("selfcollide")
+    settings = solver_settings(asset)
     if S is None:
         kept = asset.parm("shape_kept").evalAsGeometry()
         if kept is None:
@@ -78,7 +78,7 @@ def cook(py):
             raise hou.NodeWarning("The panels changed after the last simulation: this is the new mesh on the old shape. Press Simulate.")
         return
     n = geo.intrinsicValue("pointcount")
-    if S.dirty or selfcollide != S.selfcollide:
+    if S.dirty or settings != S.settings:
         S.dirty = False
         try:
             info = _gather(geo, py.inputs()[1].geometry(), asset)
@@ -127,6 +127,11 @@ def _triangles(geo, what):
     return np.frombuffer(geo.pointFloatAttribValuesAsString("P"), dtype=np.float32).reshape(-1, 3), tri
 
 
+def solver_settings(node):
+    """Garment Sim's solver settings, as garment_link.SETTINGS names them."""
+    return {k: node.evalParm(k) for k in garment_link.SETTINGS}
+
+
 def _gather(geo, body, node):
     """What the solver needs of Garment Sim's panels (unwelded: one pattern position per point) and body."""
     P, tris = _triangles(geo, "garment")
@@ -142,10 +147,10 @@ def _gather(geo, body, node):
         for p, q in zip(a.points(), b.points()):           # ordered groups: the k-th point of one edge is sewn to the k-th of the other
             pairs.append((p.number(), q.number())); seam_of.append(i)
     pairs = np.array(pairs, dtype=np.int32).reshape(-1, 2)
-    selfcollide = node.evalParm("selfcollide")
+    settings = solver_settings(node)
     return {"P": P.copy(), "tris": tris, "uv": uv.copy(), "bodyP": bodyP, "bodytris": bodytris, "pairs": pairs,
-            "seam_of": np.array(seam_of, dtype=np.int32), "selfcollide": selfcollide, "seamkey": zlib.crc32(pairs.tobytes()),
-            "key": "%d %08x %08x %d %08x %d" % (len(P), zlib.crc32(uv.tobytes()), zlib.crc32(tris.tobytes()), len(bodyP), zlib.crc32(bodyP.tobytes()), selfcollide)}
+            "seam_of": np.array(seam_of, dtype=np.int32), "settings": settings, "seamkey": zlib.crc32(pairs.tobytes()),
+            "key": "%d %08x %08x %d %08x %s" % (len(P), zlib.crc32(uv.tobytes()), zlib.crc32(tris.tobytes()), len(bodyP), zlib.crc32(bodyP.tobytes()), sorted(settings.items()))}
 
 
 def _sew(S, info):
@@ -169,10 +174,10 @@ def _generation(S, info, geo, first=False):
             pass
     S.gen += 0 if first else 1
     np.savez("%s_%d.npz" % (S.prefix, S.gen), vertices=info["P"], indices=info["tris"], panel_verts=info["uv"], panel_indices=info["tris"],
-             body_vertices=info["bodyP"], body_indices=info["bodytris"], selfcollide=info["selfcollide"])
+             body_vertices=info["bodyP"], body_indices=info["bodytris"], **info["settings"])
     S.mesh = hou.Geometry()
     S.mesh.merge(geo)
-    S.key, S.selfcollide, S.P, S.client, S.seen, S.ngrab = info["key"], info["selfcollide"], info["P"], None, -1, 0
+    S.key, S.settings, S.P, S.client, S.seen, S.ngrab = info["key"], info["settings"], info["P"], None, -1, 0
     _sew(S, info)
     garment_link.write_generation(S.ctl, S.gen)
     S.asked = time.perf_counter()
@@ -184,7 +189,7 @@ class _Session(object):
         self.client = self.error = self.ready = self.timer = self.mesh = self.key = self.seamkey = self.asked = self.waiting = None
         self.events = collections.deque(maxlen=400)        # (time, what): what was sent to the solver and when it showed (for measuring)
         self.cooks = self.draws = self.ngrab = self.gen = self.dropped = self.sews = 0
-        self.seen, self.dirty, self.resting, self.selfcollide = -1, False, False, 1
+        self.seen, self.dirty, self.resting, self.settings = -1, False, False, None
         self.builds = []                                   # seconds from asking for a generation to its first frame
         self.log = collections.deque(maxlen=200000)        # (time, solver frame, cooks, redraws, grabbed, edge max * 1000, step us)
 
