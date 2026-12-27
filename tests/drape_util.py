@@ -32,10 +32,11 @@ def avatar_skin(parent):
     return skin
 
 
-def solve_until_rest(sim, idle=60, on_line=None):
+def solve_until_rest(sim, idle=60, on_line=None, trace=False):
     """-> (info of _gather, positions (N,3) of the last frame, hdr of that frame, the solver's last line).
     on_line(line, prefix, ctl): called with each line the solver prints, as it prints it; it may send requests to
-    the running solver (garment_link.write_reset)."""
+    the running solver (garment_link.write_reset, garment_link.send).  trace: the solver prints a line for every
+    frame in which points are grabbed."""
     info = gs._gather(sim.node("start_from_last").geometry(), sim.node("body_triangles").geometry(), sim)
     prefix = os.path.join(tempfile.mkdtemp(prefix="velvet_drape_"), "s").replace("\\", "/")
     np.savez(prefix + "_0.npz", vertices=info["P"], indices=info["tris"], panel_verts=info["uv"], panel_indices=info["tris"],
@@ -45,7 +46,7 @@ def solve_until_rest(sim, idle=60, on_line=None):
     gl.write_generation(ctl, 0)
     ctl.flush(); sew.flush()
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith("PYTHON")}   # as garment_shape.start
-    cmd = [gs.python_exe(), gl.__file__, prefix, "--until-rest", "--idle", str(idle)]
+    cmd = [gs.python_exe(), gl.__file__, prefix, "--until-rest", "--idle", str(idle)] + (["--trace"] if trace else [])
     if on_line is None:
         run = subprocess.run(cmd, env=env, capture_output=True, text=True, creationflags=subprocess.CREATE_NO_WINDOW)
         out = run.stdout + run.stderr

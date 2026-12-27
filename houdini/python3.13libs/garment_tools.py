@@ -508,10 +508,44 @@ def build_hdas():
         help="The garment goes back to its arrangement (the first input, as before simulation), at rest. A running simulation goes on from there; the selected panels alone: the arrangement tool's right mouse button menu."))
     ptg.append(hou.ButtonParmTemplate(
         "shape", "Drag Cloth in Viewport", script_callback="import garment_shape; garment_shape.shape(kwargs['node'])",
+        script_callback_language=hou.scriptLanguage.Python, join_with_next=True,
+        help="Starts the cloth solver (if it is not running) and enters the 3D tool: press on the cloth in the garment view and drag (Quick / Advanced Pinch below)."))
+    ptg.append(hou.ButtonParmTemplate(
+        "selectmove", "Select/Move in Viewport", script_callback="import garment_shape; garment_shape.shape(kwargs['node'], simulate=False)",
         script_callback_language=hou.scriptLanguage.Python,
-        help="Enters the drag tool: press on the cloth in the garment view and drag."))
-    ptg.append(hou.FloatParmTemplate("radius", "Grab Radius", 1, default_value=(0.03,), min=0.005, max=0.2,
-                                     help="The points within this distance (metres) of the pressed point are grabbed."))
+        help="Enters the 3D tool as the simulation is (MD: Select/Move). Simulation off: click a panel (Shift: more) and drag the gizmo to move or turn it; "
+             "the move is stored in Garment Arrange (Direct Positioning) and in the kept shape, one undo step. Simulation on: drag the cloth. "
+             "Keys: Q / W / E Divided Gizmo select / move / rotate, + / - / = gizmo size, Space simulate on / off. Right mouse button: menu."))
+    pinch = hou.FolderParmTemplate("pinch", "Pinch", folder_type=hou.folderType.Simple)
+    pinch.addParmTemplate(hou.StringParmTemplate("pinchmode", "Pinch", 1, default_value=("advanced",), menu_items=("quick", "advanced"),
+                                                 menu_labels=("Quick Pinch", "Advanced Pinch"), help=
+                                                 "Quick Pinch pulls the one point nearest the pointer. Advanced Pinch pulls the points within Grab Radius with a soft selection: Falloff, Strength, Distance, Selected Panels Only."))
+    pinch.addParmTemplate(hou.FloatParmTemplate("grabradius", "Grab Radius", 1, default_value=(0.05,), min=0.005, max=0.5, disable_when='{ pinchmode == "quick" }',
+                                                help="Advanced Pinch: the points within this distance (metres) of the pressed point are pulled; the weight falls off to 0 at this distance."))
+    pinch.addParmTemplate(hou.StringParmTemplate("falloff", "Falloff", 1, default_value=("smooth",), menu_items=("smooth", "linear", "bell", "constant"),
+                                                 menu_labels=("Smooth", "Linear", "Bell", "Constant"), disable_when='{ pinchmode == "quick" }',
+                                                 help="How the weight falls off with the distance d / Grab Radius = t: Smooth 1 - (3t² - 2t³), Linear 1 - t, Bell exp(-t² / (2 x 0.35²)), Constant 1."))
+    pinch.addParmTemplate(hou.FloatParmTemplate("pinchstrength", "Strength", 1, default_value=(1.0,), min=0.01, max=1.0, min_is_strict=True, max_is_strict=True,
+                                                disable_when='{ pinchmode == "quick" }',
+                                                help="Weight at the pressed point (the falloff multiplies it). A point of weight 1 follows the pointer exactly; one of weight w moves w times as far and stays simulated, pulled as hard as w."))
+    pinch.addParmTemplate(hou.StringParmTemplate("pinchdist", "Distance", 1, default_value=("surface",), menu_items=("surface", "straight"),
+                                                 menu_labels=("Along the Surface", "Straight"), disable_when='{ pinchmode == "quick" }',
+                                                 help="Along the Surface: measured along the cloth (across seams), so a layer or panel that lies near but is not joined there is not pulled. Straight: the distance in space."))
+    pinch.addParmTemplate(hou.ToggleParmTemplate("pinchselectedonly", "Selected Panels Only", default_value=False, disable_when='{ pinchmode == "quick" }',
+                                                 help="Pull only points of the selected panels (the pressed panel when none is selected); the panels sewn to them and other layers stay simulated."))
+    ptg.append(pinch)
+    gizmo = hou.FolderParmTemplate("gizmo", "Gizmo", folder_type=hou.folderType.Simple)
+    gizmo.addParmTemplate(hou.StringParmTemplate("gizmomode", "Gizmo", 1, default_value=("unified",), menu_items=("unified", "divided"),
+                                                 menu_labels=("Unified Gizmo", "Divided Gizmo"),
+                                                 help="Unified: arrows (move along an axis), squares (move in a plane) and rings (turn) together. Divided: one kind at a time, Divided Tool (Q / W / E)."))
+    gizmo.addParmTemplate(hou.StringParmTemplate("gizmotool", "Divided Tool", 1, default_value=("move",), menu_items=("select", "move", "rotate"),
+                                                 menu_labels=("Select (Q)", "Move (W)", "Rotate (E)"), disable_when='{ gizmomode == "unified" }'))
+    gizmo.addParmTemplate(hou.StringParmTemplate("gizmoaxis", "Gizmo Axis", 1, default_value=("world",), menu_items=("local", "world", "screen"),
+                                                 menu_labels=("Local", "World", "Screen"),
+                                                 help="Local: the selected panel's own pattern x, y and outer side. World: X, Y, Z. Screen: the view's right, up and depth."))
+    gizmo.addParmTemplate(hou.FloatParmTemplate("gizmoscale", "Gizmo Scale", 1, default_value=(1.0,), min=0.2, max=5.0,
+                                                help="Size of the gizmo on the screen (1: 100 pixels arrows). Keys + / - / =."))
+    ptg.append(gizmo)
     ptg.append(hou.ToggleParmTemplate("selfcollide", "Cloth Against Cloth", default_value=False,
                                       help="Collisions of the cloth with itself, for layered garments. It doubles the time of a step (5.3k points: 24 instead of 13 ms) and leaves the seams up to 5 mm open. The body is always collided with."))
     D = garment_link.SETTINGS

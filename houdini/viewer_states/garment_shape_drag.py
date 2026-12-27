@@ -1,107 +1,467 @@
-"""Viewer state of the Garment Sim asset (a file state, registered from HOUDINI_PATH/viewer_states).
+"""Viewer state of the Garment Sim asset (a file state, registered from HOUDINI_PATH/viewer_states): MD's Select/Move
+in the 3D window.
 
-Press Drag Cloth in Viewport on a Garment Sim node.  The cloth solver starts if it is not running (a few seconds);
-then press on the cloth and drag: the points within Grab Radius of the pressed point follow the pointer in the view
-plane, the rest of the garment is simulated.  Release to let go.  Leaving the tool (Esc, or another tool) leaves the
-solver running.  Every press answers: the cloth moves, or a message says why it did not."""
+Simulation on (Drag Cloth in Viewport, or Space here): press on the cloth and drag; the cloth follows the pointer in
+the view plane, the rest of the garment is simulated (garment_shape.pinch):
+  - Quick Pinch: the one point nearest the pointer is pulled.
+  - Advanced Pinch with Soft Selection: the points within Grab Radius, measured along the cloth (surface) or straight,
+    of the pressed panel (or the selected panels) only if asked, each pulled as far as its weight: Pinch Strength
+    times the falloff (smooth, linear, bell, constant) of its distance.  Points of weight 1 follow the pointer
+    exactly, the others stay simulated and are pulled as hard as their weight.
+  Release to let go.  Every press answers: the cloth moves, or a message says why it did not.
+Simulation off (Select/Move in Viewport, or Space again): click a panel to select it (Shift+click: more panels, Esc:
+none).  A gizmo shows at the selection: drag an arrow to move along it, a yellow square to move in its plane, a ring
+to turn about its axis.  Release: the panels stay there; the move is stored in the Garment Arrange node that feeds
+Garment Sim (Direct Positioning of each panel) and made on the kept (draped) shape too, as one undo step.
+  - Unified Gizmo shows arrows, squares and rings together; Divided Gizmo (Q Select, W Move, E Rotate) one kind.
+  - Gizmo Axis: Local (the panel's own pattern x, y and outer side), World, or Screen (the view's right, up, depth).
+  - Gizmo Scale: + bigger, - smaller, = back to 1.
+Right mouse button: the same as a menu, Quick / Advanced Pinch and Simulate.  The settings are Garment Sim's
+parameters (Pinch and Gizmo)."""
 import time
 
 import numpy as np
 import hou
+import garment_gizmo as gz
 import garment_link, garment_shape
 
 NAME = garment_shape.STATE
+MENU = NAME + "_menu"
+ICON = garment_shape.ICON
+LINES = (("selected", (1.0, 0.95, 0.2), 2.0), ("moving", (0.2, 1.0, 1.0), 1.5), ("g0", gz.COLORS["0"], 3.0), ("g1", gz.COLORS["1"], 3.0),
+         ("g2", gz.COLORS["2"], 3.0), ("gp", gz.COLORS["p"], 3.0), ("gactive", gz.COLORS["active"], 5.0))
+KEYS = {"q": "select", "w": "move", "e": "rotate"}
+BIGGER, SMALLER, RESET = ("+", "shift+=", "shift++", "plus", "numpad+", "kp+"), ("-", "minus", "numpad-", "kp-"), ("=", "equal")
+
+
+def _lines(polys):
+    g = hou.Geometry()
+    for pts in polys:
+        poly = g.createPolygon(is_closed=False)
+        for p in g.createPoints([tuple(float(c) for c in q) for q in pts]):
+            poly.addVertex(p)
+    return g
 
 
 class State(object):
     def __init__(self, state_name, scene_viewer):
         self.state_name, self.scene_viewer = state_name, scene_viewer
-        self.node, self.idx, self.drag_end = None, None, 0.0
+        self.node, self.idx, self.drag_end, self.acted = None, None, 0.0, 0.0
+        self.selected, self.gdrag, self.hot, self.view, self.cache = [], None, None, np.array([0.0, 0.0, -1.0]), None
+        self.draw = {}
+        for key, color, width in LINES:
+            d = hou.GeometryDrawable(scene_viewer, hou.drawableGeometryType.Line, "%s_%s" % (state_name, key), hou.Geometry())
+            d.setParams({"color1": hou.Vector4(tuple(color) + (1.0,)), "line_width": width})
+            self.draw[key] = d
+        d = hou.GeometryDrawable(scene_viewer, hou.drawableGeometryType.Point, state_name + "_pinch", hou.Geometry())
+        d.setParams({"color1": hou.Vector4(1.0, 0.55, 0.1, 1.0), "radius": 4.0})
+        self.draw["pinch"] = d
 
     def _say(self, short, detail=None):
-        self.scene_viewer.flashMessage(garment_shape.ICON, short, 4.0)
-        self.scene_viewer.setPromptMessage("Drag Cloth: " + (detail or short))
+        self.scene_viewer.flashMessage(ICON, short, 4.0)
+        self.scene_viewer.setPromptMessage("Select/Move: " + (detail or short))
 
     # ---- lifecycle
     def onEnter(self, kwargs):
         self._begin(kwargs["node"])
 
     def onGenerate(self, kwargs):
-        # entered by name (the node's Drag Cloth in Viewport button): in a pinned viewer the current node is the
-        # display node, so the button passes the node in a session variable
+        # entered by name (the node's Drag Cloth / Select/Move in Viewport button): in a pinned viewer the current node
+        # is the display node, so the button passes the node in a session variable
         node = hou.node(getattr(hou.session, "_garment_shape_node", "") or "") or self.scene_viewer.currentNode()
         self._begin(node if node is not None and node.type().name() == garment_shape.SIM else None)
 
     def _begin(self, node):
-        self.node, self.idx = node, None
+        self.node, self.idx, self.selected, self.gdrag, self.hot, self.cache = node, None, [], None, None, None
         if node is None:
-            self._say("No garment node", "select a Garment Sim node and press its Drag Cloth in Viewport button")
+            self._say("No garment node", "select a Garment Sim node and press its Drag Cloth or Select/Move in Viewport button")
+            return
+        for d in self.draw.values():
+            d.show(True)
+        if self._simulating():
+            self._say("Drag the cloth", "the simulation runs: press on the cloth and drag (%s Pinch).  Space: simulation off" % self._parm("pinchmode").title())
         else:
-            garment_shape.start(node)
+            self._say("Click a panel", "simulation off: click a panel (Shift: more), then drag the gizmo.  Q / W / E Select / Move / Rotate, "
+                                       "+ / - / = gizmo size, Space: simulate, right mouse button: menu")
+        self._update()
+
+    def onExit(self, kwargs):
+        for d in self.draw.values():
+            d.show(False)
 
     def onDraw(self, kwargs):
-        S = garment_shape.session(self.node)
+        handle = kwargs["draw_handle"]
+        for d in self.draw.values():
+            d.draw(handle)
+        S = garment_shape.session(self.node) if self.node is not None else None
         if S is not None:
             S.draws += 1
 
-    # ---- dragging
+    def _simulating(self):
+        return self.node is not None and garment_shape.session(self.node) is not None
+
+    def _parm(self, name):
+        return self.node.evalParm(name)
+
+    def _set(self, name, value):
+        with hou.undos.disabler():                         # tool settings: the undo steps stay the moves
+            self.node.parm(name).set(value)
+        self.cache = None
+
+    # ---- mouse
     def onMouseEvent(self, kwargs):
         ev = kwargs["ui_event"]
-        reason = ev.reason()
+        if self.node is None:
+            return False
+        if self._simulating():
+            return self._pinch_event(ev, ev.reason())
+        return self._select_event(ev, ev.reason())
+
+    def _pinch_event(self, ev, reason):
         if reason == hou.uiEventReason.Located:
             return False
         press = reason in (hou.uiEventReason.Start, hou.uiEventReason.Picked)
         if reason == hou.uiEventReason.Picked and time.monotonic() - self.drag_end < 0.3:
             return False                                    # the Picked that can follow the end of a drag
-        S = garment_shape.session(self.node) if self.node is not None else None
-        if S is None or S.client is None:
+        S = garment_shape.session(self.node)
+        if S.client is None:
             if press:
-                if S is None:
-                    garment_shape.start(self.node)
-                else:
-                    self._say("Still starting...", "the cloth solver is still starting")
+                self._say("Still starting...", "the cloth solver is still starting")
             return False
         garment_shape._tick()                               # keep frames coming while the button is down
-        if garment_shape.session(self.node) is None:        # the tick ended the session (the solver stopped)
+        S = garment_shape.session(self.node)
+        if S is None:                                       # the tick ended the session (the solver stopped)
             return False
         origin, direction = ev.ray()
         if press:
             p, nrm, uvw = hou.Vector3(), hou.Vector3(), hou.Vector3()
-            if self.node.geometry().intersect(origin, direction, p, nrm, uvw) < 0:
+            tri = self.node.geometry().intersect(origin, direction, p, nrm, uvw)
+            if tri < 0 or S.tris is None or tri >= len(S.tris):
                 self._say("No cloth there", "press on the cloth and drag")
                 return False
             if reason == hou.uiEventReason.Picked:          # a click without a drag
                 self._say("Press and drag", "hold the button on the cloth and move the pointer")
                 return False
-            hit = np.array(p, dtype=np.float32)
-            dist = np.linalg.norm(S.P - hit, axis=1)
-            idx = np.argsort(dist)[:garment_link.MAXG]
-            idx = np.sort(idx[dist[idx] < self.node.evalParm("radius")]).astype(np.int32)
+            hit = np.array(p, dtype=float)
+            st = garment_shape.pinch_settings(self.node)
+            idx, w = garment_shape.pinch(S.P, S.tris, S.pairs, S.patch, hit, tri, st, self.selected or None)
             if not len(idx):
-                self._say("No cloth there", "press on the cloth and drag")
+                self._say("Nothing to pull", "Selected Panels Only: no point of %s within Grab Radius" % (", ".join(self.selected) or "the pressed panel"))
                 return False
-            self.idx, self.off, self.plane, self.gen = idx, S.P[idx] - hit, (hou.Vector3(p), hou.Vector3(direction)), S.gen
+            self.idx, self.w, self.P0 = idx, w, np.array(S.P[idx], dtype=float)
+            self.plane, self.gen, self.hit = (hou.Vector3(p), hou.Vector3(direction)), S.gen, hit
             S.ngrab = len(idx)
-            S.client.send(idx, S.P[idx])
+            S.client.send(idx, self.P0, w)
+            self.draw["pinch"].setGeometry(self._points(self.P0))
+            self._say("%s Pinch: %d points" % (st["mode"].title(), len(idx)), "%s Pinch: %d points%s" % (
+                st["mode"].title(), len(idx), "" if st["mode"] == "quick" else ", %s falloff over %.0f mm %s, strength %.2f%s" % (
+                    st["falloff"], st["radius"] * 1000, "along the cloth" if st["dist"] == "surface" else "straight", st["strength"],
+                    ", selected panels only" if st["only"] else "")))
             return True
         if self.idx is None:
             return False
         if S.gen != self.gen:                               # the mesh was replaced during the drag: these point numbers are gone
-            self.idx, S.ngrab, self.drag_end = None, 0, time.monotonic()
+            self._release(S)
             return False
         if reason == hou.uiEventReason.Active:              # dragging: move the grabbed patch in the view plane
-            q = hou.hmath.intersectPlane(self.plane[0], self.plane[1], origin, direction)
-            S.client.send(self.idx, np.array(q, dtype=np.float32) + self.off)
+            q = np.array(hou.hmath.intersectPlane(self.plane[0], self.plane[1], origin, direction), dtype=float)
+            targets = garment_shape.pinch_targets(self.P0, self.w, q - self.hit)
+            S.client.send(self.idx, targets, self.w)
+            self.draw["pinch"].setGeometry(self._points(targets))
             return True
         if reason == hou.uiEventReason.Changed:             # button released
             S.client.send([], [])
-            self.idx, S.ngrab, self.drag_end = None, 0, time.monotonic()
+            self._release(S)
             return True
         return False
 
+    def _release(self, S):
+        self.idx, S.ngrab, self.drag_end = None, 0, time.monotonic()
+        self.draw["pinch"].setGeometry(hou.Geometry())
+
+    @staticmethod
+    def _points(P):
+        g = hou.Geometry()
+        g.createPoints([tuple(float(c) for c in q) for q in P])
+        return g
+
+    # ---- simulation off: select panels, move and turn them with the gizmo
+    @staticmethod
+    def _shift(ev):
+        try:
+            return bool(ev.device().isShiftKey())
+        except AttributeError:
+            return False
+
+    def _panel_at(self, ev):
+        origin, direction = ev.ray()
+        geo = self.node.geometry()
+        p, n, uvw = hou.Vector3(), hou.Vector3(), hou.Vector3()
+        prim = geo.intersect(origin, direction, p, n, uvw) if geo is not None else -1
+        return geo.prim(prim).attribValue("panel") if prim >= 0 and geo.findPrimAttrib("panel") else None
+
+    def _project(self, q):
+        return tuple(self.scene_viewer.curViewport().mapToScreen(hou.Vector3(*(float(c) for c in q))))[:2]
+
+    def _shown(self):
+        """(positions (N,3), panel name per point) of the garment as the view shows it."""
+        geo = self.node.geometry()
+        P = np.frombuffer(geo.pointFloatAttribValuesAsString("P"), dtype=np.float32).reshape(-1, 3).astype(float)
+        names = np.array(geo.pointStringAttribValues("patch")) if geo.findPointAttrib("patch") else np.full(len(P), "")
+        return P, names
+
+    def _frame(self):
+        """(pivot, axes rows) of the gizmo for the selected panels: the middle of their bounding box; the axes of the
+        Gizmo Axis setting."""
+        key = (tuple(self.selected), self.node.cookCount(), self._parm("gizmoaxis"), tuple(np.round(self.view, 6)))
+        if self.cache is not None and self.cache[0] == key:
+            return self.cache[1]
+        P, names = self._shown()
+        sel = np.isin(names, self.selected)
+        if not sel.any():
+            return None
+        pivot = (P[sel].min(axis=0) + P[sel].max(axis=0)) / 2
+        mode = self._parm("gizmoaxis")
+        if mode == "screen":
+            axes = gz.screen_axes(self._project, pivot, self.view)
+        elif mode == "local":
+            f = garment_shape.panel_frame_now(self.node, self.selected[-1])
+            arr = garment_shape.arrange_of(self.node) if f is None else None
+            if f is None and arr is not None:
+                import garment_arrange
+                f = garment_arrange.panel_frame(arr, self.selected[-1])
+            axes = np.eye(3) if f is None else np.asarray(f[1], dtype=float)
+        else:
+            axes = np.eye(3)
+        self.cache = (key, (pivot, axes))
+        return pivot, axes
+
+    def _gizmo(self):
+        """(parts {name: polyline}, pivot, axes, arrow length, pick tolerance) of the gizmo as drawn now, or None."""
+        if not self.selected:
+            return None
+        f = self._frame()
+        if f is None:
+            return None
+        pivot, axes = f
+        R, t = (self.gdrag["R"], self.gdrag["t"]) if self.gdrag is not None else (np.eye(3), np.zeros(3))
+        if self.gdrag is not None:                          # the gizmo goes with the panels while they are dragged
+            pivot = pivot + t
+            if self._parm("gizmoaxis") == "local":
+                axes = axes @ R.T
+        scale = self._parm("gizmoscale")
+        L = gz.length(scale, gz.pixels_per_metre(self._project, pivot, self.view))
+        kinds = gz.parts_shown(self._parm("gizmomode"), self._parm("gizmotool"))
+        return gz.parts(pivot, axes, L, kinds), pivot, axes, L, gz.PICK * scale
+
+    def _mouse(self, ev, pivot):
+        """The pointer on the screen: where its ray passes the pivot's depth, projected (the gizmo's own space)."""
+        o, d = (np.array(v, dtype=float) for v in ev.ray())
+        return self._project(o + d * ((pivot - o) @ d) / (d @ d))
+
+    def _select_event(self, ev, reason):
+        o, d = (np.array(v, dtype=float) for v in ev.ray())
+        if np.linalg.norm(d) > 0:
+            self.view = d / np.linalg.norm(d)
+        R_ = hou.uiEventReason
+        if reason == R_.Located:
+            g = self._gizmo()
+            hot = gz.hit(g[0], self._project, self._mouse(ev, g[1]), g[4]) if g else None
+            self.hot = hot
+            self._update()
+            return False
+        if reason == R_.Active and self.gdrag is not None:
+            got = gz.drag(self.gdrag["part"], self.gdrag["pivot"], self.gdrag["axes"], self.gdrag["ray0"], (o, d))
+            if got is not None:
+                self.gdrag["R"], self.gdrag["t"] = got
+            self._update()
+            return True
+        if reason == R_.Changed:
+            self.drag_end = time.monotonic()
+            if self.gdrag is not None:
+                self._commit()
+                return True
+            return False
+        if reason not in (R_.Start, R_.Picked):
+            return False
+        now = time.monotonic()
+        if now - self.acted < 0.3 or (reason == R_.Picked and now - self.drag_end < 0.3):
+            return True                                     # one action per click (Start, then Picked)
+        self.acted = now
+        g = self._gizmo()
+        part = gz.hit(g[0], self._project, self._mouse(ev, g[1]), g[4]) if g else None
+        if part is not None and reason == R_.Start:         # press on the gizmo: drag it
+            pivot, axes = self._frame()
+            self.gdrag = {"part": part, "pivot": pivot, "axes": axes, "ray0": (o, d), "R": np.eye(3), "t": np.zeros(3)}
+            self.hot = part
+            self._update()
+            return True
+        if part is not None:
+            return True
+        panel = self._panel_at(ev)
+        if panel is not None and self._shift(ev):
+            if panel in self.selected:
+                self.selected.remove(panel)
+            else:
+                self.selected.append(panel)
+        elif panel is not None:
+            self.selected = [panel]
+        else:
+            self.selected = []
+        self.cache = None
+        self._say("%d selected" % len(self.selected) if self.selected else "Nothing selected",
+                  ("%s: drag the gizmo (arrows move, squares move in a plane, rings turn).  Q / W / E, + / - / =, right mouse button: menu"
+                   % ", ".join(self.selected)) if self.selected else "click a panel (Shift: more)")
+        self._update()
+        return True
+
+    def _commit(self):
+        g, self.gdrag = self.gdrag, None
+        moved = np.linalg.norm(g["t"]) > 1e-7 or np.abs(g["R"] - np.eye(3)).max() > 1e-7
+        if not moved:
+            self._update()
+            return None
+        done = garment_shape.move_panels(self.node, list(self.selected), g["R"], g["t"], g["pivot"])
+        self.cache = None
+        if not done["arranged"] and not done["kept"]:
+            self._say("Nothing to move", "the panels are moved in the Garment Arrange node that feeds this one (none here) or in the kept shape (none yet)")
+        else:
+            ang = np.degrees(np.arccos(np.clip((np.trace(g["R"]) - 1) / 2, -1.0, 1.0)))
+            self._say("Moved" if ang < 1e-3 else "Turned %.1f deg" % ang, "%s %s%s%s" % (
+                ", ".join(self.selected), "moved %.1f mm" % (np.linalg.norm(g["t"]) * 1000) if ang < 1e-3 else "turned %.1f degrees" % ang,
+                " (arrangement)" if done["arranged"] else "", " and the draped shape" if done["kept"] else ""))
+        self._update()
+        return done
+
+    # ---- drawing
+    def _update(self):
+        if self.node is None:
+            return
+        shown = {k: hou.Geometry() for k in self.draw if k != "pinch"}
+        if self.selected and not self._simulating():
+            geo = self.node.geometry()
+            sel = hou.Geometry()
+            sel.merge(geo)
+            if sel.findPrimAttrib("panel"):
+                sel.deletePrims([p for p in sel.prims() if p.attribValue("panel") not in self.selected])
+            shown["selected"] = sel
+            if self.gdrag is not None:
+                mv = hou.Geometry()
+                mv.merge(sel)
+                P = np.frombuffer(mv.pointFloatAttribValuesAsString("P"), dtype=np.float32).reshape(-1, 3)
+                mv.setPointFloatAttribValuesFromString("P", garment_shape.rigid(P, self.gdrag["R"], self.gdrag["t"], self.gdrag["pivot"]).astype(np.float32).tobytes(),
+                                                       hou.numericData.Float32)
+                shown["moving"] = mv
+            g = self._gizmo()
+            if g is not None:
+                parts = g[0]
+                for k in "012":
+                    shown["g" + k] = _lines([parts[n] for n in ("a" + k, "r" + k) if n in parts])
+                shown["gp"] = _lines([parts[n] for n in parts if n[0] == "p"])
+                if self.hot in parts:
+                    shown["gactive"] = _lines([parts[self.hot]])
+        for k, geo in shown.items():
+            self.draw[k].setGeometry(geo)
+        self.scene_viewer.curViewport().draw()
+
+    # ---- keys and menu
+    def onKeyEvent(self, kwargs):
+        key = kwargs["ui_event"].device().keyString().lower()
+        if self.node is None:
+            return False
+        if key in KEYS:
+            self._tool(KEYS[key])
+        elif key in BIGGER or key in SMALLER or key in RESET:
+            self._scale("bigger" if key in BIGGER else "smaller" if key in SMALLER else "reset")
+        elif key == "space":
+            self._toggle_sim()
+        elif key in ("esc", "escape") and (self.gdrag is not None or self.selected):
+            if self.gdrag is not None:
+                self.gdrag = None
+                self._say("Cancelled", "the move was cancelled")
+            else:
+                self.selected = []
+                self._say("Nothing selected", "click a panel (Shift: more)")
+            self._update()
+        else:
+            return False
+        return True
+
+    def _tool(self, tool):
+        self._set("gizmomode", "divided")
+        self._set("gizmotool", tool)
+        self._say("%s gizmo" % tool.title(), "Divided Gizmo: %s (Q select, W move, E rotate)" % tool)
+        self._update()
+
+    def _scale(self, how):
+        v = self._parm("gizmoscale")
+        v = {"bigger": v * gz.STEP, "smaller": v / gz.STEP, "reset": 1.0}[how]
+        self._set("gizmoscale", float(min(max(v, 0.2), 5.0)))
+        self._say("Gizmo scale %.2f" % self._parm("gizmoscale"))
+        self._update()
+
+    def _toggle_sim(self):
+        if self._simulating():
+            garment_shape.stop()
+            self._say("Simulation off", "the shape is kept: click a panel to move it with the gizmo")
+        else:
+            garment_shape.start(self.node)
+        self._update()
+
+    def onMenuPreOpen(self, kwargs):
+        if self.node is None:
+            return
+        menu = kwargs.get("menu")
+        if menu in ("gizmomode", "gizmotool", "gizmoaxis", "pinchmode"):
+            kwargs["menu_states"]["value"] = self._parm(menu)
+        elif menu == MENU:
+            kwargs["menu_item_states"]["simulate"]["value"] = self._simulating()
+
+    def onMenuAction(self, kwargs):
+        item = kwargs["menu_item"]
+        if self.node is None:
+            return
+        choices = {"gizmomode": gz.MODES, "gizmotool": gz.TOOLS, "gizmoaxis": gz.AXES, "pinchmode": ("quick", "advanced")}
+        if item in choices:
+            v = kwargs.get(item)
+            v = choices[item][v] if isinstance(v, int) else v
+            if item == "gizmotool":
+                self._tool(v)
+            else:
+                self._set(item, v)
+                self._say({"gizmomode": "%s Gizmo", "gizmoaxis": "Gizmo axis: %s", "pinchmode": "%s Pinch"}[item] % v.title())
+        elif item in ("gizmobigger", "gizmosmaller", "gizmoreset"):
+            self._scale(item[5:])
+        elif item == "simulate":
+            self._toggle_sim()
+        self._update()
+
 
 def createViewerStateTemplate():
-    template = hou.ViewerStateTemplate(NAME, "Drag Cloth", hou.sopNodeTypeCategory())
+    template = hou.ViewerStateTemplate(NAME, "Select/Move (3D)", hou.sopNodeTypeCategory())
     template.bindFactory(State)
-    template.bindIcon(garment_shape.ICON)
+    template.bindIcon(ICON)
+    menu = hou.ViewerStateMenu(MENU, "Select/Move")
+    menu.addRadioStrip("gizmomode", "Gizmo", "unified")
+    menu.addRadioStripItem("gizmomode", "unified", "Unified Gizmo")
+    menu.addRadioStripItem("gizmomode", "divided", "Divided Gizmo")
+    menu.addRadioStrip("gizmotool", "Divided Tool", "move")
+    menu.addRadioStripItem("gizmotool", "select", "Select (Q)")
+    menu.addRadioStripItem("gizmotool", "move", "Move (W)")
+    menu.addRadioStripItem("gizmotool", "rotate", "Rotate (E)")
+    menu.addSeparator()
+    menu.addRadioStrip("gizmoaxis", "Gizmo Axis", "world")
+    menu.addRadioStripItem("gizmoaxis", "local", "Local")
+    menu.addRadioStripItem("gizmoaxis", "world", "World")
+    menu.addRadioStripItem("gizmoaxis", "screen", "Screen")
+    menu.addSeparator()
+    menu.addActionItem("gizmobigger", "Gizmo Bigger (+)")
+    menu.addActionItem("gizmosmaller", "Gizmo Smaller (-)")
+    menu.addActionItem("gizmoreset", "Gizmo Scale Reset (=)")
+    menu.addSeparator()
+    menu.addRadioStrip("pinchmode", "Pinch", "advanced")
+    menu.addRadioStripItem("pinchmode", "quick", "Quick Pinch")
+    menu.addRadioStripItem("pinchmode", "advanced", "Advanced Pinch")
+    menu.addToggleItem("simulate", "Simulate (Space)", False)
+    template.bindMenu(menu)
     return template

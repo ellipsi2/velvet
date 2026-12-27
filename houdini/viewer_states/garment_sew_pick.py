@@ -12,9 +12,15 @@ The two sewing tools of Marvelous Designer's 2D window, as its manual describes 
     - Esc forgets the first half.  An edge that is already sewn turns red: one seam per edge.
     - Fed by a Garment Pattern node, the seam is stored by the ids of its two edges (it stays on them when the
       outline is edited), and the keys of the pattern tools (A Z H S X V C) go to that node's tool.
-  Edit Sewing (key B)
-    - Click a sewn edge: the seam is selected (both halves yellow, dotted lines between them).
-    - Del removes it, Ctrl+B reverses it (the notch of the second half moves to its other end).
+  Edit Sewing (key B; MD's Select/Move Sewing Lines)
+    - Click a sewn edge: the seam is selected (both halves yellow, dotted lines between them).  Shift+click adds or
+      removes seams.  Where several sewn edges lie under the pointer (panels on each other), each click at the same
+      place takes the next of them; right mouse button > Select Overlapping Sewing lists them.
+    - Drag on empty space: a box; on release the seams with a half wholly inside it are selected (Shift: added).
+    - Drag a half of a seam onto another free edge: that half moves there (green while over a free edge).  The seam
+      keeps its direction (the notch stays at the same end of the half) and its other half; a mirror seam of Linked
+      Editing with Sewing moves its half to the mirror image of the new edge, or one is added when it had none.
+    - Del removes the selected seams, Ctrl+B reverses them (the notch of the second half moves to its other end).
   Right mouse button: the same commands as a menu (a right click on a sewn edge selects that seam first), plus
   Check Sewing Length (seams whose halves differ by more than 5 mm are drawn thick red), Simulate and Snap to Pattern.
   Snap to Pattern (MD's 2D Environment setting; the toggle of the Garment Pattern node that feeds this one, else of
@@ -49,7 +55,10 @@ GUIDES = (  # key, colour, width, dotted; drawn in this order
     ("bad", (1.0, 0.15, 0.1), 7.0, False),        # an edge that cannot be sewn
     ("link", (0.2, 1.0, 1.0), 2.0, True),         # which ends meet
     ("snap", (1.0, 0.3, 0.85), 2.0, False),       # where Snap to Pattern put the pointer
+    ("target", (0.3, 1.0, 0.35), 8.0, False),     # the free edge a dragged half of a seam would move to
+    ("box", (1.0, 1.0, 1.0), 1.0, True),          # the selection box of Edit Sewing
 )
+PICK = 8.0                                    # pixels: how near a click has to be to a sewn edge to take it
 TOOLS = (("sew", "Segment Sewing"), ("edit", "Edit Sewing"))
 SNAP = 10.0                                   # pixels within which Snap to Pattern takes an end or middle of an edge
 SAMPLES = 16                                  # lines drawn per seam in the garment view
@@ -113,6 +122,7 @@ class State(object):
         self.guides3d, self.lookup, self.preview, self.timer = {}, {}, None, None   # the garment view: drawables, pattern -> 3D, seam being made
         self.garments = None                               # paths of the garment objects made from this node
         self.snap_at, self.snap_local = None, False         # where Snap to Pattern put the pointer; its toggle without a Garment Pattern node
+        self.multi, self.drag, self.cycle, self.pointer = set(), None, None, None   # Edit Sewing: selected seams, a drag, overlap cycling
 
     def _log(self, *what):
         """Trace of what this tool saw, kept in the session so a failed click can be read afterwards:
@@ -136,6 +146,7 @@ class State(object):
     def _start(self, node, how):
         self.node, self.tool, self.garments = node, "sew", None
         self.first, self.hover, self.selected, self.bad, self.text = None, None, None, None, None
+        self.multi, self.drag, self.cycle = set(), None, None
         self._log(how, node.path() if node else None)
         self._front_view()
         self._refresh()
@@ -223,6 +234,8 @@ class State(object):
             return False
         now = time.monotonic()
         self._log("mouse", str(reason))
+        if self.tool == "edit" and self.node is not None and (self.drag is not None or reason == hou.uiEventReason.Start):
+            return self._edit_drag(ui_event, reason)
         # A real click arrives as Picked alone, a press that moves as Start, Active, Changed.  Act once per click:
         # not on a Picked that closes a press already acted on, and not twice within a double click.
         if reason == hou.uiEventReason.Changed:
@@ -239,6 +252,10 @@ class State(object):
         hit = self._hit(ui_event)
         self._log("hit", None if hit is None else (hit[0].attribValue("panel"), hit[0].attribValue("edge"), round(hit[1], 3)))
         self.bad = None
+        if self.tool == "edit":
+            self._click_edit_at(self._plane(ui_event), self._shift(ui_event))
+            self._dynamic(ui_event)
+            return True
         if hit is None:
             if self._edges() is None or self._edges().findPrimAttrib("edge") is None:
                 self._say("No edges", "connect the output of Garment Pattern to this node first")
@@ -249,9 +266,7 @@ class State(object):
             return False
         prim, end = hit[0], 0 if hit[1] < 0.5 else 1
         seam = self.seam_of.get(prim.number(), -1)
-        if self.tool == "edit":
-            self._click_edit(seam)
-        elif seam >= 0:
+        if seam >= 0:
             self.first, self.bad = None, prim.number()
             self._say("Already sewn", "this edge is already in seam %d (one seam per edge).  B: Edit Sewing selects, reverses or deletes it" % (seam + 1))
         else:
@@ -296,15 +311,212 @@ class State(object):
         pat = self._pattern()
         return garment_pattern.mirror_seams(self.node, garment_pattern.load(pat)[0]) if pat is not None else 0
 
-    def _click_edit(self, seam):
+    def _click_edit(self, seam, shift=False):
         if seam < 0:
-            self.selected = None
+            if not shift:
+                self.selected, self.multi = None, set()
             self._say("Not sewn", "this edge is not sewn.  N: Segment Sewing sews it")
             return
+        if shift and seam in self._chosen():               # Shift+click on a selected seam: deselect it
+            self.multi = self._chosen() - {seam}
+            self.selected = max(self.multi) if self.multi else None
+            self._say("%d seams selected" % len(self.multi))
+            return
+        self.multi = (self._chosen() | {seam}) if shift else {seam}
         self.selected = seam
         s = self.seams[seam]
-        self._say("Seam %d selected" % (seam + 1), "seam %d (%s <-> %s, %.1f and %.1f cm).  Del deletes it, Ctrl+B reverses it; right mouse button: menu"
+        self._say("Seam %d selected" % (seam + 1) if len(self.multi) == 1 else "%d seams selected" % len(self.multi),
+                  "seam %d (%s <-> %s, %.1f and %.1f cm).  Del deletes it, Ctrl+B reverses it, drag a half onto another edge to move it; right mouse button: menu"
                   % (seam + 1, s["panels"][0], s["panels"][1], s["len"][0] * 100, s["len"][1] * 100))
+
+    def _chosen(self):
+        """The selected seams (indices)."""
+        out = {i for i in self.multi if i < len(self.seams) and self.seams[i] is not None}
+        if self.selected is not None and self.selected < len(self.seams) and self.seams[self.selected] is not None:
+            out.add(self.selected)
+        return out
+
+    # ---- Edit Sewing: overlapping seams, box selection, moving a half (MD: Select/Move Sewing Lines)
+    @staticmethod
+    def _shift(ui_event):
+        dev = ui_event.device()
+        try:
+            return bool(dev.isShiftKey())
+        except AttributeError:                             # a made-up event of a test
+            return bool(getattr(dev, "shift", False))
+
+    @staticmethod
+    def _plane(ui_event):
+        origin, direction = ui_event.ray()
+        if abs(direction[2]) < 1e-6:
+            return None
+        p = hou.hmath.intersectPlane(hou.Vector3(0, 0, 0), hou.Vector3(0, 0, 1), origin, direction)
+        return (p[0], p[1])
+
+    def _pick_radius(self):
+        vp = self.scene_viewer.curViewport()
+        return PICK / max((vp.mapToScreen(hou.Vector3(1, 0, 0)) - vp.mapToScreen(hou.Vector3(0, 0, 0))).length(), 1e-6)
+
+    def _sewn_at(self, pos):
+        """Seams with a half within PICK pixels of pos, nearest first: [(seam, prim number, distance)]."""
+        geo = self._edges()
+        if pos is None or geo is None:
+            return []
+        r, q, out = self._pick_radius(), np.array(pos, dtype=float), {}
+        for prim, s in self.seam_of.items():
+            P = np.array([v.point().position() for v in geo.prim(prim).vertices()], dtype=float)[:, :2]
+            a, b = P[:-1], P[1:]
+            d = b - a
+            t = np.clip(((q - a) * d).sum(1) / np.maximum((d * d).sum(1), 1e-18), 0, 1)
+            dist = float(np.linalg.norm(a + t[:, None] * d - q, axis=1).min()) if len(a) else float(np.linalg.norm(P[0] - q))
+            if dist <= r and (s not in out or dist < out[s][1]):
+                out[s] = (prim, dist)
+        return sorted(((s, p, d) for s, (p, d) in out.items()), key=lambda x: (round(x[2], 9), x[0]))
+
+    def _click_edit_at(self, pos, shift):
+        """A click in Edit Sewing: the seam under the pointer; clicking again at the same place where several seams
+        lie on each other takes the next."""
+        cands = self._sewn_at(pos)
+        self.pointer = pos
+        if not cands:
+            self.cycle = None
+            self._click_edit(-1, shift)
+            return
+        seams = [c[0] for c in cands]
+        c = self.cycle
+        again = c is not None and c["seams"] == seams and np.hypot(pos[0] - c["at"][0], pos[1] - c["at"][1]) <= self._pick_radius()
+        i = (c["i"] + 1) % len(seams) if again else 0
+        self.cycle = {"seams": seams, "at": pos, "i": i}
+        self._click_edit(seams[i], shift)
+        if len(seams) > 1:
+            self._say("%d of %d here" % (i + 1, len(seams)), "%d seams lie here: click again for the next, or right mouse button > Select Overlapping Sewing" % len(seams))
+
+    def _overlap_menu(self):
+        """Select Overlapping Sewing: a list of the seams under the place last clicked or right-clicked."""
+        at = self.cycle["at"] if self.cycle else self.pointer
+        cands = self._sewn_at(at)
+        if not cands:
+            self._say("Nothing here", "click where sewn edges lie on each other first")
+            return None
+        names = ["seam %d: %s <-> %s" % (s + 1, self.seams[s]["panels"][0], self.seams[s]["panels"][1]) for s, p, d in cands]
+        got = hou.ui.selectFromList(names, exclusive=True, title="Select Overlapping Sewing", message="Seams here", clear_on_cancel=True)
+        if got:
+            self.tool = "edit"
+            self._click_edit(cands[got[0]][0])
+            self._dynamic()
+            return cands[got[0]][0]
+        return None
+
+    def _edit_drag(self, ui_event, reason):
+        """Edit Sewing presses that move: on a half of a seam, drag it onto another edge; on empty space, a box."""
+        R = hou.uiEventReason
+        pos = self._plane(ui_event)
+        now = time.monotonic()
+        if reason == R.Start:
+            if now - self.acted < 0.3:
+                return True
+            self.acted = now
+            cands = self._sewn_at(pos)
+            shift = self._shift(ui_event)
+            if cands:
+                chosen = self._chosen()
+                seam, prim = next(((s, p) for s, p, d in cands if s in chosen), cands[0][:2])   # a selected seam first
+                if seam not in chosen:
+                    self._click_edit(seam, shift)
+                self.drag = {"kind": "move", "seam": seam, "side": self.seams[seam]["prims"].index(prim), "target": None}
+            elif pos is not None:
+                self.drag = {"kind": "box", "start": pos, "at": pos, "shift": shift}
+            self._dynamic(ui_event)
+            return True
+        d = self.drag
+        if d is None:
+            return False
+        if reason == R.Active:
+            if d["kind"] == "box":
+                d["at"] = pos or d["at"]
+            else:
+                hit = self._hit(ui_event)
+                s = self.seams[d["seam"]]
+                ok = hit is not None and hit[0].number() not in self.seam_of and hit[0].number() not in s["prims"]
+                d["target"] = hit[0].number() if ok else None
+                d["over"] = hit[0].number() if hit is not None else None
+            self._dynamic(ui_event)
+            return True
+        if reason == R.Changed:
+            self.drag, self.drag_end = None, now
+            if d["kind"] == "box":
+                self._box_select(d["start"], d["at"], d["shift"])
+            elif d["target"] is not None:
+                self._move_seam(d["seam"], d["side"], d["target"])
+            elif d.get("over") is not None and d["over"] != self.seams[d["seam"]]["prims"][d["side"]]:
+                self._say("Edge taken", "that edge is sewn already (or is the other half): drop the half on a free edge")
+            self._dynamic(ui_event)
+            return True
+        return False
+
+    def _box_select(self, a, b, shift):
+        geo = self._edges()
+        lo, hi = np.minimum(a, b), np.maximum(a, b)
+        got = set()
+        for i, s in enumerate(self.seams):
+            if s is None:
+                continue
+            for prim in s["prims"]:
+                P = np.array([v.point().position() for v in geo.prim(prim).vertices()], dtype=float)[:, :2]
+                if ((P >= lo) & (P <= hi)).all():
+                    got.add(i)
+        self.multi = (self._chosen() | got) if shift else got
+        self.selected = max(self.multi) if self.multi else None
+        self.cycle = None
+        self._say("%d seams selected" % len(self.multi), "%d seams selected (%s).  Del deletes them, Ctrl+B reverses them" % (
+            len(self.multi), ", ".join(str(i + 1) for i in sorted(self.multi)) or "none"))
+
+    def _set_side(self, n, side, prim, end, ids):
+        """Seam n (from 1), half `side` ("a" / "b"): on edge `prim` with its notch at `end`."""
+        node = self.node
+        node.parm("panel%s%d" % (side, n)).set(prim.attribValue("panel"))
+        node.parmTuple("pos%s%d" % (side, n)).set(self._rel(prim, end))
+        if node.parm("edge%s%d" % (side, n)).eval() >= 0 or ids:
+            eid = prim.attribValue("edgeid") if prim.geometry().findPrimAttrib("edgeid") is not None else -1
+            unique = eid >= 0 and len(prim.geometry().globPrims("@edgeid=%d" % eid)) == 1
+            if unique and ids:
+                node.parm("edge%s%d" % (side, n)).set(eid)
+            else:                                          # pieces of a cut edge share an id: find the edges by position
+                node.parm("edgea%d" % n).set(-1); node.parm("edgeb%d" % n).set(-1)
+
+    def _move_seam(self, seam, side, target):
+        """Move half `side` (0 a, 1 b) of `seam` to the free edge `target` (prim number): same notch end, same other
+        half, same direction.  Its mirror seam (Linked Editing with Sewing) follows to the mirror image of the new edge,
+        or is added.  One undo step."""
+        import garment_pattern
+        hou.session._garment_edit_at = time.perf_counter()
+        geo, n, s = self._edges(), seam + 1, self.seams[seam]
+        ids = self.node.parm("edgea%d" % n).eval() >= 0 and self.node.parm("edgeb%d" % n).eval() >= 0
+        old, new = geo.prim(s["prims"][side]), geo.prim(target)
+        pat = self._pattern()
+        panels = garment_pattern.load(pat)[0] if pat is not None else None
+        mirror = garment_pattern.mirror_of_seam(self.node, panels, seam) if panels is not None and ids else None
+        followed = None
+        with hou.undos.group("Garment Sew: move seam"):
+            self._set_side(n, "ab"[side], new, s["ends"][side], ids)
+            if mirror is not None and geo.findPrimAttrib("edgeid") is not None:
+                was, now = garment_pattern.mirror_edge(panels, old.attribValue("edgeid")), garment_pattern.mirror_edge(panels, new.attribValue("edgeid"))
+                m = self.seams[mirror]
+                k = next((k for k in (0, 1) if was is not None and geo.prim(m["prims"][k]).attribValue("edgeid") == was[0]), None)
+                to = geo.globPrims("@edgeid=%d" % now[0]) if now is not None and now[0] is not None else ()
+                if k is not None and len(to) == 1 and to[0].number() not in self.seam_of:
+                    self._set_side(mirror + 1, "ab"[k], to[0], m["ends"][k], True)
+                    followed = mirror
+                else:                                      # the mirror image of the new edge is not free: the mirror stays
+                    followed = -1
+            added = self._mirror_seams()
+        self._refresh()
+        self._say("Seam %d moved" % n, "seam %d: its %s half moved from %s edge %d to %s edge %d%s%s.  %s" % (
+            n, "first" if side == 0 else "second", old.attribValue("panel"), old.attribValue("edge"), new.attribValue("panel"), new.attribValue("edge"),
+            " and its mirror seam %d with it (Linked Editing)" % (followed + 1) if followed is not None and followed >= 0 else
+            " (its mirror seam stays: the mirror image of that edge is not free)" if followed == -1 else "",
+            " (mirror seam added)" if added else "", _hint()))
+        return followed
 
     # ---- keys and menu
     def onKeyEvent(self, kwargs):
@@ -315,15 +527,19 @@ class State(object):
         elif key == "b":
             self._tool("edit")
         elif key in ("del", "delete", "backspace"):       # always taken: Houdini's own Del would delete the selected node
-            if self.selected is not None:
+            if self._chosen():
                 self._delete()
             else:
                 self._say("No seam selected", "B: Edit Sewing, then click a sewn edge to select its seam")
-        elif key == "ctrl+b" and self.selected is not None:
+        elif key == "ctrl+b" and self._chosen():
             self._reverse()
         elif key in ("esc", "escape") and self.first is not None:
             self.first = None
             self._say("Cancelled", "the first edge was forgotten")
+            self._dynamic()
+        elif key in ("esc", "escape") and (self.drag is not None or self._chosen()):
+            self.drag, self.selected, self.multi = None, None, set()
+            self._say("Nothing selected")
             self._dynamic()
         elif key in ("enter", "return"):
             self._simulate()
@@ -342,11 +558,11 @@ class State(object):
         try:
             if kwargs["menu"] == MENU:
                 seam = self.seam_of.get(self.hover[0], -1) if self.hover is not None else -1
-                if seam >= 0:                              # a right click on a sewn edge is about that seam
-                    self.tool, self.first, self.selected = "edit", None, seam
+                if seam >= 0 and seam not in self._chosen():   # a right click on a sewn edge is about that seam
+                    self.tool, self.first, self.selected, self.multi = "edit", None, seam, {seam}
                     self._dynamic()
                 for item in ("reverse", "delete"):
-                    kwargs["menu_item_states"][item]["enable"] = self.selected is not None
+                    kwargs["menu_item_states"][item]["enable"] = bool(self._chosen())
                 kwargs["menu_item_states"]["check"]["value"] = self.check
                 kwargs["menu_item_states"]["snappattern"]["value"] = self._snap_on()
             elif kwargs["menu"] == "tool":
@@ -360,10 +576,12 @@ class State(object):
         if item == "tool":
             v = kwargs.get("tool")
             self._tool(TOOLS[v][0] if isinstance(v, int) else v)
-        elif item == "reverse" and self.selected is not None:
+        elif item == "reverse" and self._chosen():
             self._reverse()
-        elif item == "delete" and self.selected is not None:
+        elif item == "delete" and self._chosen():
             self._delete()
+        elif item == "overlap":
+            self._overlap_menu()
         elif item == "check":
             self.check = bool(kwargs.get("check", not self.check))
             self._refresh()
@@ -395,37 +613,48 @@ class State(object):
     def _tool(self, tool):
         if tool not in dict(TOOLS):
             return
-        self.tool, self.first, self.bad = tool, None, None
+        self.tool, self.first, self.bad, self.drag = tool, None, None, None
         if tool == "sew":
-            self.selected = None
+            self.selected, self.multi = None, set()
             self._say("Segment Sewing", "Segment Sewing: click an edge, then the edge to sew it to")
         else:
             self._say("Edit Sewing", "Edit Sewing: click a sewn edge to select its seam.  Del deletes it, Ctrl+B reverses it")
         self._dynamic()
 
     def _delete(self):
+        """Delete the selected seams, and the mirror image of each (Linked Editing with Sewing)."""
         hou.session._garment_edit_at = time.perf_counter()
-        n = self.selected + 1
+        chosen = sorted(self._chosen())
         import garment_pattern
         pat = self._pattern()
-        mirror = garment_pattern.mirror_of_seam(self.node, garment_pattern.load(pat)[0], self.selected) if pat is not None else None
+        panels = garment_pattern.load(pat)[0] if pat is not None else None
+        gone = set(chosen)
+        for i in chosen:
+            mirror = garment_pattern.mirror_of_seam(self.node, panels, i) if panels is not None else None
+            if mirror is not None:
+                gone.add(mirror)
         with hou.undos.group("Garment Sew: delete seam"):
-            for i in sorted({self.selected} | ({mirror} if mirror is not None else set()), reverse=True):   # its mirror image goes with it
+            for i in sorted(gone, reverse=True):           # mirror images go with them
                 self.node.parm("seams").removeMultiParmInstance(i)
-        self.selected = None
+        self.selected, self.multi = None, set()
         self._refresh()
-        self._say("Seam %d deleted" % n, "seam %d deleted.  %s" % (n, _hint()))
+        what = "Seam %d" % (chosen[0] + 1) if len(chosen) == 1 else "%d seams" % len(chosen)
+        self._say("%s deleted" % what, "%s deleted%s.  %s" % (what, " with %d mirror seams" % (len(gone) - len(chosen)) if len(gone) > len(chosen) else "", _hint()))
 
     def _reverse(self):
-        """The second half's notch goes to its other end: store its position a quarter from that end."""
-        s, n = self.seams[self.selected], self.selected + 1
-        prim = self._edges().prim(s["prims"][1])
+        """The second half's notch goes to its other end, for every selected seam: store its position a quarter from
+        that end."""
+        chosen = sorted(self._chosen())
         with hou.undos.group("Garment Sew: reverse seam"):
-            self.node.parmTuple("posb%d" % n).set(self._rel(prim, 1 - s["ends"][1]))
-            if self.node.parm("edgea%d" % n).eval() >= 0 and self.node.parm("edgeb%d" % n).eval() >= 0:
-                self.node.parm("flip%d" % n).set(not self.node.parm("flip%d" % n).eval())
+            for i in chosen:
+                s, n = self.seams[i], i + 1
+                prim = self._edges().prim(s["prims"][1])
+                self.node.parmTuple("posb%d" % n).set(self._rel(prim, 1 - s["ends"][1]))
+                if self.node.parm("edgea%d" % n).eval() >= 0 and self.node.parm("edgeb%d" % n).eval() >= 0:
+                    self.node.parm("flip%d" % n).set(not self.node.parm("flip%d" % n).eval())
         self._refresh()
-        self._say("Seam %d reversed" % n, "seam %d reversed.  %s" % (n, _hint()))
+        what = "Seam %d" % (chosen[0] + 1) if len(chosen) == 1 else "%d seams" % len(chosen)
+        self._say("%s reversed" % what, "%s reversed.  %s" % (what, _hint()))
 
     def _simulate(self, restart=False):
         """Simulate the garment with the current seams (continuing from its present shape where the chain allows it).
@@ -612,6 +841,7 @@ class State(object):
                 self.seam_of[a] = self.seam_of[b] = s
         if self.selected is not None and (self.selected >= len(self.seams) or self.seams[self.selected] is None):
             self.selected = None
+        self.multi = self._chosen() if self.multi else set()
         made = [(i, s) for i, s in enumerate(self.seams) if s is not None]
         shown = {"edges": _subset(src, [p.number() for p in src.prims()] if src is not None else []),
                  "long": _subset(src, [n for i, s in made if self.check and abs(s["len"][0] - s["len"][1]) > CHECK for n in s["prims"]]),
@@ -643,10 +873,22 @@ class State(object):
                 # MD's format, in mm: difference (first length / second length); blue up to one inch, then red
                 self.text = ("%.1f (%.1f / %.1f)" % (abs(la - lb) * 1000, la * 1000, lb * 1000),
                              (0.35, 0.65, 1.0) if abs(la - lb) <= INCH else (1.0, 0.25, 0.2), at)
-        if self.selected is not None and self.selected < len(self.seams) and self.seams[self.selected] is not None:
-            s = self.seams[self.selected]
-            selected = list(s["prims"])
-            links = self._links(src.prim(s["prims"][0]), s["ends"][0], src.prim(s["prims"][1]), s["ends"][1])
+        for i in sorted(self._chosen()) if src is not None else ():
+            s = self.seams[i]
+            selected += list(s["prims"])
+            links += self._links(src.prim(s["prims"][0]), s["ends"][0], src.prim(s["prims"][1]), s["ends"][1])
+        target, box = [], []
+        d = self.drag
+        if d is not None and d["kind"] == "move" and d["target"] is not None and src is not None:   # where the dragged half goes
+            s = self.seams[d["seam"]]
+            other, side = s["prims"][1 - d["side"]], d["side"]
+            target = [d["target"]]
+            ends = (s["ends"][0], s["ends"][1])
+            a, b = (src.prim(d["target"]), src.prim(other)) if side == 0 else (src.prim(other), src.prim(d["target"]))
+            links = self._links(a, ends[0], b, ends[1])
+        elif d is not None and d["kind"] == "box":
+            (x0, y0), (x1, y1) = d["start"], d["at"]
+            box = [[hou.Vector3(x0, y0, 0), hou.Vector3(x1, y0, 0), hou.Vector3(x1, y1, 0), hou.Vector3(x0, y1, 0), hou.Vector3(x0, y0, 0)]]
         self.preview = (first.number(), self.first[1], hover.number(), self.hover[1]) if first is not None and free else None
         try:
             self._guides_3d()
@@ -663,7 +905,9 @@ class State(object):
                     "first": _lines(notches) if first is None else self._merge(_subset(src, [first.number()]), _lines(notches)),
                     "selected": _subset(src, selected),
                     "bad": _subset(src, [self.bad] if self.bad is not None else []),
-                    "link": _lines(links)})
+                    "link": _lines(links),
+                    "target": _subset(src, target),
+                    "box": _lines(box)})
         self.scene_viewer.curViewport().draw()
 
     @staticmethod
@@ -693,6 +937,7 @@ def createViewerStateTemplate():
     menu.addSeparator()
     menu.addActionItem("reverse", "Reverse Sewing (Ctrl+B)")
     menu.addActionItem("delete", "Delete Sewing (Del)")
+    menu.addActionItem("overlap", "Select Overlapping Sewing...")
     menu.addSeparator()
     menu.addToggleItem("check", "Check Sewing Length", False)
     menu.addToggleItem("snappattern", "Snap to Pattern", False)

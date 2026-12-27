@@ -9,8 +9,11 @@ Length, the body) makes the solver replace its model, starting from the shape th
 in pattern space of garment_tools.VEX_RESUME, the start_from_last node inside the asset).  When the cloth rests, and
 when the session ends, the shape is kept in the node's Kept Shape parameter.
 
-The drag tool (houdini/viewer_states/garment_shape_drag.py) pulls the cloth.  One node is simulated at a time
-(hou.session._garment_shape).  Evidence: research/garment_performance.md 9.8, research/garment_studio_plan.md
+The 3D tool (houdini/viewer_states/garment_shape_drag.py, MD's Select/Move in the 3D window) pulls the cloth while
+it is simulated: Quick Pinch takes the one point nearest the pointer, Advanced Pinch the points within Grab Radius
+(along the cloth or straight, of the pressed or selected panels only, if asked) with a soft selection whose weight
+falls off with the distance (pinch()).  With the simulation off it selects panels and moves and turns them with a
+gizmo (garment_gizmo.py, move_panels()).  One node is simulated at a time (hou.session._garment_shape).  Evidence: research/garment_performance.md 9.8, research/garment_studio_plan.md
 5.6, research/garment_probes/zn_sew_*.out, zo_link.out, zo_sim.out."""
 import collections, os, subprocess, tempfile, time, traceback, zlib
 import numpy as np
@@ -149,6 +152,7 @@ def _gather(geo, body, node):
     pairs = np.array(pairs, dtype=np.int32).reshape(-1, 2)
     settings = solver_settings(node)
     return {"P": P.copy(), "tris": tris, "uv": uv.copy(), "bodyP": bodyP, "bodytris": bodytris, "pairs": pairs,
+            "patch": np.array(geo.pointStringAttribValues("patch")),
             "seam_of": np.array(seam_of, dtype=np.int32), "settings": settings, "seamkey": zlib.crc32(pairs.tobytes()),
             "key": "%d %08x %08x %d %08x %s" % (len(P), zlib.crc32(uv.tobytes()), zlib.crc32(tris.tobytes()), len(bodyP), zlib.crc32(bodyP.tobytes()), sorted(settings.items()))}
 
@@ -178,6 +182,7 @@ def _generation(S, info, geo, first=False):
     S.mesh = hou.Geometry()
     S.mesh.merge(geo)
     S.key, S.settings, S.P, S.client, S.seen, S.ngrab = info["key"], info["settings"], info["P"], None, -1, 0
+    S.tris, S.patch = info["tris"], info["patch"]                 # for the pinch: the mesh's triangles and panel of each point
     _sew(S, info)
     garment_link.write_generation(S.ctl, S.gen)
     S.asked = time.perf_counter()
@@ -187,6 +192,7 @@ def _generation(S, info, geo, first=False):
 class _Session(object):
     def __init__(self):
         self.client = self.error = self.ready = self.timer = self.mesh = self.key = self.seamkey = self.asked = self.waiting = None
+        self.tris = self.patch = None
         self.events = collections.deque(maxlen=400)        # (time, what): what was sent to the solver and when it showed (for measuring)
         self.cooks = self.draws = self.ngrab = self.gen = self.dropped = self.sews = 0
         self.seen, self.dirty, self.resting, self.settings = -1, False, False, None
@@ -314,6 +320,154 @@ def _tick():
         S.log.append((time.perf_counter(), f, S.cooks, S.draws, S.ngrab, int(S.client.hdr[5]), int(S.client.hdr[2])))
     except Exception:
         stop(keep=False, why="Simulation stopped", detail=traceback.format_exc().strip().splitlines()[-1])
+
+
+# ---- Quick Pinch / Advanced Pinch with Soft Selection (MD: the pinch of Select/Move while simulating)
+FALLOFFS = ("smooth", "linear", "bell", "constant")
+BELL = 0.35                                                # width of the bell (a Gaussian) as a fraction of Grab Radius
+
+
+def falloff(t, shape):
+    """Weight (0..1) at distance t (fraction of Grab Radius, 0..1) for a falloff shape: smooth 1 - smoothstep,
+    linear 1 - t, bell a Gaussian of width BELL, constant 1."""
+    t = np.clip(np.asarray(t, dtype=float), 0.0, 1.0)
+    if shape == "constant":
+        return np.ones_like(t)
+    if shape == "linear":
+        return 1.0 - t
+    if shape == "bell":
+        return np.exp(-0.5 * (t / BELL) ** 2)
+    if shape == "smooth":
+        return 1.0 - t * t * (3.0 - 2.0 * t)
+    raise ValueError("falloff %r: one of %s" % (shape, ", ".join(FALLOFFS)))
+
+
+def surface_distance(P, tris, pairs, seeds, start, radius, allowed=None):
+    """Distance along the cloth (Dijkstra over the mesh edges at their present lengths; a seam's point pair is an edge
+    too, so the surface goes on across sewn panels) from `seeds` (point numbers) that start at distances `start`.
+    Points farther than `radius` and points not `allowed` (bool (N,), None: all) are not reached: inf.  The walk goes
+    through allowed points only (a seed that is not allowed starts it, but gets inf)."""
+    import heapq
+    n = len(P)
+    e = np.concatenate([tris[:, [0, 1]], tris[:, [1, 2]], tris[:, [2, 0]], np.asarray(pairs, dtype=np.int64).reshape(-1, 2)])
+    e = np.unique(np.sort(e, axis=1), axis=0)
+    e = np.concatenate([e, e[:, ::-1]])
+    e = e[np.argsort(e[:, 0], kind="stable")]
+    first = np.searchsorted(e[:, 0], np.arange(n + 1))
+    length = np.linalg.norm(P[e[:, 1]] - P[e[:, 0]], axis=1)
+    dist = np.full(n, np.inf)
+    heap = []
+    for s, d in zip(seeds, start):
+        if d < dist[s]:
+            dist[s] = d
+            heapq.heappush(heap, (float(d), int(s)))
+    while heap:
+        d, i = heapq.heappop(heap)
+        if d > dist[i]:
+            continue
+        for k in range(first[i], first[i + 1]):
+            j, nd = e[k, 1], d + length[k]
+            if nd < dist[j] and nd <= radius and (allowed is None or allowed[j]):
+                dist[j] = nd
+                heapq.heappush(heap, (nd, int(j)))
+    dist[dist > radius] = np.inf
+    if allowed is not None:
+        dist[~allowed] = np.inf
+    return dist
+
+
+def pinch_settings(node):
+    """Garment Sim's pinch parameters as a dict."""
+    return {"mode": node.evalParm("pinchmode"), "radius": node.evalParm("grabradius"), "falloff": node.evalParm("falloff"),
+            "strength": node.evalParm("pinchstrength"), "dist": node.evalParm("pinchdist"), "only": bool(node.evalParm("pinchselectedonly"))}
+
+
+def pinch(P, tris, pairs, patch, hit, tri, settings, panels=None):
+    """The points a press at `hit` (on triangle `tri`) grabs and their weights: (point numbers (K,), weights (K,)).
+    Quick Pinch: the one point nearest the hit, weight 1.  Advanced Pinch: the points within Grab Radius, measured
+    along the cloth ("surface") or straight ("straight"), weight = strength x falloff(distance / radius); with
+    "selected panels only" just the points of `panels` (the selected panels; None: the pressed one), and along the
+    cloth only through them.  Sorted by distance, at most garment_link.MAXG; empty when no point may be pulled."""
+    P = np.asarray(P, dtype=float)
+    hit = np.asarray(hit, dtype=float)
+    corners = np.asarray(tris[tri], dtype=np.int64)
+    allowed = None
+    if settings["only"] and patch is not None:
+        allowed = np.isin(patch, list(panels) if panels else [patch[corners[0]]])
+    if settings["mode"] == "quick":
+        d = np.linalg.norm(P - hit, axis=1)
+        if allowed is not None:
+            d[~allowed] = np.inf
+        i = int(np.argmin(d))
+        if not np.isfinite(d[i]):
+            return np.zeros(0, dtype=np.int32), np.zeros(0, dtype=np.float32)
+        return np.array([i], dtype=np.int32), np.ones(1, dtype=np.float32)
+    R = max(float(settings["radius"]), 1e-6)
+    if settings["dist"] == "surface":
+        d = surface_distance(P, np.asarray(tris, dtype=np.int64), pairs, corners, np.linalg.norm(P[corners] - hit, axis=1), R, allowed)
+    else:
+        d = np.linalg.norm(P - hit, axis=1)
+        if allowed is not None:
+            d[~allowed] = np.inf
+    w = np.where(d <= R, float(settings["strength"]) * falloff(d / R, settings["falloff"]), 0.0)
+    idx = np.flatnonzero(w > 1e-4)
+    idx = idx[np.argsort(d[idx], kind="stable")][:garment_link.MAXG]
+    return idx.astype(np.int32), w[idx].astype(np.float32)
+
+
+def pinch_targets(P0, weights, displacement):
+    """Where the grabbed points are pulled: each moves the pointer's displacement times its weight."""
+    return (np.asarray(P0, dtype=float) + np.asarray(weights, dtype=float)[:, None] * np.asarray(displacement, dtype=float)).astype(np.float32)
+
+
+# ---- moving and turning panels with the simulation off (the gizmo of the 3D tool)
+def arrange_of(node):
+    """The Garment Arrange node that feeds Garment Sim's first input, or None."""
+    todo, seen = list(node.inputs()[:1]), set()
+    while todo:
+        n = todo.pop()
+        if n is None or n.path() in seen:
+            continue
+        seen.add(n.path())
+        if n.type().name() == "garment_arrange":
+            return n
+        todo.extend(n.inputs())
+    return None
+
+
+def rigid(P, R, t, pivot):
+    """Points (N,3) turned by R about pivot, then moved by t."""
+    pivot = np.asarray(pivot, dtype=float)
+    return (np.asarray(P, dtype=float) - pivot) @ np.asarray(R, dtype=float).T + pivot + np.asarray(t, dtype=float)
+
+
+def move_kept(node, panels, R, t, pivot):
+    """The kept shape's points of `panels` moved rigidly (as move_panels).  -> True when there is a kept shape."""
+    kept = node.parm("shape_kept").evalAsGeometry()
+    if kept is None or kept.findPointAttrib("patch") is None:
+        return False
+    g = hou.Geometry()
+    g.merge(kept)
+    P = np.frombuffer(g.pointFloatAttribValuesAsString("P"), dtype=np.float32).reshape(-1, 3).astype(float)
+    sel = np.isin(np.array(g.pointStringAttribValues("patch")), list(panels))
+    P[sel] = rigid(P[sel], R, t, pivot)
+    g.setPointFloatAttribValuesFromString("P", P.astype(np.float32).tobytes(), hou.numericData.Float32)
+    node.parm("shape_kept").set(g)
+    return True
+
+
+@_main
+def move_panels(node, panels, R, t, pivot):
+    """MD's Move / Rotate Pattern with Gizmo (simulation off): `panels` turn by R about `pivot` and move by t, as one
+    undo step.  The Garment Arrange node that feeds this one stores it as Direct Positioning of each panel
+    (garment_arrange.transform_panels), and a kept (draped) shape is moved the same way.  -> {"arranged": [rows],
+    "kept": bool}."""
+    import garment_arrange
+    arr = arrange_of(node)
+    with hou.undos.group("Garment Sim: Move/Rotate Pattern"):
+        rows = garment_arrange.transform_panels(arr, panels, R, t, pivot) if arr is not None else []
+        kept = move_kept(node, panels, R, t, pivot)
+    return {"arranged": rows, "kept": kept}
 
 
 def reset_targets(node, panels=None):
@@ -471,8 +625,8 @@ def reset(node, panels=None):
 
 @_main
 def stop(keep=True, why=None, detail=None):
-    """End the session: keep the last frame in the node's Kept Shape parameter, ask the solver to quit, and leave
-    the drag tool in every viewer that has it on."""
+    """End the session: keep the last frame in the node's Kept Shape parameter and ask the solver to quit.  The 3D tool
+    stays on: with the simulation off it selects and moves panels."""
     S = session()
     if S is None:
         return None
@@ -493,18 +647,19 @@ def stop(keep=True, why=None, detail=None):
             kept = S.ready is not None and _keep(S, P, undo=True)   # never the positions a solver was only started with
         S.out.close()
         _say(S.node, why or ("Shape kept" if kept else "Simulation ended"), detail, warn=why is not None)
-        for v in hou.ui.paneTabs() if hou.isUIAvailable() else ():
-            if v.type() == hou.paneTabType.SceneViewer and v.currentState() == STATE:
-                v.setCurrentState("select")
     except hou.ObjectWasDeleted:                           # the node is gone
         _kill(S.proc)
     return kept
 
 
 @_main
-def shape(node, select=True):
-    """Button Drag Cloth in Viewport: enter the drag tool for this node in the viewer that shows its network.
-    select=False leaves the selection alone (entered from Garment Sew: its parameters stay in view)."""
+def shape(node, select=True, simulate=True):
+    """Button Drag Cloth in Viewport: start the solver (if it is not running) and enter the 3D tool for this node in
+    the viewer that shows its network.  select=False leaves the selection alone (entered from Garment Sew: its
+    parameters stay in view).  simulate=False (button Select/Move in Viewport) enters it as it is: with the
+    simulation off, panels are selected and moved with the gizmo."""
+    if simulate:
+        start(node)
     viewers = [p for p in hou.ui.paneTabs() if p.type() == hou.paneTabType.SceneViewer]
     viewer = ([p for p in viewers if p.pwd() == node.parent()] or viewers)[-1]   # the garment side of the two-view layout
     if select:

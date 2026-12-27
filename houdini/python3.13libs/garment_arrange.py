@@ -586,6 +586,23 @@ def position_directly(node, panel, pos, normal, up):
     return i
 
 
+def transform_panels(node, panels, R, t, pivot):
+    """Move / Rotate Pattern with Gizmo: each of `panels` turns by R (3x3) about `pivot` and moves by t, as it is
+    arranged now (its point, flips and Direct Positioning), stored as Direct Positioning of its row (added when it has
+    none): the frame (c, rows A) becomes (R (c - pivot) + pivot + t, A R^T).  One undo step.  -> the row indices."""
+    R, t, pivot = (np.asarray(v, dtype=float) for v in (R, t, pivot))
+    rows = []
+    with hou.undos.group("Garment Arrange: Move/Rotate %s" % ", ".join(panels)):
+        for panel in panels:
+            f = panel_frame(node, panel)
+            if f is None:
+                continue
+            c, A = f
+            B = A @ R.T
+            rows.append(position_directly(node, panel, R @ (c - pivot) + pivot + t, B[2], B[1]))
+    return rows
+
+
 def _panel_input(node, panel):
     """(pattern (N,3), P (N,3), point numbers) of `panel` in Garment Arrange's input."""
     geo = node.inputGeometry(0)

@@ -1,15 +1,19 @@
 """Shared-file link between Houdini and the cloth solver process of Garment Sim, and that process.
 
 Houdini imports this module for the file layout (numpy only).  The Python of the Newton environment runs it:
-    <newton_env>/Scripts/python.exe garment_link.py <prefix> [--idle 25] [--ke 100] [--eps 0.0001] [--until-rest]
+    <newton_env>/Scripts/python.exe garment_link.py <prefix> [--idle 25] [--ke 100] [--eps 0.0001] [--until-rest] [--trace]
 The solver reads <prefix>_<generation>.npz (written by garment_shape: the garment and the body), simulates it with
-Newton's Style3D solver and shares every frame.  Points named in the control file become kinematic and follow their
-targets, at most MAXSTEP per frame.  The seam file names pairs of points that are sewn: each pair is a spring inside
+Newton's Style3D solver and shares every frame.  Points named in the control file are grabbed (Quick / Advanced Pinch):
+each has a target and a weight.  A point of weight 1 becomes kinematic and follows its target, at most MAXSTEP per
+frame; a point of weight w < 1 stays simulated and is pulled to its target by a spring of stiffness w x PULL inside the
+solve (its anchor follows the target at most MAXSTEP per frame), so the soft selection of Advanced Pinch fades out
+with the weight.  The seam file names pairs of points that are sewn: each pair is a spring inside
 the solve whose rest length shrinks to zero, so seams can be added and removed while the simulation runs.  A new
 generation number in the control file makes the solver drop its model and build the one of that generation (a changed
 mesh) without leaving the process.  A reset request (Reset 3D Arrangement) puts named points back at given positions
 with zero velocity.  It ends by itself on a quit request or when Houdini's heartbeat stops for --idle
-seconds; with --until-rest (headless tests, tests/test_drape.py) also when the cloth first comes to rest.  Evidence: research/garment_performance.md 9 (probes u_link.py, u_newton_server.py), research/garment_probes/
+seconds; with --until-rest (headless tests, tests/test_drape.py) also when the cloth first comes to rest.  --trace
+prints a line for every frame in which points are grabbed (headless tests of the pinch, tests/test_sew_gizmo.py).  Evidence: research/garment_performance.md 9 (probes u_link.py, u_newton_server.py), research/garment_probes/
 zn_sew.py (seams, model replacement).
 
 Files of the whole session, made by Houdini before the solver starts:
@@ -18,7 +22,7 @@ Files of the whole session, made by Houdini before the solver starts:
                     point numbers
   <prefix>_reset<k>.npz  Houdini -> solver.  reset request k (1, 2, ...): gen, idx (K,) point numbers of that
                     generation, pos (K,3) where they go; written before ctl[5] becomes k
-  <prefix>.tgt  float32[MAXG,3]  Houdini -> solver.  target position per grabbed point
+  <prefix>.tgt  float32[MAXG,4]  Houdini -> solver.  target position and weight (0..1) per grabbed point
   <prefix>.sew  int32[4+2*MAXP]  Houdini -> solver.  [0] write counter, [1] number of pairs, [2] generation the point
                     numbers belong to, [4:] the pairs
 Files of one generation, made by the solver:
@@ -32,7 +36,7 @@ Both sides read with the counter checked before and after, so a half-written fra
 import os, time
 import numpy as np
 
-MAXG = 512
+MAXG = 4096                                                 # grabbed points at most (Advanced Pinch with a wide Grab Radius)
 # Garment Sim's solver settings (its parameters of the same names), written into each generation's npz; a changed one
 # makes a new generation.  Metres, m/s^2.  MD's names and defaults: Skin Offset 3 mm, collision thickness 1.5 mm a side,
 # ground on, gravity -9800 mm/s^2 (docs/md_comparison.md 333, 604, 261, 484); friction is Newton's single coefficient
@@ -46,7 +50,7 @@ def control(prefix, create=False):
     """(ctl, tgt, sew) of a session.  Houdini creates them before it starts the solver."""
     mode = "w+" if create else "r+"
     return (np.memmap(prefix + ".ctl", dtype=np.int32, mode=mode, shape=(CTL,)),
-            np.memmap(prefix + ".tgt", dtype=np.float32, mode=mode, shape=(MAXG, 3)),
+            np.memmap(prefix + ".tgt", dtype=np.float32, mode=mode, shape=(MAXG, 4)),
             np.memmap(prefix + ".sew", dtype=np.int32, mode=mode, shape=(SEW,)))
 
 
@@ -95,17 +99,24 @@ class Client:
     def beat(self):
         self.ctl[1] += 1
 
-    def send(self, idx, targets, quit=False):
-        """Grab the points idx and pull them to targets (N,3).  An empty idx releases."""
-        n = min(len(idx), MAXG)
-        self.ctl[0] += 1
-        self.ctl[2] = n
-        self.ctl[3] = int(quit)
-        if n:
-            self.ctl[8:8 + n] = np.asarray(idx[:n], dtype=np.int32)
-            self.tgt[:n] = np.asarray(targets[:n], dtype=np.float32)
-        self.ctl[0] += 1
+    def send(self, idx, targets, weights=None, quit=False):
+        """Grab the points idx and pull them to targets (N,3) with weights (N,) (1: kinematic, the default; less: a
+        soft pull, see the module text).  An empty idx releases."""
+        send(self.ctl, self.tgt, idx, targets, weights, quit)
         self.sent[int(self.ctl[0])] = time.perf_counter()
+
+
+def send(ctl, tgt, idx, targets, weights=None, quit=False):
+    """Houdini side: write a grab (Client.send) into the control files."""
+    n = min(len(idx), MAXG)
+    ctl[0] += 1
+    ctl[2] = n
+    ctl[3] = int(quit)
+    if n:
+        ctl[8:8 + n] = np.asarray(idx[:n], dtype=np.int32)
+        tgt[:n, :3] = np.asarray(targets, dtype=np.float32).reshape(-1, 3)[:n]
+        tgt[:n, 3] = 1.0 if weights is None else np.clip(np.asarray(weights, dtype=np.float32).reshape(-1)[:n], 0.0, 1.0)
+    ctl[0] += 1
 
 
 def write_sew(sew, pairs, gen):
@@ -138,7 +149,7 @@ def write_generation(ctl, gen):
     ctl[0] += 1
 
 
-def solve(prefix, idle, ke, eps, until_rest=False):
+def solve(prefix, idle, ke, eps, until_rest=False, trace=False):
     import gc
     import warp as wp
     import newton
@@ -150,6 +161,7 @@ def solve(prefix, idle, ke, eps, until_rest=False):
     DT = 1.0 / FPS / SUB
     MAXSTEP = 0.015                                         # metres a grabbed point may move per frame
     SPRING, CLOSE = 1.0e4, 4.0                              # seam spring N/m; m/s its rest length shrinks (zn_sew_*.out)
+    PULL = 1.0e4                                            # N/m: the spring of a pinched point of weight 1 that is not kinematic (as a seam's)
     CLOSED, GATE = 0.02, 30                                 # gravity waits until the seams are within CLOSED m, GATE frames at most
     REST, RESTFRAMES = 2.0e-5, 30                           # the cloth rests when no point moved REST m in a frame (1.2 mm/s) for RESTFRAMES frames
     ACTIVE = int(newton.ParticleFlags.ACTIVE)
@@ -179,6 +191,21 @@ def solve(prefix, idle, ke, eps, until_rest=False):
             f = d * (w * (dist - rest) / dist)
             wp.atomic_add(rhs, a, f)
             wp.atomic_sub(rhs, b, f)
+
+    @wp.kernel
+    def pull_force(q: wp.array(dtype=wp.vec3), flags: wp.array(dtype=wp.int32), idx: wp.array(dtype=wp.int32), anchor: wp.array(dtype=wp.vec3),
+                   k: wp.array(dtype=float), count: wp.array(dtype=wp.int32), first: int, active: int,
+                   rhs: wp.array(dtype=wp.vec3), diags: wp.array(dtype=float)):
+        # Advanced Pinch: a spring from a simulated point to its anchor (a fixed point: no off-diagonal part)
+        i = wp.tid()
+        if i >= count[0]:
+            return
+        a = idx[i]
+        if (flags[a] & active) == 0:
+            return
+        wp.atomic_add(rhs, a, (anchor[i] - q[a]) * k[i])
+        if first != 0:
+            wp.atomic_add(diags, a, k[i])
 
     @wp.kernel
     def seam_mul(x: wp.array(dtype=wp.vec3), pa: wp.array(dtype=wp.int32), pb: wp.array(dtype=wp.int32), count: wp.array(dtype=wp.int32),
@@ -236,6 +263,7 @@ def solve(prefix, idle, ke, eps, until_rest=False):
             col.stiff_vf = col.stiff_ee = col.stiff_ef = 0.0
         pa, pb = wp.zeros(MAXP, dtype=wp.int32), wp.zeros(MAXP, dtype=wp.int32)
         count, length = wp.zeros(1, dtype=wp.int32), wp.full(MAXP, 1.0e9, dtype=float)
+        sidx, sanchor, sk, scount = wp.zeros(MAXG, dtype=wp.int32), wp.zeros(MAXG, dtype=wp.vec3), wp.zeros(MAXG, dtype=float), wp.zeros(1, dtype=wp.int32)
         # The seams have to be part of the solve: pairs put together after each step stretched the cloth beside
         # them 2 to 3 times (zn_stitch_*.out).  SolverStyle3D has no place for extra terms, so they ride on the two
         # collision calls it makes once per iteration (newton 1.8.0: solver_style3d.py step()).
@@ -245,6 +273,8 @@ def solve(prefix, idle, ke, eps, until_rest=False):
             acc(dt, it, s_in, s_out, contacts, rhs, x_prev, diags)
             wp.launch(seam_force, dim=MAXP, inputs=[s_in.particle_q, solver._particle_flags, pa, pb, count, length,
                                                     SPRING, CLOSE * dt, int(it == 0), ACTIVE], outputs=[rhs, diags])
+            wp.launch(pull_force, dim=MAXG, inputs=[s_in.particle_q, solver._particle_flags, sidx, sanchor, sk, scount,
+                                                    int(it == 0), ACTIVE], outputs=[rhs, diags])
 
         def multiply(x):
             hx = mul(x)
@@ -273,8 +303,10 @@ def solve(prefix, idle, ke, eps, until_rest=False):
         P = s0.particle_q.numpy()
         before = P.copy()                                   # positions one frame earlier
         grab = np.zeros(0, dtype=np.int32)
+        weight = np.zeros(0, dtype=np.float32)
+        hard = np.zeros(0, dtype=bool)                      # grabbed points of weight 1: kinematic
         pairs = np.zeros((0, 2), dtype=np.int32)
-        pins = target = np.zeros((0, 3), dtype=np.float32)
+        pins = target = anchors = np.zeros((0, 3), dtype=np.float32)
         frame, cseq, sseq, gate, still, why, reset = 0, -1, -1, 0, 0, None, None
         gravity = True
         while why is None:
@@ -282,17 +314,23 @@ def solve(prefix, idle, ke, eps, until_rest=False):
             now = time.time()
             woke = False
             if c is not None:
-                head, idx, target = c
+                head, idx, tw = c
+                target, w = tw[:, :3], tw[:, 3]
                 if head[1] != state["beat"]:
                     state["beat"], state["beat_time"] = int(head[1]), now
                 if head[3]:
                     why = "quit request"; break
                 if head[4] != gen:
                     why = int(head[4]); break
-                if not np.array_equal(idx, grab):           # the grabbed set changed: make it kinematic, free the rest
-                    fl = flags0.copy(); fl[idx] &= ~ACTIVE
+                if not np.array_equal(idx, grab) or not np.array_equal(w, weight):   # the grabbed set changed: its points of
+                    hard = w >= 1.0 - 1.0e-6                                           # weight 1 kinematic, the rest on springs
+                    fl = flags0.copy(); fl[idx[hard]] &= ~ACTIVE
                     model.particle_flags.assign(fl)
-                    grab, pins = idx, P[idx].copy()
+                    grab, weight, pins, anchors = idx, w, P[idx[hard]].copy(), P[idx[~hard]].copy()
+                    soft = idx[~hard]
+                    a = np.zeros(MAXG, dtype=np.int32); a[:len(soft)] = soft
+                    kk = np.zeros(MAXG, dtype=np.float32); kk[:len(soft)] = w[~hard] * PULL
+                    sidx.assign(a); sk.assign(kk); scount.assign(np.array([len(soft)], dtype=np.int32))
                 woke = int(head[0]) != cseq
                 cseq = int(head[0])
                 if int(head[5]) > state["resets"]:          # Reset 3D Arrangement: points back where they were placed, at rest
@@ -342,11 +380,17 @@ def solve(prefix, idle, ke, eps, until_rest=False):
                 continue
             t0 = time.perf_counter()
             if len(grab):
-                step = target - pins
+                step = target[hard] - pins
                 dist = np.linalg.norm(step, axis=1, keepdims=True)
                 pins = pins + step * np.minimum(1.0, MAXSTEP / np.maximum(dist, 1e-9))
-                P[grab] = pins
+                P[grab[hard]] = pins
                 s0.particle_q.assign(P); s1.particle_q.assign(P)
+                if len(anchors):                            # Advanced Pinch: the springs' anchors follow their targets
+                    step = target[~hard] - anchors
+                    dist = np.linalg.norm(step, axis=1, keepdims=True)
+                    anchors = anchors + step * np.minimum(1.0, MAXSTEP / np.maximum(dist, 1e-9))
+                    an = np.zeros((MAXG, 3), dtype=np.float32); an[:len(anchors)] = anchors
+                    sanchor.assign(an)
             widest = float(np.linalg.norm(P[pairs[:, 0]] - P[pairs[:, 1]], axis=1).max()) if len(pairs) else 0.0
             # panels that are not joined yet would fall past the body: no gravity while new seams close
             gate = gate - 1 if gate > 0 and widest > CLOSED else 0
@@ -366,6 +410,8 @@ def solve(prefix, idle, ke, eps, until_rest=False):
             hdr[1], hdr[2], hdr[3], hdr[5], hdr[6], hdr[7], hdr[8], hdr[9] = frame, int(ms * 1000), cseq, int(edge.max() * 1000), 1, int(widest * 1e4), 0, sseq
             hdr[10] = state["resets"]
             hdr[0] += 1
+            if trace and len(grab):
+                print("grab frame %d: %d points grabbed, %d kinematic, control %d" % (frame, len(grab), int(hard.sum()), cseq), flush=True)
             if reset is not None:
                 ri, rp, moved = reset
                 print("reset %d: %d points of generation %d at frame %d; they had moved %.4f m in the frame before, %.4f m from their targets after this frame" % (
@@ -407,6 +453,7 @@ if __name__ == "__main__":
     ap.add_argument("--eps", type=float, default=1.0e-4)  # m/s: slower sliding meets a friction that grows with the speed; at
     # Newton's 1e-2 cloth on the ground crept on at 0.1 mm a frame and never came to rest (zc_ground*.out)
     ap.add_argument("--until-rest", action="store_true")
+    ap.add_argument("--trace", action="store_true")
     a = ap.parse_args()
-    solve(a.prefix, a.idle, a.ke, a.eps, a.until_rest)
+    solve(a.prefix, a.idle, a.ke, a.eps, a.until_rest, a.trace)
     os._exit(0)                                             # skip the interpreter's teardown of Warp and CUDA (2 to 10 s)
