@@ -16,7 +16,12 @@ The two sewing tools of Marvelous Designer's 2D window, as its manual describes 
     - Click a sewn edge: the seam is selected (both halves yellow, dotted lines between them).
     - Del removes it, Ctrl+B reverses it (the notch of the second half moves to its other end).
   Right mouse button: the same commands as a menu (a right click on a sewn edge selects that seam first), plus
-  Check Sewing Length (seams whose halves differ by more than 5 mm are drawn thick red) and Simulate.
+  Check Sewing Length (seams whose halves differ by more than 5 mm are drawn thick red), Simulate and Snap to Pattern.
+  Snap to Pattern (MD's 2D Environment setting; the toggle of the Garment Pattern node that feeds this one, else of
+    this tool): the pointer lands on the nearest end or middle of an edge (of any panel) within a few pixels, else on
+    the nearest place of a line; a pink diamond marks it.  On an end the notch goes to exactly that end of that edge;
+    where two edges meet at a corner, the edge under the pointer is meant.  The first edge picked does not snap the
+    second pick.
   Garment view: every seam, and the seam being made, is drawn as lines between the points of the garment that will
   meet (a sewn and simulated seam has no length left to show).  While the cloth solver of the Garment Sim node runs,
   the garment pulls a new seam together at once; Enter, the menu's Simulate or the node's Drape Again button starts it.
@@ -43,8 +48,10 @@ GUIDES = (  # key, colour, width, dotted; drawn in this order
     ("selected", (1.0, 0.95, 0.2), 7.0, False),   # the seam selected with Edit Sewing
     ("bad", (1.0, 0.15, 0.1), 7.0, False),        # an edge that cannot be sewn
     ("link", (0.2, 1.0, 1.0), 2.0, True),         # which ends meet
+    ("snap", (1.0, 0.3, 0.85), 2.0, False),       # where Snap to Pattern put the pointer
 )
 TOOLS = (("sew", "Segment Sewing"), ("edit", "Edit Sewing"))
+SNAP = 10.0                                   # pixels within which Snap to Pattern takes an end or middle of an edge
 SAMPLES = 16                                  # lines drawn per seam in the garment view
 GUIDES_3D = (("seams", (0.55, 0.75, 1.0)), ("preview", (0.2, 1.0, 1.0)))   # every seam of the node / the seam being made
 SIMULATE = "The garment view shows the seam as lines; Drape Again on the node (or Enter, or right mouse button > Simulate) starts the cloth solver"
@@ -105,6 +112,7 @@ class State(object):
         self.label.show(True)
         self.guides3d, self.lookup, self.preview, self.timer = {}, {}, None, None   # the garment view: drawables, pattern -> 3D, seam being made
         self.garments = None                               # paths of the garment objects made from this node
+        self.snap_at, self.snap_local = None, False         # where Snap to Pattern put the pointer; its toggle without a Garment Pattern node
 
     def _log(self, *what):
         """Trace of what this tool saw, kept in the session so a failed click can be read afterwards:
@@ -331,6 +339,7 @@ class State(object):
                 for item in ("reverse", "delete"):
                     kwargs["menu_item_states"][item]["enable"] = self.selected is not None
                 kwargs["menu_item_states"]["check"]["value"] = self.check
+                kwargs["menu_item_states"]["snappattern"]["value"] = self._snap_on()
             elif kwargs["menu"] == "tool":
                 kwargs["menu_states"]["value"] = self.tool
         except Exception as e:
@@ -352,10 +361,27 @@ class State(object):
             flagged = sum(1 for s in self.seams if abs(s["len"][0] - s["len"][1]) > CHECK)
             self._say(("%d seams differ" % flagged) if self.check else "Check off",
                       "Check Sewing Length: %d of %d seams differ by more than 5 mm (thick red)" % (flagged, len(self.seams)) if self.check else "Check Sewing Length is off")
+        elif item == "snappattern":
+            self._set_snap(bool(kwargs.get("snappattern", not self._snap_on())))
         elif item == "drape":
             self._simulate()
         elif item == "restart":
             self._simulate(restart=True)
+
+    def _snap_on(self):
+        pat = self._pattern()
+        return bool(pat.evalParm("snappattern")) if pat is not None and pat.parm("snappattern") is not None else self.snap_local
+
+    def _set_snap(self, on):
+        """Snap to Pattern of the menu: the toggle of the Garment Pattern node (shared with the pattern tool)."""
+        pat = self._pattern()
+        if pat is not None and pat.parm("snappattern") is not None:
+            with hou.undos.group("Garment Sew: Snap to Pattern"):
+                pat.parm("snappattern").set(int(on))
+        else:
+            self.snap_local = on
+        self._say("Snap to Pattern %s" % ("on" if on else "off"))
+        self._dynamic()
 
     def _tool(self, tool):
         if tool not in dict(TOOLS):
@@ -507,9 +533,32 @@ class State(object):
         pos = hou.hmath.intersectPlane(hou.Vector3(0, 0, 0), hou.Vector3(0, 0, 1), origin, direction)   # the pattern plane
         prim, u, v = geo.nearestPrim(pos)[:3]
         u = u / max(1, len(prim.vertices()) - 1)           # nearestPrim gives u in vertex units on a polyline
+        self.snap_at = None
         if (prim.positionAtInterior(u, 0) - pos).length() > 0.05 * geo.boundingBox().sizevec().length():
             return None                                    # empty space
+        if self._snap_on():
+            prim, u, self.snap_at = self._snap(geo, pos, prim, u)
         return prim, u
+
+    def _snap(self, geo, pos, prim, u):
+        """Snap to Pattern: (edge, position along it, point) of the end or middle of an edge nearest to pos within SNAP
+        pixels (where two edges meet, the one under the pointer), else the nearest place on the edge under the pointer.
+        The first half of the seam being made is left out."""
+        vp = self.scene_viewer.curViewport()
+        r = SNAP / max((vp.mapToScreen(hou.Vector3(1, 0, 0)) - vp.mapToScreen(hou.Vector3(0, 0, 0))).length(), 1e-6)
+        best = None
+        for p in geo.prims():
+            if self.first is not None and p.number() == self.first[0]:
+                continue
+            for t in (0.0, 0.5, 1.0):
+                q = _pos(p, t)
+                d = (q - pos).length()
+                key = (round(d, 9), p.number() != prim.number())
+                if d <= r and (best is None or key < best[0]):
+                    best = (key, p, t, q)
+        if best is not None:
+            return best[1], best[2], best[3]
+        return prim, u, prim.positionAtInterior(u, 0)
 
     def _notch(self, prim, end):
         geo = self._edges()
@@ -590,7 +639,14 @@ class State(object):
             self._guides_3d()
         except Exception as e:
             self._log("3d guides failed", repr(e))
-        self._show({"hover": _subset(src, [hover.number()] if hover is not None else []),
+        mark = []
+        if self.snap_at is not None and self.hover is not None:   # a small diamond where the pointer snapped
+            vp = self.scene_viewer.curViewport()
+            k = 5.0 / max((vp.mapToScreen(hou.Vector3(1, 0, 0)) - vp.mapToScreen(hou.Vector3(0, 0, 0))).length(), 1e-6)
+            c = self.snap_at
+            mark = [[c + hou.Vector3(k, 0, 0), c + hou.Vector3(0, k, 0), c + hou.Vector3(-k, 0, 0), c + hou.Vector3(0, -k, 0), c + hou.Vector3(k, 0, 0)]]
+        self._show({"snap": _lines(mark),
+                    "hover": _subset(src, [hover.number()] if hover is not None else []),
                     "first": _lines(notches) if first is None else self._merge(_subset(src, [first.number()]), _lines(notches)),
                     "selected": _subset(src, selected),
                     "bad": _subset(src, [self.bad] if self.bad is not None else []),
@@ -626,6 +682,7 @@ def createViewerStateTemplate():
     menu.addActionItem("delete", "Delete Sewing (Del)")
     menu.addSeparator()
     menu.addToggleItem("check", "Check Sewing Length", False)
+    menu.addToggleItem("snappattern", "Snap to Pattern", False)
     menu.addActionItem("drape", "Simulate (Enter)")
     menu.addActionItem("restart", "Simulate from Flat Panels")
     template.bindMenu(menu)

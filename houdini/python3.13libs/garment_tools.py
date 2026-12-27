@@ -397,12 +397,18 @@ def build_hdas():
     ptg.append(hou.ButtonParmTemplate(
         "edit", "Edit in Viewport", script_callback="import garment_pattern; garment_pattern.edit(kwargs['node'])",
         script_callback_language=hou.scriptLanguage.Python,
-        help="Enters the pattern tool. Keys: H Polygon, S Rectangle, A Transform Pattern, Z Edit Pattern, X Add Point, V Edit Curve Point, C Edit Curvature; N and B go to the sewing tools. Right mouse button: the same as a menu."))
+        help="Enters the pattern tool. Keys: H Polygon (drag: Bezier handles), S Rectangle, A Transform Pattern, Z Edit Pattern, X Add Point, V Edit Curve Point, C Edit Curvature (Bezier handles); N and B go to the sewing tools. Right mouse button: the same as a menu, with the 2D Environment toggles."))
     ptg.append(_drape_button())
     ptg.append(hou.ToggleParmTemplate("snapgrid", "Snap to Grid", default_value=False, join_with_next=True,
                                       help="Points drawn or moved in the pattern tool land on the grid crossings."))
     ptg.append(hou.FloatParmTemplate("gridsize", "Grid Spacing", 1, default_value=(0.01,), min=0.001, max=0.1,
-                                     disable_when="{ snapgrid == 0 }", help="Distance between grid lines (metres)."))
+                                     disable_when="{ snapgrid == 0 fixgrid == 0 }", help="Distance between grid lines (metres)."))
+    ptg.append(hou.ToggleParmTemplate("fixgrid", "Fix Grid Display", default_value=False,
+                                      help="The pattern tool draws a grid of Grid Spacing, the same spacing at every zoom (Houdini's own grid of the view is hidden meanwhile)."))
+    ptg.append(hou.ToggleParmTemplate("snappattern", "Snap to Pattern", default_value=False,
+                                      help="Points drawn or moved in the pattern tool, and the ends picked in the sewing tool, land on a nearby point (corner, curve point, middle of a segment) or line of the other panels."))
+    ptg.append(hou.ToggleParmTemplate("smartguide", "Smart Guide", default_value=False,
+                                      help="A point drawn or moved, or a panel moved, in the pattern tool lines up with the X or Y of a nearby point or panel centre; a dashed guide line shows it."))
     ptg.append(hou.FloatParmTemplate("arrowstep", "Arrow Key Step", 1, default_value=(0.001,), min=0.0001, max=0.05,
                                      help="How far (metres) the arrow keys move the selected panels or points in the pattern tool. Shift: ten times as far."))
     ptg.append(hou.DataParmTemplate("pattern", "Pattern", 1, is_hidden=True))

@@ -35,10 +35,10 @@ Marvelous Designer(이하 MD) 공식 매뉴얼의 글 609개를 한 줄씩 velve
 
 | 상태 | 개수 |
 |---|---|
-| 만듦 | 50 |
-| 일부 | 57 |
-| 다름 | 17 |
-| 없음 | 395 |
+| 만듦 | 55 |
+| 일부 | 58 |
+| 다름 | 16 |
+| 없음 | 390 |
 | 제외 | 90 |
 | 합계 | 609 |
 
@@ -55,12 +55,12 @@ Marvelous Designer(이하 MD) 공식 매뉴얼의 글 609개를 한 줄씩 velve
 
 | 단계 | 만듦 | 일부 | 다름 | 없음 | 제외 |
 |---|---|---|---|---|---|
-| 1 | 15 | 33 | 9 | 4 | 0 |
+| 1 | 20 | 33 | 8 | 0 | 0 |
 | 2 | 0 | 0 | 1 | 167 | 0 |
 | 3 | 0 | 0 | 0 | 15 | 0 |
 | 4 | 0 | 1 | 0 | 30 | 0 |
 | 5 | 2 | 6 | 0 | 43 | 0 |
-| 후 | 3 | 14 | 3 | 135 | 0 |
+| 후 | 3 | 15 | 3 | 134 | 0 |
 | — | 30 | 3 | 4 | 1 | 39 |
 
 ## 섹션 목록
@@ -220,11 +220,11 @@ Marvelous Designer(이하 MD) 공식 매뉴얼의 글 609개를 한 줄씩 velve
 | [2D Window Display Icons  (Ver. 5.1.4 and above)](https://support.marvelousdesigner.com/hc/en-us/articles/47358205499033-2D-Window-Display-Icons-Ver-5-1-4-and-above) | 2D 창 표시 아이콘: 재봉·톱스티치·퍼커링·3D 펜·대칭선 표시, 패턴 이름·레이어·선 길이·결 방향·2D 치수·자·안내선 표시, 표면 표시 방식(텍스처·단색·반투명·투명·와이어·뒷면·무작위 색), 잠금 | 의상 고유 | 1 | 일부 | 재봉선은 재봉 스테이트에서, 선 길이는 그리는 동안 보인다. 켜고 끄는 아이콘, 패턴 이름·결 방향 표시, 표면 표시 방식 선택이 없다 |
 | [Show 2D Measurements (ver. 2025.0)](https://support.marvelousdesigner.com/hc/en-us/articles/47358141416985-Show-2D-Measurements-ver-2025-0) | (2025.0) 내부 도형 도구로 그릴 때 패턴 외곽까지의 거리 점선 표시, 내부 선·도형별 To Center/To Outline 치수 | 의상 고유 | 2 | 없음 | 내부 선·도형이 없다 |
 | [2D Pattern Window Ruler (Ver. 2024.1)](https://support.marvelousdesigner.com/hc/en-us/articles/47358193902873-2D-Pattern-Window-Ruler-Ver-2024-1) | 2D 창 자(단위, 원점), 자에서 끌어 만드는 안내선, 안내선 스냅·잠금·간격 복제 | 의상 고유 | 후 | 없음 |  |
-| [2D Environment setting: Fix Grid Display](https://support.marvelousdesigner.com/hc/en-us/articles/47358226342297-2D-Environment-setting-Fix-Grid-Display) | 2D 격자 간격을 확대 배율과 무관하게 고정 | 의상 고유 | 1 | 없음 | Houdini 뷰 격자 설정으로 될 수 있다 [미검증] |
-| [2D Environment setting: Snap to Pattern](https://support.marvelousdesigner.com/hc/en-us/articles/47358250182681-2D-Environment-setting-Snap-to-Pattern) | Snap to Pattern: 내부 도형·재봉선이 가까운 점·선에 붙는다 | 의상 고유 | 1 | 없음 | 재봉은 변 하나 전체라 스냅이 필요 없다. 내부 도형과 구간 재봉이 생기면 필요하다 |
-| [2D Environment setting: Snap to Grid](https://support.marvelousdesigner.com/hc/en-us/articles/47358253117849-2D-Environment-setting-Snap-to-Grid) | Snap to Grid와 격자 간격 | 의상 고유 | 1 | 만듦 | Garment Pattern의 Snap to Grid와 Grid Spacing(기본 10 mm, MD 기본값은 확인하지 않음): 그리는 점, 사각형 모서리, 끄는 점(첫 점이 격자에 붙고 나머지는 따라감). 키·클릭은 열린 Houdini에서 아직 해 보지 않았다(논리는 test_pattern.py) |
+| [2D Environment setting: Fix Grid Display](https://support.marvelousdesigner.com/hc/en-us/articles/47358226342297-2D-Environment-setting-Fix-Grid-Display) | 2D 격자 간격을 확대 배율과 무관하게 고정 | 의상 고유 | 1 | 만듦 | Garment Pattern의 Fix Grid Display(`fixgrid`, 패턴 도구 우클릭 2D Environment 메뉴에도 있다): 패턴 도구가 Grid Spacing(`gridsize`) 간격의 격자를 직접 그린다(10칸마다 진한 선). 간격은 확대 배율과 무관한 물리 간격이고, 그리는 동안 Houdini 자체 정사영 격자는 `GeometryViewportSettings.setDisplayOrthoGrid(False)`로 숨겼다가 끄거나 나갈 때 되돌린다. 화면 한쪽에 1500줄이 넘게 될 만큼 축소하면 그리지 않는다. 두 확대 배율에서 간격이 같음은 test_pattern.py가 상태 이벤트 모의로 확인했다. 열린 Houdini에서 그려진 모습과 휠 확대 뒤 갱신은 아직 보지 않았다 |
+| [2D Environment setting: Snap to Pattern](https://support.marvelousdesigner.com/hc/en-us/articles/47358250182681-2D-Environment-setting-Snap-to-Pattern) | Snap to Pattern: 내부 도형·재봉선이 가까운 점·선에 붙는다 | 의상 고유 | 1 | 만듦 | Garment Pattern의 Snap to Pattern(`snappattern`, 패턴 도구와 재봉 도구의 우클릭 메뉴에도 있다): 그리는 점(H), 사각형 모서리(S), 끄는 점(Z·V)과 패널(A, 잡은 점 기준)이 반경 10픽셀 안의 다른 점(코너·곡선점·선분 중점)에, 없으면 선 위 가장 가까운 곳에 붙는다. 움직이는 점 자신과 그 점에 닿은 선분은 제외, 붙을 곳은 분홍 고리로 보인다. 재봉 도구(N)에서는 고르는 변의 끝·중점·선 위 점에 붙어(두 변이 만나는 코너는 포인터 아래 변), 끝에 붙으면 노치가 정확히 그 끝으로 간다. velvet 재봉은 변 전체라 구간 끝점 대신 변의 어느 끝인지를 정한다. 내부 도형은 2단계(Internal Polygon/Line 줄). 키·클릭은 열린 Houdini에서 아직 해 보지 않았다(논리와 이벤트 모의는 test_pattern.py) |
+| [2D Environment setting: Snap to Grid](https://support.marvelousdesigner.com/hc/en-us/articles/47358253117849-2D-Environment-setting-Snap-to-Grid) | Snap to Grid와 격자 간격 | 의상 고유 | 1 | 만듦 | Garment Pattern의 Snap to Grid와 Grid Spacing(기본 10 mm, MD 기본값은 확인하지 않음): 그리는 점, 사각형 모서리, 끄는 점(잡은 점이 격자에 붙고 나머지는 따라감). 키·클릭은 열린 Houdini에서 아직 해 보지 않았다(논리는 test_pattern.py) |
 | [2D Environment setting: Move with Arrow Keys](https://support.marvelousdesigner.com/hc/en-us/articles/47358306474393-2D-Environment-setting-Move-with-Arrow-Keys) | 화살표 키로 패턴·점·선 이동, 한 번에 움직일 거리 설정 | 의상 고유 | 1 | 만듦 | 패턴 도구에서 화살표 키로 고른 패널(A)·점(Z, V)을 Arrow Key Step(기본 1 mm, MD 기본값은 확인하지 않음)만큼, Shift는 10배 움직인다. 키 이름 UpArrow·Shift+UpArrow는 Houdini 22 sidefx_curve.py의 단축키 이름을 따랐다. 키·클릭은 열린 Houdini에서 아직 해 보지 않았다(논리는 test_pattern.py) |
-| [2D Environment setting: Smart Guide](https://support.marvelousdesigner.com/hc/en-us/articles/47358294741017-2D-Environment-setting-Smart-Guide) | Smart Guide: 주변 점에 맞춰 안내선이 뜨고 붙는다 | 의상 고유 | 1 | 없음 |  |
+| [2D Environment setting: Smart Guide](https://support.marvelousdesigner.com/hc/en-us/articles/47358294741017-2D-Environment-setting-Smart-Guide) | Smart Guide: 주변 점에 맞춰 안내선이 뜨고 붙는다 | 의상 고유 | 1 | 만듦 | Garment Pattern의 Smart Guide(`smartguide`, 우클릭 2D Environment 메뉴에도 있다): 그리는 점·사각형 모서리, 끄는 점, 옮기는 패널(모든 점과 중심)의 X 또는 Y가 다른 점·패널 중심(그리는 중인 다각형의 점 포함)과 6픽셀 안이면 그 값에 맞춰 붙고, 기준점에서 붙은 점까지 수직·수평 점선 안내선이 그려진다. Snap to Pattern이 붙인 점에는 적용하지 않고, Snap to Grid 뒤에 맞춘다. 키·클릭은 열린 Houdini에서 아직 해 보지 않았다(논리와 이벤트 모의는 test_pattern.py) |
 | [Lock](https://support.marvelousdesigner.com/hc/en-us/articles/47358357822489-Lock) | 모든 패턴·선택 패턴·모든 내부 선 잠금과 풀기 | 의상 고유 | 2 | 없음 |  |
 | [Zoom Extents All (2D)](https://support.marvelousdesigner.com/hc/en-us/articles/47358329328537-Zoom-Extents-All-2D) | 2D 창에서 모든 패턴이 보이게 화면 맞춤 | 의상 고유 | — | 만듦 | 2D 창이 Houdini 뷰라서 Home(H)이 같은 결과 [미검증]. 우클릭 메뉴 항목은 없다 |
 | [Show 2D Measurements](https://support.marvelousdesigner.com/hc/en-us/articles/47358346063641-Show-2D-Measurements) | (구판) 2D 치수 표시 켜고 끄기, Property Editor의 To Center/To Outline | 의상 고유 | 2 | 없음 | 위 2D 치수 줄과 같다 |
@@ -404,7 +404,7 @@ Marvelous Designer(이하 MD) 공식 매뉴얼의 글 609개를 한 줄씩 velve
 | [Internal Ellipse](https://support.marvelousdesigner.com/hc/en-us/articles/47358322923161-Internal-Ellipse) | Internal Ellipse: 패턴 안 드래그(Shift 원, Ctrl 중심), 클릭하면 지름·반지름·둘레·위치 입력 | 의상 고유 | 2 | 없음 | 단추 구멍 자리 표시 등에 쓰인다 |
 | [Dart](https://support.marvelousdesigner.com/hc/en-us/articles/47358304858265-Dart) | Dart(내부 다트): 패턴 안 드래그, 클릭하면 좌·우 폭, 위·아래 높이, 외곽/중심 기준 위치 입력 | 의상 고유 | 2 | 없음 |  |
 | [Segment Darts](https://support.marvelousdesigner.com/hc/en-us/articles/47358357640345-Segment-Darts) | Segment Darts: Edit Pattern 우클릭 Add Dart, 총 폭, 다리 폭, 끝 각도, 길이, 접는 방향, 다트 다듬기, 다트 캡, 선 길이 유지, 끝점을 끌어 길이 바꾸기, Convert Dart to Outline. 대화상자 열린 채 확대·이동(2026.2) | 의상 고유 | 2 | 없음 |  |
-| [Create AI Bezier Curve](https://support.marvelousdesigner.com/hc/en-us/articles/47358334390809-Create-AI-Bezier-Curve) | Polygon/Internal Polygon에서 클릭-드래그로 베지어 손잡이 곡선(일러스트레이터 방식), 마지막 점 클릭으로 꺾기, Delete/Backspace 마지막 점 취소 | 의상 고유 | 1 | 없음 | 곡선은 Ctrl+클릭 곡선점(자유 곡선점)으로만 만든다. 드래그 손잡이가 없다 |
+| [Create AI Bezier Curve](https://support.marvelousdesigner.com/hc/en-us/articles/47358334390809-Create-AI-Bezier-Curve) | Polygon/Internal Polygon에서 클릭-드래그로 베지어 손잡이 곡선(일러스트레이터 방식), 마지막 점 클릭으로 꺾기, Delete/Backspace 마지막 점 취소 | 의상 고유 | 1 | 만듦 | Polygon(H)에서 누른 채 끌면 그 점에 대칭 베지어 손잡이가 생기고(Shift: 45° 단위), 마지막 점을 다시 클릭하면 나가는 손잡이가 없어져 다음 선이 꺾이며(누른 채 끌면 나가는 손잡이만 새로), 첫 점에서 끌면 그 점의 손잡이를 만들며 닫는다. Delete/Backspace는 마지막 점을 취소한다. 손잡이는 Garment Pattern 데이터의 점 속성 hin/hout(점 기준 오프셋)이고 그 사이 구간은 3차 베지어로 샘플링된다. 손잡이 없는 패턴(곡선점 포함)은 전과 같은 선을 낸다(test_chain.py 기준 메시 일치). Internal Polygon은 내부선이 없어 2단계. 키·클릭은 열린 Houdini에서 아직 해 보지 않았다(논리와 이벤트 모의는 test_pattern.py) |
 | [Create Smooth Curve](https://support.marvelousdesigner.com/hc/en-us/articles/47358352313881-Create-Smooth-Curve) | Smooth Curve: 두 점으로 기준선, 쪽 고르기, 기준선을 끌어 매끄러운 곡선으로 바꾸기, 범위 안 곡률 조절(2025.0, D 키, 우클릭 거리, Ctrl 곡선점 추가), 겹친 선 메뉴(2026.0), Enter 끝 | 의상 고유 | 2 | 없음 |  |
 | [Create Multiple Patterns or Internal Shapes and Input Intervals](https://support.marvelousdesigner.com/hc/en-us/articles/47358375200153-Create-Multiple-Patterns-or-Internal-Shapes-and-Input-Intervals) | 사각형·타원·내부 사각형·내부 타원을 클릭 대화상자에서 개수·간격·각도로 여러 개 만들기 | 의상 고유 | 후 | 없음 |  |
 | [Fold/Sew Pleats](https://support.marvelousdesigner.com/hc/en-us/articles/47358364299033-Fold-Sew-Pleats) | Pleats Fold(접는 선 각도 표시: 노랑 바깥, 하늘 안), Pleats Sewing(주름 세 선분마다 재봉) | 의상 고유 | 3 | 없음 |  |
@@ -457,8 +457,8 @@ Marvelous Designer(이하 MD) 공식 매뉴얼의 글 609개를 한 줄씩 velve
 | [Extend/Trim & Add Point to Pattern Outline or Internal Line](https://support.marvelousdesigner.com/hc/en-us/articles/47358445056025-Extend-Trim-Add-Point-to-Pattern-Outline-or-Internal-Line) | (MD10) 내부선을 외곽선·다른 내부선까지 늘이거나 자르고 점 추가 | 의상 고유 | 2 | 없음 |  |
 | [Replace as Pattern Outline](https://support.marvelousdesigner.com/hc/en-us/articles/47358473910937-Replace-as-Pattern-Outline) | 내부선으로 외곽선 바꾸기(원래 외곽선은 참조선으로) | 의상 고유 | 2 | 없음 |  |
 | [Align Points](https://support.marvelousdesigner.com/hc/en-us/articles/47358474236697-Align-Points) | 여러 점 정렬(왼쪽·가운데·오른쪽·위·중간·아래·점의 X/Y) | 의상 고유 | 후 | 없음 |  |
-| [Edit AI Bezier Curve](https://support.marvelousdesigner.com/hc/en-us/articles/47358445584537-Edit-AI-Bezier-Curve) | AI 베지어 손잡이 편집: 손잡이 끝 드래그, Alt 한쪽만, Ctrl 각도 유지, Alt+드래그로 점을 베지어로, 손잡이 삭제 | 의상 고유 | 후 | 없음 | 베지어 손잡이가 없다(Create AI Bezier Curve 줄) |
-| [Edit Curvature](https://support.marvelousdesigner.com/hc/en-us/articles/47358445809305-Edit-Curvature) | Edit Curvature(C): 직선을 끌면 양 끝에 베지어 손잡이가 생기며 휜다, 곡선을 끌어 곡률 바꾸기 | 의상 고유 | 1 | 다름 | 선분을 끌면 휘지만 곡선점 하나를 보여 준다. MD는 점이 보이지 않고 손잡이가 생긴다(옛 표) |
+| [Edit AI Bezier Curve](https://support.marvelousdesigner.com/hc/en-us/articles/47358445584537-Edit-AI-Bezier-Curve) | AI 베지어 손잡이 편집: 손잡이 끝 드래그, Alt 한쪽만, Ctrl 각도 유지, Alt+드래그로 점을 베지어로, 손잡이 삭제 | 의상 고유 | 후 | 일부 | Edit Curvature(C)에서 손잡이 끝을 끌어 곡률을 바꾼다(Shift: 45° 단위, 두 손잡이가 일직선이던 점은 반대쪽이 따라 돈다). Alt 한쪽만, Ctrl 각도 유지, Alt+드래그 변환, 손잡이 삭제 메뉴는 없다(Delete All Curve Points가 선분의 손잡이를 지운다) |
+| [Edit Curvature](https://support.marvelousdesigner.com/hc/en-us/articles/47358445809305-Edit-Curvature) | Edit Curvature(C): 직선을 끌면 양 끝에 베지어 손잡이가 생기며 휜다, 곡선을 끌어 곡률 바꾸기 | 의상 고유 | 1 | 만듦 | 선분(직선·곡선)을 누르고 끌면 곡선점을 넣지 않고 그 구간 양 끝 점(직선이면 두 코너)에 베지어 손잡이가 생기거나 바뀌어, 누른 곳이 포인터를 따라간다(Inkscape식 가중). 이 도구에서는 점 표시 대신 손잡이 선과 끝이 보이고, 손잡이 끝을 끌어 미세 조정한다. 굽힌 선분은 선택되어 Change Length(손잡이도 같은 비율), Delete All Curve Points(손잡이 제거), Add Point(모양 유지 분할), Garment Mesh·Garment Sew가 그대로 동작함을 test_pattern.py가 확인했다. 키·클릭은 열린 Houdini에서 아직 해 보지 않았다 |
 | [Edit Curve Point](https://support.marvelousdesigner.com/hc/en-us/articles/47358435895065-Edit-Curve-Point) | Edit Curve Point(V): 선분 클릭으로 곡선점 추가, 우클릭 나누기(두 선 길이·비율, 길이, 균등), 드래그·화살표 이동, 우클릭 거리·X·Y 입력, 여러 점 함께 이동 | 의상 고유 | 1 | 일부 | 클릭 추가와 드래그 이동은 있다(옛 표 만듦). 우클릭 나누기, 화살표 키, 거리 입력, 여러 점 함께 이동이 없다 |
 | [Delete Curve Point](https://support.marvelousdesigner.com/hc/en-us/articles/47358465615385-Delete-Curve-Point) | 곡선점 지우기: 우클릭 Delete 또는 Delete 키, 선분 우클릭 Delete All Curve Points | 의상 고유 | 1 | 일부 | Del로 고른 곡선점을 지운다. 우클릭 메뉴 Delete All Curve Points가 Z로 고른 선분을 곧게 한다. MD처럼 선분을 바로 우클릭해 고르는 것은 없다. 키·클릭은 열린 Houdini에서 아직 해 보지 않았다(논리는 test_pattern.py) |
 | [Convert: Curve Points & Segment Points](https://support.marvelousdesigner.com/hc/en-us/articles/47358462704665-Convert-Curve-Points-Segment-Points) | 고른 점을 곡선점↔선분점으로 바꾸기(곡선 유지 / 바꾸기만 2024.2) | 의상 고유 | 후 | 없음 |  |

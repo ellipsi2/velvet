@@ -1,18 +1,28 @@
 """Viewer state of the Garment Pattern asset: the pattern tools of Marvelous Designer's 2D window, as its manual
 describes them (plan 5.1, section "MD").  One tool is active at a time; its key is MD's.
 
-  H  Polygon            click the points; click the first point again to close the panel.  Ctrl+click makes a curve
-                        point, Shift keeps the line horizontal, vertical or at 45 degrees, Del takes the last point
-                        back, Esc drops the unfinished panel.  The length of every line (mm) is written at its middle.
+  H  Polygon            click the points; click the first point again to close the panel.  Press and drag: the point
+                        gets two Bezier handles (Illustrator's pen, MD's AI Bezier curve); click the last point again
+                        to take its outgoing handle away (the next line leaves it straight), or press it and drag to
+                        pull that handle alone.  Ctrl+click makes a curve point, Shift keeps the line (or the handle)
+                        horizontal, vertical or at 45 degrees, Del / Backspace takes the last point back, Esc drops the
+                        unfinished panel.  The length of every line (mm) is written at its middle.
   S  Rectangle          press, drag, release.  Shift: square.  Ctrl: from the centre.
   A  Transform Pattern  click a panel to select it (Shift: several), drag to move it (Shift: straight), Del deletes.
   Z  Edit Pattern       click a point or a segment (Shift: several), drag to move (Shift: straight), Del deletes points.
-  X  Add Point          click on a segment: it is split there by a new point.
+  X  Add Point          click on a segment: it is split there by a new point (a Bezier segment keeps its shape).
   V  Edit Curve Point   click on a segment to add a curve point, drag a curve point to move it.
-  C  Edit Curvature     press on a segment and drag: the line bends to follow the pointer.
+  C  Edit Curvature     press on a segment and drag: Bezier handles grow at both ends and the line bends to follow the
+                        pointer (no point is added); drag the end of a handle to fine-tune the curvature.
   Arrow keys            move the selected panels (A) or points (Z, V) by the node's Arrow Key Step; Shift: ten times.
-  Snap to Grid          (node parameter) points drawn or dragged land on the grid of Grid Spacing.
-  Delete All Curve Points  (menu) the selected segments (Z) become straight.
+  2D Environment        (menu, and the node's parameters)
+    Fix Grid Display    a grid of Grid Spacing is drawn, the same spacing at every zoom.
+    Snap to Grid        points drawn or dragged land on the grid of Grid Spacing.
+    Snap to Pattern     points drawn or dragged land on a nearby point (corner, curve point, middle of a segment) or
+                        line of the other panels.
+    Smart Guide         a point drawn or dragged, or a panel moved, lines up with the X or Y of a nearby point or panel
+                        centre; a dashed guide line shows it.
+  Delete All Curve Points  (menu) the selected segments (Z) become straight (curve points and Bezier handles go).
   Change Length         (menu) the one selected segment (Z) gets the length typed (mm), keeping its start, middle
                         or end in place.
   N / B                 Segment Sewing / Edit Sewing of the Garment Sew node this pattern feeds.
@@ -32,28 +42,31 @@ NAME = "garment_pattern_edit"
 MENU = "garment_pattern_menu"
 PICK = 9.0                                    # pixels within which a point or a line is hit
 CLOSE = 6.0                                   # pixels within which a click on the first point closes a polygon
-TOOLS = (("polygon", "Polygon", "h", "Polygon: click the points, click the first point again to close.  Ctrl+click: curve point.  Shift: straight.  Del: back.  Esc: drop"),
+SNAP = 10.0                                   # pixels within which Snap to Pattern takes a point or a line
+GUIDE = 6.0                                   # pixels within which Smart Guide lines a point up
+PULL = 3.0                                    # pixels a press must be dragged to give the point handles
+TOOLS = (("polygon", "Polygon", "h", "Polygon: click the points, click the first point again to close.  Drag: Bezier handles; click the last point: break.  Ctrl+click: curve point.  Shift: straight.  Del: back.  Esc: drop"),
          ("rect", "Rectangle", "s", "Rectangle: press, drag, release.  Shift: square.  Ctrl: from the centre"),
          ("move", "Transform Pattern", "a", "Transform Pattern: click a panel (Shift: several), drag to move it, Del deletes it"),
          ("edit", "Edit Pattern", "z", "Edit Pattern: click a point or a segment (Shift: several), drag to move it, Del deletes points"),
          ("addpoint", "Add Point", "x", "Add Point: click on a segment to split it there"),
          ("curve", "Edit Curve Point", "v", "Edit Curve Point: click on a segment to add a curve point, drag a curve point to move it"),
-         ("bend", "Edit Curvature", "c", "Edit Curvature: press on a segment and drag to bend it"))
+         ("bend", "Edit Curvature", "c", "Edit Curvature: press on a segment and drag to bend it; drag the end of a handle to adjust it"))
 KEYS = {t[2]: t[0] for t in TOOLS}
 ARROWS = {"uparrow": (0, 1), "downarrow": (0, -1), "leftarrow": (-1, 0), "rightarrow": (1, 0)}
 SEW_KEYS = {"n": "sew", "b": "edit"}
-LINES = (("outline", (0.95, 0.95, 0.95), 2.0), ("selline", (1.0, 0.95, 0.2), 5.0), ("hoverline", (1.0, 1.0, 1.0), 6.0), ("draft", (1.0, 0.75, 0.1), 3.0))
+ENV = (("fixgrid", "Fix Grid Display"), ("snapgrid", "Snap to Grid"), ("snappattern", "Snap to Pattern"), ("smartguide", "Smart Guide"))
+LINES = (("grid", (0.3, 0.3, 0.3), 1.0, False), ("gridmajor", (0.42, 0.42, 0.42), 1.0, False),   # drawn in this order
+         ("outline", (0.95, 0.95, 0.95), 2.0, False), ("selline", (1.0, 0.95, 0.2), 5.0, False), ("hoverline", (1.0, 1.0, 1.0), 6.0, False),
+         ("draft", (1.0, 0.75, 0.1), 3.0, False), ("handles", (0.3, 0.9, 1.0), 1.5, False), ("smart", (1.0, 0.3, 0.85), 1.5, True))
 POINTS = (("corners", (0.95, 0.95, 0.95), 5.0, "LinearSquare"), ("curves", (0.3, 0.9, 1.0), 4.0, "LinearCircle"),
-          ("selpts", (1.0, 0.95, 0.2), 7.0, "LinearSquare"), ("hoverpt", (1.0, 1.0, 1.0), 8.0, "Ring"), ("draftpts", (1.0, 0.75, 0.1), 5.0, "LinearSquare"))
+          ("selpts", (1.0, 0.95, 0.2), 7.0, "LinearSquare"), ("hoverpt", (1.0, 1.0, 1.0), 8.0, "Ring"), ("draftpts", (1.0, 0.75, 0.1), 5.0, "LinearSquare"),
+          ("handletips", (0.3, 0.9, 1.0), 5.0, "LinearCircle"), ("snappt", (1.0, 0.3, 0.85), 10.0, "Ring"))
 
 
 def _near(p, a, b):
     """(distance, closest point) from p to the segment a-b, all (x, y)."""
-    dx, dy = b[0] - a[0], b[1] - a[1]
-    L = dx * dx + dy * dy
-    t = 0.0 if L < 1e-18 else max(0.0, min(1.0, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L))
-    q = (a[0] + t * dx, a[1] + t * dy)
-    return math.hypot(p[0] - q[0], p[1] - q[1]), q
+    return gp._seg_near(p, a, b)
 
 
 def _geo(polys, points=False):
@@ -70,18 +83,30 @@ def _geo(polys, points=False):
     return g
 
 
+def _straight(pos, origin):
+    """pos on the horizontal, vertical or 45 degree line through origin."""
+    dx, dy = pos[0] - origin[0], pos[1] - origin[1]
+    ang = round(math.atan2(dy, dx) / (math.pi / 4)) * (math.pi / 4)
+    L = dx * math.cos(ang) + dy * math.sin(ang)
+    return (origin[0] + L * math.cos(ang), origin[1] + L * math.sin(ang))
+
+
 class State(object):
     def __init__(self, state_name, scene_viewer):
         self.state_name, self.scene_viewer = state_name, scene_viewer
         self.node, self.tool, self.panels, self.nextid, self.lines = None, "edit", [], 1, []
-        self.sel_pts, self.sel_panels, self.hover = set(), set(), None        # point ids, panel indices, ("pt"|"edge"|"panel", ...)
+        self.sel_pts, self.sel_panels, self.hover = set(), set(), None        # point ids, panel indices, ("pt"|"edge"|"panel"|"handle", ...)
         self.draft, self.cursor, self.drag, self.text = [], None, None, None   # polygon being drawn, pointer, drag in progress
         self.labels, self.closing = [], False              # (text, position) of the lengths shown; pointer snapped to the first point
         self.acted, self.drag_end, self.cooks, self.view_type = 0.0, 0.0, -1, None
+        self.snapped, self.smart, self.ortho = None, [], None   # Snap to Pattern target, Smart Guide lines, Houdini's own grid before Fix Grid
         self.guides = {}
-        for key, color, width in LINES:
+        for key, color, width, dashed in LINES:
             d = hou.GeometryDrawable(scene_viewer, hou.drawableGeometryType.Line, "%s_%s" % (state_name, key), hou.Geometry())
-            d.setParams({"color1": hou.Vector4(color + (1.0,)), "line_width": width})
+            params = {"color1": hou.Vector4(color + (1.0,)), "line_width": width}
+            if dashed:
+                params["style"] = hou.drawableGeometryLineStyle.Dash1
+            d.setParams(params)
             self.guides[key] = d
         for key, color, radius, style in POINTS:
             d = hou.GeometryDrawable(scene_viewer, hou.drawableGeometryType.Point, "%s_%s" % (state_name, key), hou.Geometry())
@@ -123,10 +148,16 @@ class State(object):
         for d in self.guides.values():
             d.show(False)
         self.label.show(False)
+        self._ortho_grid(False)
         if self.view_type is not None:
             self.scene_viewer.curViewport().changeType(self.view_type)
             self._others(1)
             self.view_type = None
+
+    def onParmChangeEvent(self, kwargs):
+        """The node's 2D Environment parameters changed in the parameter pane."""
+        if kwargs.get("parm_name") in dict(ENV) or kwargs.get("parm_name") == "gridsize":
+            self._redraw()
 
     def _others(self, mode):
         hou.hscript("vieweroption -a %d %s.%s.world" % (mode, hou.ui.curDesktop().name(), self.scene_viewer.name()))
@@ -176,10 +207,10 @@ class State(object):
                     return p
         return None
 
-    def _radius(self):
+    def _radius(self, pixels=PICK):
         vp = self.scene_viewer.curViewport()
         scale = (vp.mapToScreen(hou.Vector3(1, 0, 0)) - vp.mapToScreen(hou.Vector3(0, 0, 0))).length()   # pixels per metre
-        return PICK / max(scale, 1e-6)
+        return pixels / max(scale, 1e-6)
 
     def _hit_point(self, pos, r, kind=None):
         best = None
@@ -213,6 +244,66 @@ class State(object):
                 return pi
         return None
 
+    def _handles(self):
+        """The Bezier handles shown: [(point id, side, anchor (x, y), tip (x, y))].  Edit Curvature shows every handle,
+        Polygon those of the panel being drawn (id None), the other tools those of the selected points."""
+        out = []
+        if self.tool == "polygon":
+            pts = [(i, p) for i, p in enumerate(self.draft)]
+            return [(i, side, (p[0], p[1]), (p[0] + h[0], p[1] + h[1])) for i, p in pts for side in (gp.IN, gp.OUT) for h in [gp.handle(p, side)] if h]
+        if self.tool == "move":
+            return out
+        for panel in self.panels:
+            for p in panel["pts"]:
+                if self.tool == "bend" or p[3] in self.sel_pts:
+                    for side in (gp.IN, gp.OUT):
+                        h = gp.handle(p, side)
+                        if h:
+                            out.append((p[3], side, (p[0], p[1]), (p[0] + h[0], p[1] + h[1])))
+        return out
+
+    def _hit_handle(self, pos, r):
+        """(point id, side) of the handle end under the pointer, or None."""
+        best = None
+        for pid, side, anchor, tip in self._handles():
+            d = math.hypot(tip[0] - pos[0], tip[1] - pos[1])
+            if d <= r and (best is None or d < best[0]):
+                best = (d, pid, side)
+        return best and best[1:]
+
+    # ---- where a point drawn or dragged lands: 2D Environment
+    def _env(self, name):
+        return bool(self.node is not None and self.node.evalParm(name))
+
+    def _grid(self, pos):
+        """Snap to Grid when the node has it on."""
+        return gp.snap_grid(pos, self.node.evalParm("gridsize")) if self._env("snapgrid") else tuple(pos[:2])
+
+    def _place(self, lead, exclude=(), extra=()):
+        """The shift (dx, dy) that the 2D Environment gives a point drawn or dragged to `lead` (and the points `extra`
+        that move with it): onto a point or line of another panel (Snap to Pattern), else onto the grid (Snap to Grid)
+        and then in line with a nearby point (Smart Guide).  `exclude`: ids of the points that move."""
+        self.snapped, self.smart = None, []
+        if self._env("snappattern"):
+            hit = gp.snap_to_pattern(lead, self.panels, self._radius(SNAP), exclude)
+            if hit is not None:
+                self.snapped = hit[0]
+                return hit[0][0] - lead[0], hit[0][1] - lead[1]
+        g = self._grid(lead)
+        dx, dy = g[0] - lead[0], g[1] - lead[1]
+        if self._env("smartguide"):
+            refs = gp.guide_refs(self.panels, exclude) + [(p[0], p[1]) for p in self.draft]
+            moving = [(p[0] + dx, p[1] + dy) for p in [lead] + list(extra)]
+            ex, ey, self.smart = gp.smart_guide(moving, refs, self._radius(GUIDE))
+            dx, dy = dx + ex, dy + ey
+        return dx, dy
+
+    def _snap(self, pos, origin, shift, exclude=()):
+        """With Shift: on the horizontal, vertical or 45 degree line through origin.  Then the 2D Environment."""
+        p = _straight(pos, origin) if shift and origin is not None else (pos[0], pos[1])
+        dx, dy = self._place(p, exclude)
+        return (p[0] + dx, p[1] + dy)
+
     # ---- mouse
     def onMouseEvent(self, kwargs):
         ev = kwargs["ui_event"]
@@ -242,43 +333,69 @@ class State(object):
         self.acted = now
         return True
 
-    def _grid(self, pos):
-        """Snap to Grid when the node has it on."""
-        return gp.snap_grid(pos, self.node.evalParm("gridsize")) if self.node.evalParm("snapgrid") else pos
-
-    def _snap(self, pos, origin, shift):
-        """With Shift: on the horizontal, vertical or 45 degree line through origin.  Then Snap to Grid."""
-        if not shift or origin is None:
-            return self._grid(pos)
-        dx, dy = pos[0] - origin[0], pos[1] - origin[1]
-        ang = round(math.atan2(dy, dx) / (math.pi / 4)) * (math.pi / 4)
-        L = dx * math.cos(ang) + dy * math.sin(ang)
-        return self._grid((origin[0] + L * math.cos(ang), origin[1] + L * math.sin(ang)))
-
     def _m_polygon(self, reason, pos, shift, ctrl, screen):
+        if self.drag is not None and "pull" in self.drag:  # a press that drags handles out of the point it placed
+            if reason == hou.uiEventReason.Active:
+                self._pull(pos, shift)
+            elif reason == hou.uiEventReason.Changed:
+                close = self.drag["pull"] == "close"
+                self.drag = None
+                if close:
+                    self._close_draft()
+            self._redraw()
+            return True
         p = self._snap(pos, self.draft[-1] if self.draft else None, shift)
         if reason == hou.uiEventReason.Located:
             self.closing = self._closes(pos)               # the pointer snaps to the first point, which lights up
-            self.cursor = self.draft[0][:2] if self.closing else p
+            self.cursor = self.draft[0] if self.closing else p
             self._redraw()
             return False
         if not self._click(reason):
             return False
+        start = reason == hou.uiEventReason.Start
         if self._closes(pos):
-            self.nextid = gp.add_panel(self.panels, self.nextid, self.draft)
-            name, self.draft, self.closing = self.panels[-1]["name"], [], False
-            self.sel_panels = {len(self.panels) - 1}       # the new panel is shown selected, as in MD
-            self._commit("polygon")
-            self._say("Panel %s" % name, "panel %s made.  Draw the next one, or Z: Edit Pattern, N: Segment Sewing" % name)
+            if start:                                      # a drag on the first point shapes its handles; the release closes
+                self.drag = {"pull": "close", "at": 0}
+                self._redraw()
+            else:
+                self._close_draft()
+        elif self.draft and math.hypot(pos[0] - self.draft[-1][0], pos[1] - self.draft[-1][1]) <= self._radius(CLOSE):
+            gp.set_handle(self.draft[-1], gp.OUT, None)    # the last point again: no outgoing handle, the next line leaves it straight
+            if start:                                      # and a drag pulls that handle alone (a corner of two curves)
+                self.drag = {"pull": "out", "at": len(self.draft) - 1}
+            self._say("Corner", "the next line leaves this point straight (drag from it: a handle of its own)")
+            self._redraw()
         elif not self.draft or math.hypot(p[0] - self.draft[-1][0], p[1] - self.draft[-1][1]) > 1e-4:
-            self.draft.append((p[0], p[1], gp.CURVE if ctrl and self.draft else gp.CORNER))
+            self.draft.append([p[0], p[1], gp.CURVE if ctrl and self.draft else gp.CORNER, None])
+            if start:
+                self.drag = {"pull": "both", "at": len(self.draft) - 1}
             self.sel_panels = set()
             self._redraw()
         return True
 
+    def _pull(self, pos, shift):
+        """Drag out the handles of the point the press placed: the outgoing one follows the pointer, the incoming one
+        mirrors it ("both", "close"), or the outgoing one alone ("out")."""
+        d = self.drag
+        pt = self.draft[d["at"]]
+        q = _straight(pos, pt) if shift else pos
+        h = (q[0] - pt[0], q[1] - pt[1])
+        if math.hypot(h[0], h[1]) < self._radius(PULL):     # a press that hardly moved is a click
+            h = None
+        gp.set_handle(pt, gp.OUT, h)
+        if d["pull"] != "out":
+            gp.set_handle(pt, gp.IN, (-h[0], -h[1]) if h else None)
+
+    def _close_draft(self):
+        self.nextid = gp.add_panel(self.panels, self.nextid, self.draft)
+        name, self.draft, self.closing, self.cursor = self.panels[-1]["name"], [], False, None
+        self.sel_panels = {len(self.panels) - 1}           # the new panel is shown selected, as in MD
+        self._commit("polygon")
+        self._say("Panel %s" % name, "panel %s made.  Draw the next one, or Z: Edit Pattern, N: Segment Sewing" % name)
+
     def _closes(self, pos):
         """The pointer is on the first point of the polygon being drawn (MD closed at 3 pixels and not at 12)."""
-        return len(self.draft) >= 3 and math.hypot(pos[0] - self.draft[0][0], pos[1] - self.draft[0][1]) <= self._radius() * CLOSE / PICK
+        return len(self.draft) >= 3 and math.hypot(pos[0] - self.draft[0][0], pos[1] - self.draft[0][1]) <= self._radius(CLOSE)
 
     def _rect(self, a, b, shift, ctrl):
         dx, dy = b[0] - a[0], b[1] - a[1]
@@ -290,7 +407,7 @@ class State(object):
         return [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
 
     def _m_rect(self, reason, pos, shift, ctrl, screen):
-        pos = self._grid(pos)
+        pos = self._snap(pos, None, False)
         if reason == hou.uiEventReason.Start:
             self.drag, self.sel_panels = {"rect": pos}, set()
         elif reason == hou.uiEventReason.Active and self.drag is not None:
@@ -299,7 +416,7 @@ class State(object):
             self._redraw()
         elif reason == hou.uiEventReason.Changed and self.drag is not None:
             c = self._rect(self.drag["rect"], pos, shift, ctrl)
-            self.drag, self.cursor, self.text = None, None, None
+            self.drag, self.cursor, self.text, self.smart, self.snapped = None, None, None, [], None
             if abs(c[1][0] - c[0][0]) > 0.002 and abs(c[2][1] - c[1][1]) > 0.002:
                 self.nextid = gp.add_panel(self.panels, self.nextid, c)
                 self.sel_panels = {len(self.panels) - 1}
@@ -310,6 +427,7 @@ class State(object):
         elif reason == hou.uiEventReason.Picked:
             self._say("Drag to draw", "Rectangle: press, drag and release")
         else:
+            self._redraw()                                 # where the corner would land (Snap, Smart Guide)
             return False
         return True
 
@@ -321,28 +439,32 @@ class State(object):
             self.sel_pts = ids
 
     def _drag_points(self, reason, pos, shift, label):
-        """Move the selected points with the pointer: Start opens the undo block, Changed closes it."""
+        """Move the selected points with the pointer: Start opens the undo block, Changed closes it.  The point nearest
+        the press leads: it takes the 2D Environment's snapping, the rest keep their places to it."""
         if reason == hou.uiEventReason.Start and self.sel_pts:
             self.scene_viewer.beginStateUndo("Garment Pattern: " + label)
-            self.drag = {"start": pos, "orig": {pid: tuple(self._point(pid)[:2]) for pid in self.sel_pts}}
+            orig = {pid: tuple(self._point(pid)[:2]) for pid in self.sel_pts}
+            lead = min(sorted(orig), key=lambda pid: math.hypot(orig[pid][0] - pos[0], orig[pid][1] - pos[1]))
+            centres = [gp.centre(self.panels[i]["pts"]) for i in sorted(self.sel_panels)]
+            self.drag = {"start": pos, "orig": orig, "lead": lead, "centres": centres}
         elif reason == hou.uiEventReason.Active and self.drag is not None and "orig" in self.drag:
-            p = self._snap(pos, self.drag["start"], shift) if not self.node.evalParm("snapgrid") else pos
-            dx, dy = p[0] - self.drag["start"][0], p[1] - self.drag["start"][1]
-            if self.node.evalParm("snapgrid"):             # the first selected point lands on the grid, the rest keep their places to it
-                x, y = self.drag["orig"][min(self.drag["orig"])]
-                q = self._grid((x + dx, y + dy))
-                dx, dy = q[0] - x, q[1] - y
-            for pid, (x, y) in self.drag["orig"].items():
+            d = self.drag
+            p = _straight(pos, d["start"]) if shift else pos
+            dx, dy = p[0] - d["start"][0], p[1] - d["start"][1]
+            lx, ly = d["orig"][d["lead"]]
+            extra = [(x + dx, y + dy) for pid, (x, y) in d["orig"].items() if pid != d["lead"]] + [(x + dx, y + dy) for x, y in d["centres"]]
+            ex, ey = self._place((lx + dx, ly + dy), set(d["orig"]), extra)
+            for pid, (x, y) in d["orig"].items():
                 pt = self._point(pid)
-                pt[0], pt[1] = x + dx, y + dy
+                pt[0], pt[1] = x + dx + ex, y + dy + ey
             self._commit()
         elif reason == hou.uiEventReason.Changed:
             self._end_drag()
 
     def _end_drag(self):
-        if self.drag is not None and "orig" in self.drag:
+        if self.drag is not None and ("orig" in self.drag or self.drag.get("undo")):
             self.scene_viewer.endStateUndo()
-        self.drag, self.cursor = None, None
+        self.drag, self.cursor, self.smart, self.snapped = None, None, [], None
 
     def _m_move(self, reason, pos, shift, ctrl, screen):
         if reason == hou.uiEventReason.Located:
@@ -386,10 +508,10 @@ class State(object):
         return True
 
     def _insert(self, he, kind):
-        """A new point on the line of hit `he`; -> its id."""
+        """A new point on the line of hit `he` (a Bezier span is split where it is); -> its id."""
         pi, k, run, span, q = he
         pid, self.nextid = self.nextid, self.nextid + 1
-        self.panels[pi]["pts"].insert(run[span] + 1, [q[0], q[1], kind, pid])
+        gp.split(self.panels[pi], run, span, q, kind, pid)
         return pid
 
     def _m_addpoint(self, reason, pos, shift, ctrl, screen):
@@ -408,29 +530,26 @@ class State(object):
         self._say("Point added", "the segment is split at the new point")
         return True
 
-    def _m_curve(self, reason, pos, shift, ctrl, screen, bend=False):
+    def _m_curve(self, reason, pos, shift, ctrl, screen):
         r = self._radius()
         if reason == hou.uiEventReason.Located:
-            hp = None if bend else self._hit_point(pos, r, gp.CURVE)
+            hp = self._hit_point(pos, r, gp.CURVE)
             he = None if hp else self._hit_edge(pos, r)
             self._hover(("pt",) + hp if hp else ("edge",) + he[:2] if he else None)
             return False
         if reason in (hou.uiEventReason.Start, hou.uiEventReason.Picked):
-            hp = None if bend else self._hit_point(pos, r, gp.CURVE)
+            hp = self._hit_point(pos, r, gp.CURVE)
             he = None if hp else self._hit_edge(pos, r)
             if hp:
                 self.sel_pts = {self.panels[hp[0]]["pts"][hp[1]][3]}
             elif he:
-                inner = [self.panels[he[0]]["pts"][i] for i in he[2][1:-1]]
                 if reason == hou.uiEventReason.Start:
                     self.scene_viewer.beginStateUndo("Garment Pattern: curve")
-                if bend and inner:                         # a line that is already curved: take its nearest curve point
-                    self.sel_pts = {min(inner, key=lambda p: math.hypot(p[0] - pos[0], p[1] - pos[1]))[3]}
-                else:
-                    self.sel_pts = {self._insert(he, gp.CURVE)}
-                    self._commit(None if reason == hou.uiEventReason.Start else "curve point")
+                self.sel_pts = {self._insert(he, gp.CURVE)}
+                self._commit(None if reason == hou.uiEventReason.Start else "curve point")
                 if reason == hou.uiEventReason.Start:      # the insert and the drag are one undo step
-                    self.drag = {"start": pos, "orig": {pid: tuple(self._point(pid)[:2]) for pid in self.sel_pts}}
+                    orig = {pid: tuple(self._point(pid)[:2]) for pid in self.sel_pts}
+                    self.drag = {"start": pos, "orig": orig, "lead": min(orig), "centres": []}
                     self._redraw()
                     return True
             else:
@@ -441,7 +560,72 @@ class State(object):
         return True
 
     def _m_bend(self, reason, pos, shift, ctrl, screen):
-        return self._m_curve(reason, pos, shift, ctrl, screen, bend=True)
+        """Edit Curvature: a press on a line and a drag bends it with Bezier handles at the ends of the span pressed
+        (for a straight segment: its two corners); a press on the end of a handle drags that handle."""
+        r = self._radius()
+        d = self.drag
+        if d is not None and "bend" in d:
+            if reason == hou.uiEventReason.Active:
+                if d["bend"] == "handle":
+                    self._drag_handle(pos, shift)
+                else:
+                    B = d["B"]
+                    c1, c2 = gp.bend(B, d["t"], (pos[0] - d["start"][0], pos[1] - d["start"][1]))
+                    gp.set_handle(d["a"], gp.OUT, (c1[0] - B[0][0], c1[1] - B[0][1]))
+                    gp.set_handle(d["b"], gp.IN, (c2[0] - B[3][0], c2[1] - B[3][1]))
+                self._commit()
+            elif reason == hou.uiEventReason.Changed:
+                self._end_drag()
+                self._redraw()
+            return True
+        if reason == hou.uiEventReason.Located:
+            hh = self._hit_handle(pos, r)
+            he = None if hh else self._hit_edge(pos, r)
+            self._hover(("handle",) + hh if hh else ("edge",) + he[:2] if he else None)
+            return False
+        if reason not in (hou.uiEventReason.Start, hou.uiEventReason.Picked):
+            return False
+        hh = self._hit_handle(pos, r)
+        he = None if hh else self._hit_edge(pos, r)
+        if hh:
+            pt = self._point(hh[0])
+            other = gp.OUT if hh[1] == gp.IN else gp.IN
+            h, o = gp.handle(pt, hh[1]), gp.handle(pt, other)
+            smooth = bool(o) and abs(h[0] * o[1] - h[1] * o[0]) <= 1e-3 * math.hypot(*h) * math.hypot(*o) and h[0] * o[0] + h[1] * o[1] < 0
+            if reason == hou.uiEventReason.Start:
+                self.scene_viewer.beginStateUndo("Garment Pattern: curvature")
+                self.drag = {"bend": "handle", "pt": pt, "side": hh[1], "smooth": smooth, "undo": True}
+            self._say("Handle", "drag the end of the handle to change the curvature")
+        elif he:
+            pi, k, run, span, q = he
+            pts = self.panels[pi]["pts"]
+            a, b = pts[run[span]], pts[run[span + 1]]
+            self.sel_pts, self.sel_panels = {a[3], b[3]}, set()
+            if reason == hou.uiEventReason.Start:
+                self.scene_viewer.beginStateUndo("Garment Pattern: curvature")
+                B = gp.bezier([pts[i] for i in run], span)
+                self.drag = {"bend": "line", "a": a, "b": b, "B": B, "t": gp.nearest_t(B, q), "start": pos, "undo": True}
+            self._say("Edit Curvature", "drag to bend the segment; the ends of its handles adjust it")
+        else:
+            self.sel_pts = set()
+            self._say("No line there", "press on a segment of a panel and drag")
+        self._redraw()
+        return True
+
+    def _drag_handle(self, pos, shift):
+        """The dragged handle's end follows the pointer (Shift: at 0, 45, 90 degrees); the point's other handle stays
+        in line with it if it was (a smooth point), keeping its length."""
+        d = self.drag
+        pt = d["pt"]
+        q = _straight(pos, pt) if shift else pos
+        h = (q[0] - pt[0], q[1] - pt[1])
+        gp.set_handle(pt, d["side"], h)
+        other = gp.OUT if d["side"] == gp.IN else gp.IN
+        o = gp.handle(pt, other)
+        L = math.hypot(h[0], h[1])
+        if d["smooth"] and o and L > 1e-9:
+            k = math.hypot(o[0], o[1]) / L
+            gp.set_handle(pt, other, (-h[0] * k, -h[1] * k))
 
     def _hover(self, hover):
         if hover != self.hover or self.cursor is not None:
@@ -464,6 +648,8 @@ class State(object):
             self._commit("arrow keys")
         elif key in ("esc", "escape") and (self.draft or self.sel_pts or self.sel_panels):
             self.draft, self.sel_pts, self.sel_panels, self.text = [], set(), set(), None
+            if self.drag is not None and "pull" in self.drag:
+                self.drag = None
             self._redraw()
         else:
             return False
@@ -475,12 +661,20 @@ class State(object):
                 kwargs["menu_states"]["value"] = self.tool
         except Exception:
             pass
+        states = kwargs.get("menu_item_states") or {}
+        for item, label in ENV:                            # the 2D Environment submenu shows the node's toggles
+            try:
+                states[item]["value"] = self._env(item)
+            except Exception:
+                pass
 
     def onMenuAction(self, kwargs):
         item = kwargs["menu_item"]
         if item == "tool":
             v = kwargs.get("tool")
             self._tool(TOOLS[v][0] if isinstance(v, int) else v)
+        elif item in dict(ENV):
+            self._set_env(item, bool(kwargs.get(item, not self._env(item))))
         elif item == "delete":
             self._delete()
         elif item == "length":
@@ -490,12 +684,21 @@ class State(object):
             self.sel_pts &= {p[3] for panel in self.panels for p in panel["pts"]}
             if n:
                 self._commit("delete all curve points")
-            self._say("Straight" if n else "No curve points", "%d curve points deleted" % n if n else "select a curved segment (Z) first")
+            self._say("Straight" if n else "No curve points", "%d curve points and handles deleted" % n if n else "select a curved segment (Z) first")
         elif item in ("sew", "editsew"):
             self._sew("sew" if item == "sew" else "edit")
         elif item == "drape":
             import garment_tools
             garment_tools.drape(gp.downstream(self.node))
+
+    def _set_env(self, name, on):
+        """A 2D Environment toggle of the menu: written to the node's parameter of that name (one undo step)."""
+        if self.node is None:
+            return
+        with hou.undos.group("Garment Pattern: " + dict(ENV)[name]):
+            self.node.parm(name).set(int(on))
+        self._redraw()
+        self._say("%s %s" % (dict(ENV)[name], "on" if on else "off"))
 
     def _selected_edge(self):
         """(panel index, control indices) of the one segment whose two ends are selected, or None."""
@@ -545,6 +748,7 @@ class State(object):
         if self.tool == "polygon":
             if self.draft:
                 self.draft.pop()
+                self.drag = None
                 self._redraw()
             return
         if self.tool == "move" and self.sel_panels:
@@ -563,12 +767,57 @@ class State(object):
             self._say("Deleted", "%d points deleted%s" % (n, (" (panel %s is gone: fewer than 3 points)" % ", ".join(gone)) if gone else ""))
 
     # ---- feedback
+    def _view_box(self):
+        """(xmin, ymin, xmax, ymax) of the pattern plane in the view, widened by a view on each side so a pan stays
+        covered, joined with the panels."""
+        vp = self.scene_viewer.curViewport()
+        x, y, w, h = vp.size()
+        corners = []
+        for sx, sy in ((0, 0), (w, h)):
+            direction, origin = vp.mapToWorld(sx, sy)
+            if abs(direction[2]) < 1e-9:
+                return None
+            p = hou.hmath.intersectPlane(hou.Vector3(0, 0, 0), hou.Vector3(0, 0, 1), origin, direction)
+            corners.append((p[0], p[1]))
+        x0, x1 = sorted(c[0] for c in corners)
+        y0, y1 = sorted(c[1] for c in corners)
+        bw, bh = x1 - x0, y1 - y0
+        box = [x0 - bw, y0 - bh, x1 + bw, y1 + bh]
+        pts = [p for panel in self.panels for p in panel["pts"]]
+        if pts:
+            box = [min(box[0], min(p[0] for p in pts)), min(box[1], min(p[1] for p in pts)),
+                   max(box[2], max(p[0] for p in pts)), max(box[3], max(p[1] for p in pts))]
+        return box
+
+    def _ortho_grid(self, fixed):
+        """Houdini's own grid of the front view zooms its spacing; it is hidden while Fix Grid Display draws ours."""
+        try:
+            settings = self.scene_viewer.curViewport().settings()
+            if fixed and self.ortho is None:
+                self.ortho = settings.displayOrthoGrid()
+                settings.setDisplayOrthoGrid(False)
+            elif not fixed and self.ortho is not None:
+                settings.setDisplayOrthoGrid(self.ortho)
+                self.ortho = None
+        except (AttributeError, hou.Error):
+            pass
+
+    def _grid_lines(self):
+        """Fix Grid Display: (minor, major) lines of the grid of Grid Spacing over the view."""
+        fixed = self._env("fixgrid")
+        self._ortho_grid(fixed)
+        box = self._view_box() if fixed else None
+        return gp.grid_lines(box, self.node.evalParm("gridsize")) if box else ([], [])
+
     def _redraw(self):
         pts = [p for panel in self.panels for p in panel["pts"]]
         full = [line for pi, lines in enumerate(self.lines) for k, run, eid, line in lines
                 if pi in self.sel_panels or (len(run) > 1 and all(self.panels[pi]["pts"][i][3] in self.sel_pts for i in run))]
         hover_line, hover_pt = [], []
-        if self.hover is not None and self.hover[1] < len(self.lines):
+        handles = self._handles()
+        if self.hover is not None and self.hover[0] == "handle":
+            hover_pt = [tip for pid, side, anchor, tip in handles if (pid, side) == self.hover[1:]]
+        elif self.hover is not None and self.hover[1] < len(self.lines):
             if self.hover[0] == "panel":
                 hover_line = [line for k, run, eid, line in self.lines[self.hover[1]]]
             elif self.hover[0] == "edge" and self.hover[2] < len(self.lines[self.hover[1]]):
@@ -577,9 +826,12 @@ class State(object):
                 hover_pt = [self.panels[self.hover[1]]["pts"][self.hover[2]]]
         draft, draft_pts = [], list(self.draft)
         if self.tool == "polygon" and self.draft:
-            path = list(self.draft) + ([(self.cursor[0], self.cursor[1], gp.CORNER)] if self.cursor else [])
+            cursor = self.cursor if self.cursor is not None and self.drag is None else None
+            path = list(self.draft) + ([self.draft[0] if self.closing else (cursor[0], cursor[1], gp.CORNER)] if cursor is not None else [])
+            if self.drag is not None and self.drag.get("pull") == "close":
+                path.append(self.draft[0])
             run = [path[0]]
-            for p in path[1:]:                             # straight between corners, a curve through curve points
+            for p in path[1:]:                             # straight between corners, a curve through curve points, Bezier with handles
                 run.append(p)
                 if p[2] == gp.CORNER:
                     draft.append(gp.curve(run))
@@ -597,21 +849,25 @@ class State(object):
         self.labels = []
         for line in measured:
             steps = [math.hypot(line[j + 1][0] - line[j][0], line[j + 1][1] - line[j][1]) for j in range(len(line) - 1)]
-            half, run = sum(steps) / 2, 0.0
-            for j, step in enumerate(steps):
-                if run + step >= half and step > 0:
-                    t = (half - run) / step
-                    at = (line[j][0] + t * (line[j + 1][0] - line[j][0]), line[j][1] + t * (line[j + 1][1] - line[j][1]))
-                    label = ("%.1f" % (sum(steps) * 1000), at)
-                    if label not in self.labels:
-                        self.labels.append(label)
-                    break
-                run += step
-        shown = {"outline": _geo([line for lines in self.lines for k, run, eid, line in lines]),
+            if sum(steps) <= 0:
+                continue
+            label = ("%.1f" % (sum(steps) * 1000), gp.along(line, 0.5))
+            if label not in self.labels:
+                self.labels.append(label)
+        grid = self._grid_lines() if self.node is not None else ([], [])
+        if getattr(self, "_grid_cache", (None,))[0] != grid:
+            self._grid_cache = (grid, _geo(grid[0]), _geo(grid[1]))
+        bend = self.tool == "bend"                         # Edit Curvature shows handles, not points
+        shown = {"grid": self._grid_cache[1], "gridmajor": self._grid_cache[2],
+                 "outline": _geo([line for lines in self.lines for k, run, eid, line in lines]),
                  "selline": _geo(full), "hoverline": _geo(hover_line), "draft": _geo(draft),
-                 "corners": _geo([p for p in pts if p[2] == gp.CORNER], True), "curves": _geo([p for p in pts if p[2] == gp.CURVE], True),
-                 "selpts": _geo([p for p in pts if p[3] in self.sel_pts and not self.sel_panels], True),
-                 "hoverpt": _geo(hover_pt, True), "draftpts": _geo(draft_pts, True)}
+                 "handles": _geo([(anchor, tip) for pid, side, anchor, tip in handles]), "smart": _geo(self.smart),
+                 "corners": _geo([] if bend else [p for p in pts if p[2] == gp.CORNER], True),
+                 "curves": _geo([] if bend else [p for p in pts if p[2] == gp.CURVE], True),
+                 "selpts": _geo([] if bend else [p for p in pts if p[3] in self.sel_pts and not self.sel_panels], True),
+                 "hoverpt": _geo(hover_pt, True), "draftpts": _geo(draft_pts, True),
+                 "handletips": _geo([tip for pid, side, anchor, tip in handles], True),
+                 "snappt": _geo([self.snapped] if self.snapped else [], True)}
         for key, g in shown.items():
             self.guides[key].setGeometry(g)
             self.guides[key].show(len(g.points()) > 0)
@@ -634,6 +890,11 @@ def createViewerStateTemplate():
     menu.addActionItem("delete", "Delete (Del)")
     menu.addActionItem("flatten", "Delete All Curve Points")
     menu.addActionItem("length", "Change Length...")
+    menu.addSeparator()
+    env = hou.ViewerStateMenu("garment_pattern_env", "2D Environment")
+    for item, label in ENV:
+        env.addToggleItem(item, label, False)
+    menu.addMenu(env)
     menu.addSeparator()
     menu.addActionItem("sew", "Segment Sewing (N)")
     menu.addActionItem("editsew", "Edit Sewing (B)")
