@@ -14,6 +14,7 @@ Output: one polyline per edge (corner to corner, through the curve points in bet
 edge (index within the panel) and edgeid.  Between two control points the line is a cubic Bezier when either has a
 handle on that side (MD's AI Bezier curve), otherwise a Catmull-Rom curve through the curve points (MD's free curve
 points), straight between two corners."""
+import json
 import math
 import time
 
@@ -47,13 +48,32 @@ def set_handle(p, side, h):
         del p[4:]
 
 
+LOCKS = ("patterns", "internals")                    # MD's Lock All Patterns / Lock All Internal Lines (node-wide)
+
+
+def _read_point(pt, has_h):
+    pos = pt.position()
+    p = [pos[0], pos[1], pt.attribValue("kind"), pt.attribValue("id")]
+    if has_h:
+        set_handle(p, IN, pt.attribValue("hin"))
+        set_handle(p, OUT, pt.attribValue("hout"))
+    return p
+
+
 def load(node):
     """-> (panels, nextid); a panel is {"name": str, "pts": [[x, y, kind, id(, hin, hout)], ...]} in outline order,
     and, when it is linked (MD's Linked Editing), "link": {"to": partner panel, "kind": SYM | SYM_SEW | INSTANCE,
     "pairs": {point id: partner's point id}}; with its own simulation properties (MD: Property Editor > Simulation
     Properties of a pattern) "pdist": Particle Distance and "cthick": collision thickness a side, metres (not there:
     Garment Mesh's Edge Length and its fabric's thickness); "fabric": the name of its fabric in Garment Sim's Fabric List
-    (not there: Default_Fabric; stored as the prim string `fabric`)."""
+    (not there: Default_Fabric; stored as the prim string `fabric`).
+    MD's internal lines and shapes: "internals": [internal, ...] (only when the panel has some), each
+    {"sid": shape id, "pts": [[x, y, kind, id(, hin, hout)], ...], "closed": bool, "hole": bool (a hole cut out of the
+    cloth), "baseline": bool (a reference line: drawn, not meshed), "kind": what made it ("line", "polygon", "rect",
+    "ellipse", "dart", ...), "meas": {"outline": "LRUD", "center": "LRUD"} (2D Measurements shown), "pmeas": {point id:
+    "LRUD"}}; point ids and shape ids come from the same counter as the outline's, so an internal edge is named by the
+    id of its first corner like an outline edge.  "locked": True (MD's Lock Pattern), "darts": [segment dart, ...]
+    (garment_internal.add_dart)."""
     geo = node.parm("pattern").evalAsGeometry()
     if geo is None:
         return [], 1
@@ -61,16 +81,16 @@ def load(node):
     has_link = geo.findPointAttrib("link") is not None and geo.findPrimAttrib("linkto") is not None
     has_props = geo.findPrimAttrib("pdist") is not None and geo.findPrimAttrib("cthick") is not None
     has_fabric = geo.findPrimAttrib("fabric") is not None
-    panels = []
+    has_int = geo.findPrimAttrib("itype") is not None
+    panels, inner = [], []
     for prim in geo.prims():
+        if has_int and prim.attribValue("itype") == 1:
+            inner.append(prim)
+            continue
         pts, pairs = [], {}
         for v in prim.vertices():
             pt = v.point()
-            pos = pt.position()
-            p = [pos[0], pos[1], pt.attribValue("kind"), pt.attribValue("id")]
-            if has_h:
-                set_handle(p, IN, pt.attribValue("hin"))
-                set_handle(p, OUT, pt.attribValue("hout"))
+            p = _read_point(pt, has_h)
             if has_link and pt.attribValue("link") >= 0:
                 pairs[p[3]] = pt.attribValue("link")
             pts.append(p)
@@ -82,11 +102,41 @@ def load(node):
                 panel[key] = prim.attribValue(key)
         if has_fabric and prim.attribValue("fabric") not in ("", DEFAULT_FABRIC):
             panel["fabric"] = prim.attribValue("fabric")
+        if has_int and prim.attribValue("locked"):
+            panel["locked"] = True
+        if has_int and prim.attribValue("info"):
+            darts = json.loads(prim.attribValue("info")).get("darts")
+            if darts:
+                panel["darts"] = darts
         panels.append(panel)
+    named = {p["name"]: p for p in panels}
+    for prim in inner:
+        owner = named.get(prim.attribValue("panel"))
+        if owner is None:
+            continue
+        info = json.loads(prim.attribValue("info") or "{}")
+        shape = {"sid": prim.attribValue("sid"), "pts": [_read_point(v.point(), has_h) for v in prim.vertices()],
+                 "closed": bool(prim.isClosed()), "hole": bool(prim.attribValue("hole")), "baseline": bool(prim.attribValue("baseline")),
+                 "kind": info.get("kind", "line")}
+        if info.get("meas"):
+            shape["meas"] = info["meas"]
+        if info.get("pmeas"):
+            shape["pmeas"] = {int(k): v for k, v in info["pmeas"].items()}
+        owner.setdefault("internals", []).append(shape)
     return panels, geo.attribValue("nextid")
 
 
-def store(node, panels, nextid):
+def load_locks(node):
+    """MD's Lock All Patterns / Lock All Internal Lines of the node: {"patterns": bool, "internals": bool}."""
+    geo = node.parm("pattern").evalAsGeometry()
+    return {k: bool(geo is not None and geo.findGlobalAttrib("lock" + k) is not None and geo.attribValue("lock" + k)) for k in LOCKS}
+
+
+def store(node, panels, nextid, locks=None):
+    """Write the panels (and their internal lines and shapes) to the node.  locks: {"patterns", "internals"}; None
+    keeps the node's."""
+    if locks is None:
+        locks = load_locks(node)
     geo = hou.Geometry()
     geo.addAttrib(hou.attribType.Point, "kind", 0)
     geo.addAttrib(hou.attribType.Point, "id", 0)
@@ -99,18 +149,25 @@ def store(node, panels, nextid):
     for key in PANEL_PROPS:
         geo.addAttrib(hou.attribType.Prim, key, 0.0)
     geo.addAttrib(hou.attribType.Prim, "fabric", DEFAULT_FABRIC)
+    for name in ("itype", "sid", "hole", "baseline", "locked"):  # itype 1: an internal line or shape of panel `panel`
+        geo.addAttrib(hou.attribType.Prim, name, 0)
+    geo.addAttrib(hou.attribType.Prim, "info", "")              # json: a shape's kind and 2D Measurements, a panel's darts
     geo.addAttrib(hou.attribType.Global, "nextid", 1)
-    for panel in panels:
-        poly = geo.createPolygon()
-        link = panel.get("link") or {}
-        pairs = link.get("pairs", {})
-        for p, pt in zip(panel["pts"], geo.createPoints([(p[0], p[1], 0.0) for p in panel["pts"]])):
+    for k in LOCKS:
+        geo.addAttrib(hou.attribType.Global, "lock" + k, 0)
+
+    def points(poly, pts, pairs):
+        for p, pt in zip(pts, geo.createPoints([(p[0], p[1], 0.0) for p in pts])):
             pt.setAttribValue("kind", p[2])
             pt.setAttribValue("id", p[3])
             pt.setAttribValue("hin", handle(p, IN) or (0.0, 0.0))
             pt.setAttribValue("hout", handle(p, OUT) or (0.0, 0.0))
             pt.setAttribValue("link", pairs.get(p[3], -1))
             poly.addVertex(pt)
+    for panel in panels:
+        poly = geo.createPolygon()
+        link = panel.get("link") or {}
+        points(poly, panel["pts"], link.get("pairs", {}))
         poly.setAttribValue("panel", panel["name"])
         if link:
             poly.setAttribValue("linkto", link["to"])
@@ -118,7 +175,27 @@ def store(node, panels, nextid):
         for key in PANEL_PROPS:
             poly.setAttribValue(key, float(panel.get(key) or 0.0))
         poly.setAttribValue("fabric", panel.get("fabric") or DEFAULT_FABRIC)
+        poly.setAttribValue("locked", int(bool(panel.get("locked"))))
+        if panel.get("darts"):
+            poly.setAttribValue("info", json.dumps({"darts": panel["darts"]}))
+    for panel in panels:
+        for s in panel.get("internals") or ():
+            poly = geo.createPolygon(is_closed=bool(s["closed"]))
+            points(poly, s["pts"], {})
+            poly.setAttribValue("panel", panel["name"])
+            poly.setAttribValue("itype", 1)
+            poly.setAttribValue("sid", s["sid"])
+            poly.setAttribValue("hole", int(bool(s.get("hole"))))
+            poly.setAttribValue("baseline", int(bool(s.get("baseline"))))
+            info = {"kind": s.get("kind", "line")}
+            if s.get("meas"):
+                info["meas"] = s["meas"]
+            if s.get("pmeas"):
+                info["pmeas"] = {str(k): v for k, v in s["pmeas"].items()}
+            poly.setAttribValue("info", json.dumps(info))
     geo.setGlobalAttribValue("nextid", nextid)
+    for k in LOCKS:
+        geo.setGlobalAttribValue("lock" + k, int(bool(locks.get(k))))
     node.parm("pattern").set(geo)
 
 
@@ -246,10 +323,90 @@ def move_points(panels, ids, dx, dy):
     and go with their point."""
     n = 0
     for panel in panels:
-        for p in panel["pts"]:
+        for p in all_points(panel):
             if p[3] in ids:
                 p[0] += dx; p[1] += dy; n += 1
     return n
+
+
+def all_points(panel):
+    """The outline's points, then those of the panel's internal lines and shapes."""
+    return list(panel["pts"]) + [p for s in panel.get("internals") or () for p in s["pts"]]
+
+
+def iedges(shape):
+    """[(indices of the control points from corner to corner, edge id)] of an internal line or shape, in its order:
+    a closed shape as a panel's outline (edges()), an open line from its first point to its last (its ends are
+    always the ends of an edge)."""
+    if shape.get("closed"):
+        return edges(shape)
+    pts = shape["pts"]
+    n = len(pts)
+    if n < 2:
+        return []
+    corners = [i for i in range(n) if pts[i][2] == CORNER or i in (0, n - 1)]
+    return [(list(range(i, j + 1)), pts[i][3]) for i, j in zip(corners, corners[1:])]
+
+
+def ioutline(shape):
+    """[(edge index, control indices, edge id, polyline)] of an internal line or shape."""
+    return [(k, run, eid, curve([shape["pts"][i] for i in run])) for k, (run, eid) in enumerate(iedges(shape))]
+
+
+def ishape(panels, sid):
+    """(panel, shape) of the internal shape with this id, or (None, None)."""
+    for panel in panels:
+        for s in panel.get("internals") or ():
+            if s["sid"] == sid:
+                return panel, s
+    return None, None
+
+
+def owner(panels, pid):
+    """(panel, shape or None, index) of the point with this id (shape None: an outline point), or None."""
+    for panel in panels:
+        for i, p in enumerate(panel["pts"]):
+            if p[3] == pid:
+                return panel, None, i
+        for s in panel.get("internals") or ():
+            for i, p in enumerate(s["pts"]):
+                if p[3] == pid:
+                    return panel, s, i
+    return None
+
+
+def edge_owner(panels, eid):
+    """(panel, shape or None, control indices) of the edge with this id (outline or internal), or None."""
+    for panel in panels:
+        run = run_of(panel, eid)
+        if run is not None:
+            return panel, None, run
+        for s in panel.get("internals") or ():
+            run = next((r for r, e in iedges(s) if e == eid), None)
+            if run is not None:
+                return panel, s, run
+    return None
+
+
+# ---- MD's Lock: Lock All Patterns, Lock Pattern (selected), Lock All Internal Lines
+def is_locked(panels, locks, pid=None, eid=None, sid=None, panel=None):
+    """The point `pid`, edge `eid`, internal shape `sid` or panel (a dict) can not be selected or edited: its panel is
+    locked (Lock Pattern: outline and internal lines), or it is an outline thing under Lock All Patterns, or an
+    internal one under Lock All Internal Lines."""
+    locks = locks or {}
+    if panel is not None:
+        return bool(panel.get("locked") or locks.get("patterns"))
+    if sid is not None:
+        pn, s = ishape(panels, sid)
+        return pn is not None and bool(pn.get("locked") or locks.get("internals"))
+    if pid is not None:
+        o = owner(panels, pid)
+    else:
+        o = edge_owner(panels, eid)
+    if o is None:
+        return False
+    pn, s = o[0], o[1]
+    return bool(pn.get("locked") or (locks.get("internals") if s is not None else locks.get("patterns")))
 
 
 def drop_curve_points(panels, ids):
@@ -452,10 +609,19 @@ def cook(py):
     for key in PANEL_PROPS:                               # 0: not set (Garment Mesh / Garment Sim give it)
         geo.addAttrib(hou.attribType.Prim, key, 0.0)
     geo.addAttrib(hou.attribType.Prim, "fabric", DEFAULT_FABRIC)   # the panel's fabric, to Garment Mesh's points
+    if any(p.get("internals") for p in panels):
+        # internal lines and shapes: internal 1, shape = their shape id; hole 1: cut out of the cloth by Garment Mesh;
+        # baseline 1: a reference line, not meshed.  They follow the outline's edges (edge numbers go on), baselines last
+        for name in ("internal", "hole", "baseline"):
+            geo.addAttrib(hou.attribType.Prim, name, 0)
+        geo.addAttrib(hou.attribType.Prim, "shape", -1)
     for panel in panels:
         if len(panel["pts"]) < 3:
             continue
-        for k, run, eid, line in outline(panel):
+        lines = [(eid, line, None) for k, run, eid, line in outline(panel)]
+        inner = sorted(panel.get("internals") or (), key=lambda s: bool(s.get("baseline")))
+        lines += [(eid, line, s) for s in inner if len(s["pts"]) >= 2 for k, run, eid, line in ioutline(s)]
+        for k, (eid, line, s) in enumerate(lines):
             poly = geo.createPolygon(is_closed=False)
             for pt in geo.createPoints([(x, y, 0.0) for x, y, _ in line]):
                 poly.addVertex(pt)
@@ -465,6 +631,11 @@ def cook(py):
             for key in PANEL_PROPS:
                 poly.setAttribValue(key, float(panel.get(key) or 0.0))
             poly.setAttribValue("fabric", panel.get("fabric") or DEFAULT_FABRIC)
+            if s is not None:
+                poly.setAttribValue("internal", 1)
+                poly.setAttribValue("shape", s["sid"])
+                poly.setAttribValue("hole", int(bool(s.get("hole")) and bool(s.get("closed"))))
+                poly.setAttribValue("baseline", int(bool(s.get("baseline"))))
 
 
 def _unique_name(panels, name):
@@ -1064,6 +1235,32 @@ def mirror_seams(sew, panels):
         rows.append({"a": m[0], "b": m[1]})
         added += 1
     return added
+
+
+def add_seams(sew, rows):
+    """Garment Sew gets these seams: [(edge a, edge b, reverse, panel a, panel b)] by edge id.  A seam whose two edges
+    are sewn already is left out.  -> how many were added."""
+    have = {frozenset((r["a"], r["b"])) for r in seam_rows(sew)}
+    added = 0
+    for ea, eb, flip, pa, pb in rows:
+        if frozenset((ea, eb)) in have or ea == eb:
+            continue
+        n = sew.evalParm("seams") + 1
+        sew.parm("seams").set(n)
+        sew.parm("edgea%d" % n).set(int(ea)); sew.parm("edgeb%d" % n).set(int(eb)); sew.parm("flip%d" % n).set(int(bool(flip)))
+        sew.parm("panela%d" % n).set(pa); sew.parm("panelb%d" % n).set(pb)
+        have.add(frozenset((ea, eb)))
+        added += 1
+    return added
+
+
+def drop_seams(sew, eids):
+    """The seams of Garment Sew on any of the edges `eids` go.  -> how many."""
+    eids = set(eids)
+    gone = [i for i, r in enumerate(seam_rows(sew), 1) if r["a"] in eids or r["b"] in eids]
+    for i in reversed(gone):
+        sew.parm("seams").removeMultiParmInstance(i - 1)
+    return len(gone)
 
 
 def mirror_of_seam(sew, panels, index):

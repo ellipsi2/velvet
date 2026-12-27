@@ -148,7 +148,8 @@ def _gather(geo, body, node):
         if a is None or b is None:
             continue
         for p, q in zip(a.points(), b.points()):           # ordered groups: the k-th point of one edge is sewn to the k-th of the other
-            pairs.append((p.number(), q.number())); seam_of.append(i)
+            if p.number() != q.number():                   # a dart's tip is the end of both its legs: sewn to itself
+                pairs.append((p.number(), q.number())); seam_of.append(i)
     pairs = np.array(pairs, dtype=np.int32).reshape(-1, 2)
     settings = solver_settings(node)
     # the fabric of each point (Garment Pattern's panel fabric, the point attribute `fabric` of Garment Mesh), as a row

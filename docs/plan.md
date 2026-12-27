@@ -21,8 +21,7 @@ Houdini 22 안에서 Marvelous Designer처럼 옷을 만드는 도구의 현재 
 
 | 노드 | 하는 일 |
 |---|---|
-| Garment Pattern | 뷰포트에서 패널을 그리고 고친다(스테이트 `garment_pattern_edit`). 점마다 다시 쓰지 않는 번호를 줘서 재봉이 변을 번호로 가리킨다 |
-| Garment Cut | 패널을 선으로 자른다(선은 숫자로 입력) |
+| Garment Pattern | 뷰포트에서 패널을 그리고 고친다(스테이트 `garment_pattern_edit`). 점마다 다시 쓰지 않는 번호를 줘서 재봉이 변을 번호로 가리킨다. 내부 선·내부 도형·구멍·다트를 그리고, 내부 선을 우클릭해 패널을 자른다(Cut / Cut & Sew) |
 | Garment Sew | 재봉 목록. 스테이트 `garment_sew_pick`(Segment Sewing N, Edit Sewing B) |
 | Garment Mesh | 패널을 삼각형 메시로 만들고 재봉 점 쌍을 정한다. Edge Length가 해상도 |
 | Garment Avatar | FBX 아바타를 읽어 피부(출력 1)와 바운딩 볼륨·배치 포인트(출력 2)를 낸다. Fit to Avatar가 관절 이름으로 기본 볼륨과 포인트를 만들고 피부에 맞춘다 |
@@ -82,7 +81,7 @@ Houdini 22 안에서 Marvelous Designer처럼 옷을 만드는 도구의 현재 
 - **솔버는 Newton Style3D를 유지하고 보강한다.** GitHub 계정 ellipsi2 아래에 newton-physics/newton의 공개 포크를 만들고, 브랜치 `velvet`에 재봉 스프링, 핀, 레이어, 자기 충돌 수정을 넣는다. `houdini/newton_requirements.txt`가 그 브랜치의 커밋을 가리킨다. 업스트림에 PR은 올리지 않는다. 지금의 실행 중 함수 바꿔치기(`garment_link.py`)는 포크로 옮기면서 없앤다.
 - **여러 벌은 한 프로세스, 한 모델이다.** Garment Sim이 여러 벌의 패널을 받고 솔버 프로세스 하나가 모든 옷을 한 모델로 푼다. MD의 Layer, Freeze, Deactivate는 패널 속성으로 솔버에 전달한다.
 - **원단 물성은 MD의 이름과 단위를 쓴다.** Fabric 속성 창의 Stretch Weft/Warp, Shear, Bending, Buckling, Density, Friction 등이다. MD 값에서 솔버 값으로의 변환은 MD에서 기준 시험(천 한 장을 모서리에 걸쳐 늘어뜨리기, 원판 위 드레이프)을 돌려 형상을 재서 보정한다. 같은 프리셋의 기준 시험 형상 차이가 천 크기의 5% 이내여야 한다.
-- **예전 경로는 지운다.** Vellum 경로(Garment Shape, `make_chain(solver="vellum")`), Curve 노드 + Garment Edges로 그리는 경로, 선을 숫자로 넣는 Garment Cut이다. Garment Cut은 내부 선 우클릭 Cut이 생긴 뒤에 지운다. 이미 만들어 둔 Vellum 체인 장면은 열리지 않게 된다. Vellum 경로와 Garment Edges는 2026-12-27에 지웠다. 셸프 도구 Garment Shape는 Garment Sim의 끌기 도구로 남기고 이름을 Drag Cloth로 바꿨다. 이 둘을 쓰던 프로브(`w_hda_test.py`, `y_tshirt.py` 등)는 조사 기록으로만 남고 지금 코드로는 돌지 않는다.
+- **예전 경로는 지운다.** Vellum 경로(Garment Shape, `make_chain(solver="vellum")`), Curve 노드 + Garment Edges로 그리는 경로, 선을 숫자로 넣는 Garment Cut이다. Garment Cut은 내부 선 우클릭 Cut이 생긴 뒤에 지운다(2026-12-28에 지웠다. 패턴 뷰에서 내부 선을 우클릭해 Cut / Cut & Sew로 자른다). 이미 만들어 둔 Vellum 체인 장면은 열리지 않게 된다. Vellum 경로와 Garment Edges는 2026-12-27에 지웠다. 셸프 도구 Garment Shape는 Garment Sim의 끌기 도구로 남기고 이름을 Drag Cloth로 바꿨다. 이 둘을 쓰던 프로브(`w_hda_test.py`, `y_tshirt.py` 등)는 조사 기록으로만 남고 지금 코드로는 돌지 않는다.
 
 ### 3.4 순서
 

@@ -1,13 +1,15 @@
-"""Garment pattern tools: seven SOP assets and the shelf tool that builds the chain around them.
+"""Garment pattern tools: six SOP assets and the shelf tool that builds the chain around them.
 
 Design and evidence: research/garment_studio_plan.md (sections 4.1 - 4.3, 5.3).  The VEX is the code of the probe
 research/garment_probes/d_design.py; the only new part is that Garment Sew reads its seams from a multiparm.
 
-    garment_pattern panels drawn and edited in the viewport; one curve per edge, prim attributes panel + edge + edgeid
-                    (run time in garment_pattern.py)
-    garment_cut     (optional, after Garment Pattern) splits panels along a line; the pieces keep the panel name
+    garment_pattern panels drawn and edited in the viewport; one curve per edge, prim attributes panel + edge + edgeid,
+                    then the edges of the panels' internal lines and shapes (internal, hole, baseline, shape; run
+                    time in garment_pattern.py and garment_internal.py: Cut / Cut & Sew along an internal line
+                    replaced the Garment Cut node)
     garment_sew     seams as pairs of edge ids, or of (panel, position inside the panel's bounding box) -> seam, seamside, rev, segs
-    garment_mesh    per-panel triangle mesh, ordered edge groups <panel>_e<edge>, detail numseams / seam<i>_a / seam<i>_b
+    garment_mesh    per-panel triangle mesh, ordered edge groups <panel>_e<edge>, detail numseams / seam<i>_a / seam<i>_b;
+                    internal lines are edges of the triangles, holes are cut out, baselines are left out
     garment_avatar  an FBX avatar: output 1 its skin parts (the body), output 2 its bounding volumes and arrangement
                     points (run time in garment_arrange.py)
     garment_arrange Garment Mesh's panels bent onto arrangement points or placed directly on a surface, flipped
@@ -25,15 +27,8 @@ import garment_link
 HDA_FILE = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "otls", "garment_tools.hdalc")).replace("\\", "/")
 SHELF_FILE = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "toolbar", "garment.shelf")).replace("\\", "/")
 
-VEX_EDGE_INDEX = '''
-if (!hasprimattrib(0, "panel")) { error("Garment Cut: connect the output of Garment Pattern"); return; }
-int prims[] = findattribval(0, "prim", "panel", s@panel);
-i@edge = find(prims, @primnum);
-'''
-
 VEX_SPACING = '''
-// a panel's own Particle Distance (Garment Pattern: prim pdist, the largest over the panel's edges: the edges Garment
-// Cut adds have none), else Edge Length
+// a panel's own Particle Distance (Garment Pattern: prim pdist, the largest over the panel's edges), else Edge Length
 float spacing(int geo; string pn; float edgelen) {
     float sp = 0;
     if (hasprimattrib(geo, "pdist"))
@@ -58,7 +53,7 @@ int k = 0;                                            // seams made so far: `sea
 for (int i = 0; i < ns; i++) {
     int ea = chi(sprintf("../edgea%d", i + 1)), eb = chi(sprintf("../edgeb%d", i + 1));
     int a, b, rev;
-    // an id names an edge only while one edge has it: Garment Cut and Mirror copy the id to both pieces
+    // an id names an edge only while one edge has it
     int ca = has_id && ea >= 0 ? findattribvalcount(0, "prim", "edgeid", ea) : -1;
     int cb = has_id && eb >= 0 ? findattribvalcount(0, "prim", "edgeid", eb) : -1;
     if (has_id && ea >= 0 && eb >= 0 && (ca == 0 || cb == 0)) { warning("seam %d: its edge was deleted from the pattern; the seam is ignored", i + 1); continue; }
@@ -95,56 +90,21 @@ setdetailattrib(0, "numseams", k);
 setdetailattrib(0, "edgelen", edgelen);
 '''
 
-VEX_CUT = '''
-// after Clip (prim groups above / below) and unique points: every panel the line crosses gets the cut as two new
-// edges, one per piece, and the piece on the side the normal points to is moved away by Gap.  The pieces KEEP the
-// panel name, so seams (panel + position), placement groups (@panel=front) and fabrics that name the panel still
-// apply; Garment Mesh meshes the separate outlines of one panel as separate pieces of cloth.
-vector2 o2 = chu("../origin"); vector o = set(o2.x, o2.y, 0);
-float ang = radians(chf("../angle"));
-vector n = set(-sin(ang), cos(ang), 0), t = set(cos(ang), sin(ang), 0);
-vector shift = n * chf("../gap");
-string names[] = uniquevals(0, "prim", "panel");
-int cuts = 0;
-foreach (string pn; names) {
-    int prims[] = findattribval(0, "prim", "panel", pn);
-    int na = 0, nb = 0;
-    foreach (int p; prims) { na += inprimgroup(0, "above", p); nb += inprimgroup(0, "below", p); }
-    if (na == 0 || nb == 0) continue;                 // the line misses this panel (or the panel is not in Panel)
-    float us[];                                       // where the outline meets the line, as distances along the line
-    foreach (int p; prims) foreach (int pt; primpoints(0, p)) {
-        vector P = point(0, "P", pt);
-        if (abs(dot(P - o, n)) > 1e-5) continue;
-        float u = dot(P - o, t); int dup = 0;
-        foreach (float w; us) if (abs(w - u) < 1e-5) dup = 1;
-        if (!dup) append(us, u);
-    }
-    us = sort(us);
-    if (len(us) % 2) warning("panel %s: the line meets the outline at %d points (it touches a corner); the cut may be wrong", pn, len(us));
-    foreach (int p; prims)
-        if (inprimgroup(0, "above", p)) foreach (int pt; primpoints(0, p)) setpointattrib(0, "P", pt, vector(point(0, "P", pt)) + shift);
-    for (int k = 0; k + 1 < len(us); k += 2)          // inside the panel between crossings 0-1, 2-3, ...
-        for (int side = 0; side < 2; side++) {
-            vector off = side ? shift : set(0, 0, 0);
-            int q = addprim(0, "polyline");
-            addvertex(0, q, addpoint(0, o + t * us[k] + off)); addvertex(0, q, addpoint(0, o + t * us[k + 1] + off));
-            setprimattrib(0, "panel", q, pn);
-        }
-    cuts++;
-}
-if (cuts == 0) warning("Garment Cut: the line does not cross %s", chs("../panel") == "" ? "any panel" : "panel '" + chs("../panel") + "'");
-'''
-
 VEX_RESAMPLE = VEX_SPACING + '''
 // every edge becomes a polyline with exactly `segs` segments (both sides of a seam get the same count); each keeps its
 // panel's spacing (Particle Distance, else Edge Length: the triangle size inside the panel) and collision thickness
 if (!hasprimattrib(0, "panel") || !hasprimattrib(0, "edge")) { error("Garment Mesh: connect the output of Garment Pattern or Garment Sew"); return; }
 int has_segs = hasprimattrib(0, "segs"), has_seam = hasprimattrib(0, "seam"), has_ct = hasprimattrib(0, "cthick");
 int has_fab = hasprimattrib(0, "fabric");
+// internal lines and shapes (Garment Pattern): baselines are reference lines and are not meshed; the rest keep `hole`
+// and `internal` for the patch (an internal edge is an edge of the triangles, a hole is cut out)
+int has_int = hasprimattrib(0, "internal"), has_hole = hasprimattrib(0, "hole"), has_bl = hasprimattrib(0, "baseline");
 float edgelen = chf("../edgelen");
 addprimattrib(0, "spacing", 0.0); addprimattrib(0, "cthick", 0.0); addprimattrib(0, "fabric", "Default_Fabric");
+if (has_int) { addprimattrib(0, "internal", 0); addprimattrib(0, "hole", 0); }
 int np = nprimitives(0);
 for (int p = 0; p < np; p++) {
+    if (has_bl && prim(0, "baseline", p)) { removeprim(0, p, 1); continue; }
     string pn = prim(0, "panel", p);
     float sp = spacing(0, pn, edgelen), ct = 0;
     if (has_ct) foreach (int r; findattribval(0, "prim", "panel", pn)) ct = max(ct, prim(0, "cthick", r));
@@ -171,8 +131,30 @@ for (int p = 0; p < np; p++) {
     setprimattrib(0, "edge", q, int(prim(0, "edge", p)));
     setprimattrib(0, "seam", q, has_seam ? int(prim(0, "seam", p)) : -1);
     setprimattrib(0, "seamside", q, int(prim(0, "seamside", p)));
+    if (has_int) { setprimattrib(0, "internal", q, int(prim(0, "internal", p))); setprimattrib(0, "hole", q, has_hole ? int(prim(0, "hole", p)) : 0); }
     removeprim(0, p, 1);
 }
+'''
+
+VEX_HOLES = '''
+// MD's holes (Garment Pattern: a closed internal shape with Convert to Hole, an internal dart): the triangles inside
+// one go.  Their edges are edges of the triangles (input 1: this panel's resampled edges), so a triangle is inside or
+// outside as a whole; the centroid decides, even-odd over all hole edges
+if (!hasprimattrib(1, "hole")) return;
+int vt[] = primvertices(0, @primnum);
+vector c = 0;
+foreach (int v; vt) c += point(0, "P", vertexpoint(0, v));
+c /= max(1, len(vt));
+int inside = 0;
+for (int p = 0; p < nprimitives(1); p++) {
+    if (!prim(1, "hole", p)) continue;
+    int pts[] = primpoints(1, p);
+    for (int k = 0; k + 1 < len(pts); k++) {
+        vector a = point(1, "P", pts[k]), b = point(1, "P", pts[k + 1]);
+        if ((a.y > c.y) != (b.y > c.y) && c.x < a.x + (c.y - a.y) * (b.x - a.x) / (b.y - a.y)) inside = !inside;
+    }
+}
+if (inside) removeprim(0, @primnum, 1);
 '''
 
 VEX_TRIANGLES = '''
@@ -269,34 +251,6 @@ def _drape_button():
         "drape", "Drape Again", script_callback="import garment_tools; garment_tools.drape(kwargs['node'])",
         script_callback_language=hou.scriptLanguage.Python,
         help="Starts the cloth solver of the Garment Sim node made from this pattern, if it is not running. A running solver follows the pattern and the seams by itself.")
-
-
-def _cut_subnet(parent):
-    """Garment Cut as a subnet + its parameters (plan 5.2 (b), probe c_features C6): Clip splits the edge curves at
-    the line, a wrangle adds the cut as an edge of both pieces and moves the piece on the normal's side (above, for
-    angle 0) away by Gap.  The pieces keep the panel name."""
-    sub = parent.createNode("subnet", "garment_cut")
-    clip = sub.createNode("clip::2.0", "split_at_line"); clip.setInput(0, sub.indirectInputs()[0])
-    clip.parm("group").set('`ifs(strlen(chs("../panel")), "@panel=" + chs("../panel"), "")`')
-    clip.parm("clipop").set("both"); clip.parm("dosplit").set(1)
-    clip.parm("useaboveprims").set(1); clip.parm("aboveprims").set("above")
-    clip.parm("usebelowprims").set(1); clip.parm("belowprims").set("below")
-    for nm, expr in (("originx", 'ch("../originx")'), ("originy", 'ch("../originy")'), ("dirx", '-sin(ch("../angle"))'), ("diry", 'cos(ch("../angle"))')):
-        clip.parm(nm).setExpression(expr)
-    clip.parm("originz").set(0); clip.parm("dirz").set(0)
-    uniq = sub.createNode("facet", "unique_points"); uniq.setInput(0, clip); uniq.parm("unique").set(1)   # so a piece can move alone
-    cut = _wrangle(sub, "cut_edges", uniq, "detail", VEX_CUT)
-    drop = sub.createNode("groupdelete", "drop_groups"); drop.setInput(0, cut); drop.parm("group1").set("above below")
-    edge = _wrangle(sub, "edge_index", drop, "primitive", VEX_EDGE_INDEX)
-    ptg = hou.ParmTemplateGroup()
-    ptg.append(hou.StringParmTemplate("panel", "Panel", 1, help="Name of the panel to cut. Empty: every panel the line crosses."))
-    ptg.append(hou.FloatParmTemplate("origin", "Origin", 2, default_value=(0.25, 0.3), help="A point on the cut line, in pattern space (metres)."))
-    ptg.append(hou.FloatParmTemplate("angle", "Angle", 1, default_value=(0,), min=-90, max=90,
-                                     help="Direction of the cut line in degrees: 0 is horizontal, 90 vertical."))
-    ptg.append(hou.FloatParmTemplate("gap", "Gap", 1, default_value=(0.05,), min=0.005, max=0.3, min_is_strict=True,
-                                     help="One piece is moved away from the line by this much in the pattern, so the pieces are separate outlines and the two cut edges can be clicked separately. It does not change the size of the cloth."))
-    ptg.append(_drape_button())
-    return sub, edge, ptg
 
 
 def _py_menu(fn):
@@ -454,7 +408,7 @@ def build_hdas():
     ptg.append(hou.ButtonParmTemplate(
         "edit", "Edit in Viewport", script_callback="import garment_pattern; garment_pattern.edit(kwargs['node'])",
         script_callback_language=hou.scriptLanguage.Python,
-        help="Enters the pattern tool. Keys: H Polygon (drag: Bezier handles), S Rectangle (click: width and height), A Transform Pattern (box select, size and rotation handles, pivot), Z Edit Pattern (box select, overlapping points: click again), X Add Point, V Edit Curve Point, C Edit Curvature (Bezier handles), F1 Move by Distance; N and B go to the sewing tools. Right mouse button: the same as a menu, with Length / Mirror Creation, Split Line, Change Length (preview, Lock Curve Points), Delete of points and segments, Linked Editing (Clone as Symmetric with Sewing / Symmetric / Instance, Apply, Remove) and the 2D Environment toggles."))
+        help="Enters the pattern tool. Keys: H Polygon (drag: Bezier handles), S Rectangle (click: width and height), A Transform Pattern (box select, size and rotation handles, pivot), Z Edit Pattern (box select, overlapping points: click again), X Add Point, V Edit Curve Point, C Edit Curvature (Bezier handles), F1 Move by Distance, G Internal Polygon/Line (double-click or Enter: an open line; the first point: a closed shape), Internal Rectangle, Internal Ellipse and Dart (drag; click: sizes and position); N and B go to the sewing tools. Right mouse button: the same as a menu, with Length / Mirror Creation, Split Line, Change Length (preview, Lock Curve Points), Delete of points and segments, Linked Editing (Clone as Symmetric with Sewing / Symmetric / Instance, Apply, Remove), the internal line edits (Cut, Cut & Sew, Convert to Hole / Internal Shape, Clone as Pattern / Internal Shape, Trace, Add Point to Intersection, Add Perpendicular Internal Line, Offset as Internal Line, Divide, Extend/Trim, Replace as Pattern Outline, Merge Points), Segment Darts (Add / Edit Dart, Convert Dart to Outline), Lock, 2D Measurements and the 2D Environment toggles."))
     ptg.append(_drape_button())
     ptg.append(hou.ToggleParmTemplate("snapgrid", "Snap to Grid", default_value=False, join_with_next=True,
                                       help="Points drawn or moved in the pattern tool land on the grid crossings."))
@@ -495,7 +449,8 @@ def build_hdas():
                                   ("showlengths", "Show Line Lengths", True, "the length (mm) of the selected or hovered segments and of what is drawn"),
                                   ("shownames", "Show Pattern Names", True, "each panel's name at its centre"),
                                   ("showgrain", "Show Grainline", False, "each panel's grainline: the warp (pattern y) through its centre"),
-                                  ("showlinks", "Show Symmetry / Link Lines", True, "the outlines of linked panels (Linked Editing) in blue")):
+                                  ("showlinks", "Show Symmetry / Link Lines", True, "the outlines of linked panels (Linked Editing) in blue"),
+                                  ("showmeas", "Show 2D Measurements", False, "2D Measurements: the distances (mm, purple dashed) from the pointer of the internal shape tools, and from the internal shapes, lines and points that have measurements on, to the panel's outline left, right, up and down")):
         disp.addParmTemplate(hou.ToggleParmTemplate(name, label, default_value=on, help="The pattern tool draws %s." % text))
     disp.addParmTemplate(hou.StringParmTemplate("surface2d", "2D Surface", 1, default_value=("solid",), menu_items=("solid", "translucent", "wireframe", "random"),
                                                 menu_labels=("Solid", "Translucent", "Wireframe", "Random Color"),
@@ -503,10 +458,6 @@ def build_hdas():
     ptg.append(disp)
     ptg.append(hou.DataParmTemplate("pattern", "Pattern", 1, is_hidden=True))
     _finish(sub, poly, "garment_pattern", "Garment Pattern", ptg, state="garment_pattern_edit", inputs=0, min_inputs=0)   # houdini/viewer_states/garment_pattern_edit.py
-
-    # ---- Garment Cut
-    sub, last, ptg = _cut_subnet(geo)
-    _finish(sub, last, "garment_cut", "Garment Cut", ptg, messages="cut_edges")
 
     # ---- Garment Sew
     sub = geo.createNode("subnet", "garment_sew")
@@ -552,7 +503,8 @@ def build_hdas():
     pp.parm("plane").set("xy"); pp.parm("doresample").set(0); pp.parm("edgelen").setExpression('prim("../%s", 0, "spacing", 0)' % fuse.name())   # the panel's own
     pp.parm("dogroup").set(1); pp.parm("seamgroup").set('`prims("../%s", 0, "panel")`_e' % fuse.name())
     pp.parm("dopatchname").set(1); pp.parm("patchname").set('`prims("../%s", 0, "panel")`' % fuse.name())
-    be.setInput(0, pp)
+    holes = _wrangle(sub, "cut_holes", pp, "primitive", VEX_HOLES, inputs=(fuse,))
+    be.setInput(0, holes)
     be.parm("itermethod").set("pieces"); be.parm("method").set("merge"); be.parm("class").set("primitive")
     be.parm("useattrib").set(1); be.parm("attrib").set("panel")
     be.parm("blockpath").set("../" + bb.name()); be.parm("templatepath").set("../" + bb.name())

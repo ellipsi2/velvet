@@ -51,10 +51,38 @@ describes them (plan 5.1, section "MD").  One tool is active at a time; its key 
   Properties...         (menu) MD's Property Editor of the selected panels (A) or the panel under the pointer: Fabric
                         (Garment Sim's Fabric List), Particle Distance, Collision Thickness; Flip, Flat and Linked
                         Editing shown.  Select All with Same Property: Same Fabric / Particle Distance / Collision
-                        Thickness selects every panel that has the selected panels' value.
+                        Thickness selects every panel that has the selected panels' value.  With only internal
+                        lines, shapes or points selected: their 2D Measurements (To Outline / To Center, L R U D).
   Delete All Curve Points  (menu) the selected segments (Z) become straight (curve points and Bezier handles go).
   Change Length         (menu) the one selected segment (Z) gets the length typed (mm), keeping its start, middle
                         or end in place.
+  G  Internal Polygon/Line  inside a panel: click the points; click the first point again for a closed internal
+                        shape, Enter (or a double-click) ends an open internal line; Ctrl curve point, Shift straight.
+                        Menu Length / Mirror Creation: the Create Internal Polygon/Line window, with the Position
+                        (Left, Right, Top, Bottom mm to the outline); under Mirror Creation the line closes with its
+                        mirror half.  Its edges are constraint edges of the panel's mesh, numbered like outline edges
+                        so seams can take them.
+  Internal Rectangle / Internal Ellipse / Dart  (tool strip) press and drag inside a panel, or click for the window
+                        (size in mm, Position from the outline or the centre).  A Dart is a diamond hole whose two
+                        pairs of legs are sewn at once, so the solver closes it into a 3D dart.
+  Right mouse button on internal lines (A selects internal shapes whole; Z their points and segments)
+    Cut / Cut & Sew     the panel is cut along the selected line (open lines from outline to outline, or a closed
+                        shape: its inside becomes a panel); Cut with a gap moves the new piece that far; Cut & Sew
+                        sews the cut edges.  The new piece keeps its place in Garment Arrange.
+    Convert to Hole / Internal Shape, Clone as Pattern / Internal Shape (with Sewing), Trace as a Pattern / an
+                        Internal Shape / Internal Lines (the selected lines and baselines, joined where they cross),
+    Add Point to Intersection, Add Perpendicular Internal Line (Angle From, Angle, Length, Extend, Opposite),
+    Offset as Internal Line (and along Curved: lines across between two selected lines), Divide Internal
+                        Lines, Extend/Trim (and Add Point), Replace as Pattern Outline, Merge Points (Join Overlapping,
+                        to Point, to Average, Intersect & Merge), 2D Measurements (Show 2D Measurements: purple
+                        dashed, with their lengths).
+  Segment Darts         (right mouse button on an outline segment) Add Dart / Edit Dart: Total and Arm Width, Angle,
+                        Length, Leg Length, Flip Side, Fold To, Blending, Cap, Keep Line Length; its legs are sewn.
+                        Drag the tip (Z) along the arc of its leg length, or anywhere to change the length.  Convert
+                        Dart to Outline keeps the points and drops the dart.
+  Lock                  (menu) Lock All Patterns / Unlock All Patterns, Lock Pattern (the selected ones), Lock All
+                        Internal Lines / Unlock All Internal Lines; locked outlines and lines are drawn grey and
+                        cannot be picked, moved or deleted.
   N / B                 Segment Sewing / Edit Sewing of the Garment Sew node this pattern feeds.
 
 Every edit is one undo step and is written to the node's hidden `pattern` parameter (garment_pattern.py), so the
@@ -66,6 +94,7 @@ import time
 
 import hou
 
+import garment_internal as gi
 import garment_pattern as gp
 
 NAME = "garment_pattern_edit"
@@ -83,14 +112,32 @@ TOOLS = (("polygon", "Polygon", "h", "Polygon: click the points, click the first
          ("edit", "Edit Pattern", "z", "Edit Pattern: click a point or a segment (Shift: several; again: the next one under the pointer) or drag a box, drag to move it, F1: move by distance, Del deletes"),
          ("addpoint", "Add Point", "x", "Add Point: click on a segment to split it there; right mouse button: Split Line"),
          ("curve", "Edit Curve Point", "v", "Edit Curve Point: click on a segment to add a curve point, click (Shift: several) or box curve points and drag to move them; right mouse button: Split Line"),
-         ("bend", "Edit Curvature", "c", "Edit Curvature: press on a segment and drag to bend it; drag the end of a handle to adjust it"))
-KEYS = {t[2]: t[0] for t in TOOLS}
+         ("bend", "Edit Curvature", "c", "Edit Curvature: press on a segment and drag to bend it; drag the end of a handle to adjust it"),
+         ("ipolygon", "Internal Polygon/Line", "g", "Internal Polygon/Line: click inside a panel, then the points; double-click or Enter: an open line, the first point: a closed shape.  Ctrl+click: curve point.  Shift: straight.  Del: back.  Esc: drop.  Right mouse button: Length"),
+         ("irect", "Internal Rectangle", "", "Internal Rectangle: press inside a panel, drag, release.  Shift: square.  Ctrl: from the centre.  Click: width, height and position"),
+         ("iellipse", "Internal Ellipse", "", "Internal Ellipse: press inside a panel, drag, release.  Shift: circle.  Ctrl: from the centre.  Click: diameter, radius, circumference and position"),
+         ("dart", "Dart", "", "Dart: press inside a panel, drag, release: a diamond dart, cut out and its legs sewn.  Click: Width (Left / Right), Height (Up / Down) and position"))
+KEYS = {t[2]: t[0] for t in TOOLS if t[2]}
+INTERNAL_TOOLS = ("ipolygon", "irect", "iellipse", "dart")
+ITEMS = {"irect": "Internal Rectangle", "iellipse": "Internal Ellipse", "dart": "Dart"}
 ARROWS = {"uparrow": (0, 1), "downarrow": (0, -1), "leftarrow": (-1, 0), "rightarrow": (1, 0)}
 SEW_KEYS = {"n": "sew", "b": "edit"}
 ENV = (("fixgrid", "Fix Grid Display"), ("snapgrid", "Snap to Grid"), ("snappattern", "Snap to Pattern"), ("smartguide", "Smart Guide"))
 # Display (menu and the node's Display folder): parameter, label, default when the node has none
 DISPLAY = (("showseams", "Show Sewing Lines", True), ("showlengths", "Show Line Lengths", True), ("shownames", "Show Pattern Names", True),
-           ("showgrain", "Show Grainline", False), ("showlinks", "Show Symmetry / Link Lines", True))
+           ("showgrain", "Show Grainline", False), ("showlinks", "Show Symmetry / Link Lines", True), ("showmeas", "Show 2D Measurements", False))
+# the internal line edits of the menu (Edit Pattern Z, Transform Pattern A): item -> label
+CUTS = (("cut", "Cut"), ("cutsew", "Cut & Sew"), ("cutgap", "Cut Gap..."))
+CONVERTS = (("tohole", "Convert to Hole"), ("toshape", "Convert to Internal Shape"))
+ICLONES = (("clonepattern", "Clone as Pattern"), ("clonepatternsew", "Clone as Pattern (With Sewing)"), ("cloneinternal", "Clone as Internal Shape"))
+TRACES = (("tracepattern", "Trace as a Pattern"), ("traceshape", "Trace as an Internal Shape"), ("tracelines", "Trace as Internal Lines/Shapes"))
+ADDPOINTS = (("isect", "to Intersection"), ("isectsel", "to Intersection (Selected)"))
+EXTENDS = (("extoutline", "to Pattern Outline"), ("extinternal", "to Internal Line"))
+MERGES = (("mergeoverlap", "Join Overlapping Points", "overlap"), ("mergepoint", "Merge to Point", "point"), ("mergeavg", "Merge to Average", "average"),
+          ("mergeisect", "Intersect & Merge", "intersect"))
+DARTS = (("adddart", "Add Dart..."), ("editdart", "Edit Dart..."), ("dartoutline", "Convert Dart to Outline"))
+LOCK_ITEMS = (("lockall", "Lock All Patterns"), ("unlockall", "Unlock All Patterns"), ("lockpattern", "Lock Pattern"),
+              ("lockinternal", "Lock All Internal Lines"), ("unlockinternal", "Unlock All Internal Lines"))
 SURFACES = ("solid", "translucent", "wireframe", "random")
 FILL = {"solid": (0.36, 0.4, 0.46, 1.0), "translucent": (0.36, 0.4, 0.46, 0.35)}   # the panels' fill (behind the lines)
 SEAM_COLORS = ((1.0, 0.45, 0.45), (1.0, 0.55, 0.1), (0.45, 0.9, 0.3), (0.95, 0.4, 0.85), (0.3, 0.75, 1.0), (1.0, 0.9, 0.3))
@@ -100,6 +147,8 @@ LINKS = (("linksymsew", gp.SYM_SEW), ("linksym", gp.SYM), ("linkinst", gp.INSTAN
 SIZERS = {"sw": "ne", "s": "n", "se": "nw", "e": "w", "ne": "sw", "n": "s", "nw": "se", "w": "e"}   # size handle: the one opposite
 LINES = (("grid", (0.3, 0.3, 0.3), 1.0, False), ("gridmajor", (0.42, 0.42, 0.42), 1.0, False),   # drawn in this order
          ("grain", (0.55, 0.95, 0.55), 1.5, True), ("linkline", (0.45, 0.8, 1.0), 4.0, False), ("outline", (0.95, 0.95, 0.95), 2.0, False),
+         ("internal", (1.0, 0.62, 0.25), 2.0, False), ("hole", (1.0, 0.4, 0.4), 2.0, False), ("baseline", (0.62, 0.62, 0.62), 1.0, True),
+         ("locked", (0.45, 0.45, 0.45), 3.0, False), ("meas", (0.75, 0.45, 1.0), 1.0, True),
          ("seamline", (1.0, 1.0, 1.0), 4.0, False), ("seamlink", (1.0, 1.0, 1.0), 1.0, True), ("selline", (1.0, 0.95, 0.2), 5.0, False),
          ("hoverline", (1.0, 1.0, 1.0), 6.0, False), ("draft", (1.0, 0.75, 0.1), 3.0, False), ("preview", (0.3, 1.0, 0.45), 2.0, True),
          ("handles", (0.3, 0.9, 1.0), 1.5, False), ("smart", (1.0, 0.3, 0.85), 1.5, True), ("xbox", (1.0, 0.6, 0.1), 1.0, False),
@@ -181,6 +230,10 @@ class State(object):
         self.cycle, self.menu_at, self.placing, self.preview = None, None, None, []   # overlap cycling, right click place, clone following the pointer, preview lines
         self.mirror, self.rect_last, self.rect_lock, self.keep_curve = "off", (500.0, 500.0), False, False   # dialog options kept between uses
         self.last_move = (0.0, 0.0)
+        self.locks, self.ilines, self.ipanel, self.cut_gap = {}, [], None, 0.0   # Lock, internal lines, panel of the internal line drawn, Cut's gap (m)
+        self.ipos, self.meas_at = "outline", None                              # the Position fields of the internal shape windows: Outline or Center
+        self.isize = {"irect": (100.0, 100.0), "iellipse": (100.0, 100.0), "dart": (15.0, 15.0, 60.0, 60.0)}   # their last sizes (mm)
+        self.dart_opts = dict(gi.DART_DEFAULTS)            # the Dart window's options (Segment Darts), kept between uses
         self.guides = {}
         for key, color, width, dashed in LINES:
             d = hou.GeometryDrawable(scene_viewer, hou.drawableGeometryType.Line, "%s_%s" % (state_name, key), hou.Geometry())
@@ -275,13 +328,44 @@ class State(object):
     # ---- model
     def _load(self):
         self.panels, self.nextid = gp.load(self.node) if self.node is not None else ([], 1)
-        self.lines = [gp.outline(p) for p in self.panels]
+        self.locks = gp.load_locks(self.node) if self.node is not None else {}
         self.base = copy.deepcopy(self.panels)
-        ids = {p[3] for panel in self.panels for p in panel["pts"]}
-        self.sel_pts &= ids
-        self.sel_edges &= {e for panel in self.panels for run, e in gp.edges(panel)}
+        self._lines()
         self.sel_panels = {i for i in self.sel_panels if i < len(self.panels)}
         self.cooks = self.node.cookCount() if self.node is not None else -1
+
+    def _lines(self):
+        """The drawn lines: self.lines the outlines', self.ilines the internal lines' (their entries go on numbering
+        after the outline's, their control indices are into all_points of the panel); the selection keeps what is
+        still there."""
+        self.lines = [gp.outline(p) for p in self.panels]
+        self.ilines = []
+        for pi, panel in enumerate(self.panels):
+            out, off, k = [], len(panel["pts"]), len(self.lines[pi])
+            for s in panel.get("internals") or ():
+                for _, run, eid, line in gp.ioutline(s):
+                    out.append((k, [off + i for i in run], eid, line))
+                    k += 1
+                off += len(s["pts"])
+            self.ilines.append(out)
+        self.sel_pts &= {p[3] for panel in self.panels for p in gp.all_points(panel)}
+        self.sel_edges &= {l[2] for pi in range(len(self.panels)) for l in self._alines(pi)}
+
+    def _alines(self, pi):
+        """The lines of panel pi: its outline's, then its internal lines'."""
+        return self.lines[pi] + self.ilines[pi]
+
+    def _pts(self, pi):
+        """The points of panel pi: its outline's, then its internal lines' (garment_pattern.all_points)."""
+        return gp.all_points(self.panels[pi])
+
+    def _free(self, pi, i=None, k=None):
+        """Point i or line k of panel pi (indices of _pts / _alines) can be selected: not under a Lock."""
+        panel = self.panels[pi]
+        if panel.get("locked"):
+            return False
+        inner = (i is not None and i >= len(panel["pts"])) or (k is not None and k >= len(self.lines[pi]))
+        return not self.locks.get("internals" if inner else "patterns")
 
     def _commit(self, label=None):
         """Write the panels to the node; with a label as one undo step (a drag has its own undo block).  The partner
@@ -289,19 +373,16 @@ class State(object):
         self.nextid = gp.sync_links(self.panels, self.base, self.nextid)
         if label:
             with hou.undos.group("Garment Pattern: " + label):
-                gp.store(self.node, self.panels, self.nextid)
+                gp.store(self.node, self.panels, self.nextid, self.locks)
         else:
-            gp.store(self.node, self.panels, self.nextid)
+            gp.store(self.node, self.panels, self.nextid, self.locks)
         self.base = copy.deepcopy(self.panels)
-        self.lines = [gp.outline(p) for p in self.panels]
-        ids = {p[3] for panel in self.panels for p in panel["pts"]}
-        self.sel_pts &= ids
-        self.sel_edges &= {e for panel in self.panels for run, e in gp.edges(panel)}
+        self._lines()
         self._redraw()
 
     def _point(self, pid):
         for panel in self.panels:
-            for p in panel["pts"]:
+            for p in gp.all_points(panel):
                 if p[3] == pid:
                     return p
         return None
@@ -312,27 +393,34 @@ class State(object):
         return pixels / max(scale, 1e-6)
 
     def _hit_point(self, pos, r, kind=None):
+        """(panel, index in _pts) of the point under the pointer (outline or internal, not locked), or None."""
         best = None
-        for pi, panel in enumerate(self.panels):
-            for i, p in enumerate(panel["pts"]):
+        for pi in range(len(self.panels)):
+            for i, p in enumerate(self._pts(pi)):
                 d = math.hypot(p[0] - pos[0], p[1] - pos[1])
-                if d <= r and (kind is None or p[2] == kind) and (best is None or d < best[0]):
+                if d <= r and (kind is None or p[2] == kind) and (best is None or d < best[0]) and self._free(pi, i=i):
                     best = (d, pi, i)
         return best and best[1:]
 
     def _hit_edge(self, pos, r):
-        """(panel, edge index, control indices, control segment, closest point) of the line under the pointer."""
+        """(panel, line index in _alines, control indices in _pts, control segment, closest point) of the line under
+        the pointer (outline or internal, not locked)."""
         best = None
-        for pi, lines in enumerate(self.lines):
-            for k, run, eid, line in lines:
+        for pi in range(len(self.lines)):
+            for k, run, eid, line in self._alines(pi):
+                if not self._free(pi, k=k):
+                    continue
                 for j in range(len(line) - 1):
                     d, q = _near(pos, line[j], line[j + 1])
                     if d <= r and (best is None or d < best[0]):
                         best = (d, pi, k, run, line[j][2], q)
         return best and best[1:]
 
-    def _hit_panel(self, pos):
+    def _hit_panel(self, pos, locked=False):
+        """Index of the panel under the pointer (the last drawn first); a locked one only with `locked`."""
         for pi in reversed(range(len(self.lines))):
+            if not locked and not self._free(pi):
+                continue
             ring = [q for k, run, eid, line in self.lines[pi] for q in line[:-1]]
             inside = False
             for j in range(len(ring)):
@@ -353,7 +441,7 @@ class State(object):
         if self.tool == "move":
             return out
         for panel in self.panels:
-            for p in panel["pts"]:
+            for p in gp.all_points(panel):
                 if self.tool == "bend" or p[3] in self.sel_pts:
                     for side in (gp.IN, gp.OUT):
                         h = gp.handle(p, side)
@@ -373,14 +461,16 @@ class State(object):
     def _candidates(self, pos, r, kind=None):
         """Everything under the pointer that a click of Edit Pattern could select, nearest first: the points (of
         `kind`) when there are any, else the segments.  -> [("pt", panel, index) | ("edge", panel, edge, run, span, q)]."""
-        pts = sorted((math.hypot(p[0] - pos[0], p[1] - pos[1]), pi, i) for pi, panel in enumerate(self.panels)
-                     for i, p in enumerate(panel["pts"]) if kind is None or p[2] == kind)
+        pts = sorted((math.hypot(p[0] - pos[0], p[1] - pos[1]), pi, i) for pi in range(len(self.panels))
+                     for i, p in enumerate(self._pts(pi)) if (kind is None or p[2] == kind) and self._free(pi, i=i))
         pts = [("pt", pi, i) for d, pi, i in pts if d <= r]
         if pts or kind is not None:
             return pts
         best = {}
-        for pi, lines in enumerate(self.lines):
-            for k, run, eid, line in lines:
+        for pi in range(len(self.lines)):
+            for k, run, eid, line in self._alines(pi):
+                if not self._free(pi, k=k):
+                    continue
                 for j in range(len(line) - 1):
                     d, q = _near(pos, line[j], line[j + 1])
                     if d <= r and ((pi, k) not in best or d < best[pi, k][0]):
@@ -390,8 +480,8 @@ class State(object):
     def _key(self, item):
         """("pt", id) or ("edge", edge id) of a candidate."""
         if item[0] == "pt":
-            return ("pt", self.panels[item[1]]["pts"][item[2]][3])
-        return ("edge", self.lines[item[1]][item[2]][2])
+            return ("pt", self._pts(item[1])[item[2]][3])
+        return ("edge", self._alines(item[1])[item[2]][2])
 
     def _xbox(self):
         """The selection box of Transform Pattern: {handle name: (x, y)} for the 8 size handles, "rot" and "pivot",
@@ -480,6 +570,8 @@ class State(object):
         self.pointer = pos
         if self.drag is not None and self.drag.get("kind") == "box":
             return self._box_drag(reason, pos)
+        if self.placing is not None and "shape" in self.placing:   # Clone as Pattern / Internal Shape following the pointer
+            return bool(self._m_iplace(reason, pos, shift))
         return bool(getattr(self, "_m_" + self.tool)(reason, pos, shift, ctrl, screen))
 
     def _box_drag(self, reason, pos):
@@ -494,7 +586,7 @@ class State(object):
         elif reason == hou.uiEventReason.Changed:
             self.drag, self.box = None, None
             if self.tool == "move":
-                got = {pi for pi, lines in enumerate(self.lines) if lines and
+                got = {pi for pi, lines in enumerate(self.lines) if lines and self._free(pi) and
                        (any(gp.line_hits_box(l, box) for k, run, eid, l in lines) if d["ctrl"] else all(gp.in_box(q, box) for k, run, eid, l in lines for q in l))}
                 self.sel_panels = (self.sel_panels | got) if d["shift"] else got
                 self.sel_pts = {p[3] for i in self.sel_panels for p in self.panels[i]["pts"]}
@@ -502,9 +594,10 @@ class State(object):
                 self._say("%d panels selected" % len(self.sel_panels))
             else:
                 kind = gp.CURVE if self.tool == "curve" else None
-                got = {p[3] for panel in self.panels for p in panel["pts"] if gp.in_box(p, box) and (kind is None or p[2] == kind)}
-                edges = set() if kind is not None else {e for panel in self.panels for run, e in gp.edges(panel)
-                                                         if len(panel["pts"]) > 1 and all(panel["pts"][i][3] in got for i in run)}
+                got = {p[3] for pi in range(len(self.panels)) for i, p in enumerate(self._pts(pi))
+                       if gp.in_box(p, box) and (kind is None or p[2] == kind) and self._free(pi, i=i)}
+                edges = set() if kind is not None else {eid for pi in range(len(self.panels)) for k, run, eid, line in self._alines(pi)
+                                                         if len(run) > 1 and all(self._pts(pi)[i][3] in got for i in run)}
                 self.sel_pts = (self.sel_pts | got) if d["shift"] else got
                 self.sel_edges = (self.sel_edges | edges) if d["shift"] else edges
                 self._say("%d points selected" % len(self.sel_pts))
@@ -678,8 +771,9 @@ class State(object):
             return True
         if reason == R.Located:
             hx = self._hit_xhandle(pos)
-            pi = None if hx else self._hit_panel(pos)
-            self._hover(("xhandle", hx) if hx else None if pi is None else ("panel", pi))
+            he = None if hx else self._hit_inner(pos)
+            pi = None if hx or he else self._hit_panel(pos)
+            self._hover(("xhandle", hx) if hx else ("edge",) + he[:2] if he else None if pi is None else ("panel", pi))
             return False
         if reason in (R.Start, R.Picked):
             hx = None if ctrl else self._hit_xhandle(pos)
@@ -696,6 +790,12 @@ class State(object):
             if hx is not None and hx != "pivot":
                 if reason == R.Start:
                     self._start_xform(hx, pos)
+                return True
+            he = None if ctrl else self._hit_inner(pos)
+            if he is not None:                             # an internal line or shape: selected whole, dragged alone
+                self._select_shape(he[0], he[1], shift)
+                self._drag_points(reason, pos, shift, "move internal shape")
+                self._redraw()
                 return True
             pi = self._hit_panel(pos)
             if ctrl or pi is None:                         # empty space (Ctrl: anywhere): a box
@@ -720,6 +820,11 @@ class State(object):
         self._drag_points(reason, pos, shift, "move panel")
         self._redraw()
         return True
+
+    def _hit_inner(self, pos):
+        """_hit_edge of an internal line or shape under the pointer, or None."""
+        he = self._hit_edge(pos, self._radius())
+        return he if he is not None and he[1] >= len(self.lines[he[0]]) else None
 
     def _start_xform(self, name, pos):
         """A press on a size handle or the rotation handle of the selection box."""
@@ -769,7 +874,7 @@ class State(object):
             if not shift and key[1] not in self.sel_pts:
                 self.sel_edges = set()
         else:
-            ids = [self.panels[item[1]]["pts"][i][3] for i in item[3]]
+            ids = [self._pts(item[1])[i][3] for i in item[3]]
             if shift:                                      # a segment toggled: its points with it (shared corners stay)
                 self.sel_edges ^= {key[1]}
                 self.sel_pts = (self.sel_pts | set(ids)) if key[1] in self.sel_edges else (self.sel_pts - set(ids))
@@ -783,6 +888,18 @@ class State(object):
     def _m_edit(self, reason, pos, shift, ctrl, screen):
         R = hou.uiEventReason
         r = self._radius()
+        if self.drag is not None and self.drag.get("kind") == "darttip":   # Segment Darts: the tip's drag sets the length
+            if reason == R.Active:
+                d = self.drag
+                d["snapped"] = gi.move_dart_tip(d["panel"], d["dart"], pos, self._radius(SNAP), d["radius"])
+                self._commit()
+            elif reason == R.Changed:
+                snapped = self.drag.get("snapped")
+                depth = self.drag["dart"]["opts"]["depth"]
+                self._end_drag()
+                self._say("Dart %.1f mm" % (depth * 1000), "the dart is %.1f mm long%s" % (depth * 1000, " (on the arc of its length)" if snapped else ""))
+                self._redraw()
+            return True
         if reason == R.Located:
             hp = self._hit_point(pos, r)
             he = None if hp else self._hit_edge(pos, r)
@@ -810,6 +927,9 @@ class State(object):
                 else:                                      # a drag takes what is selected of them, else the nearest
                     i = next((k for k, key in enumerate(keys) if (key[1] in self.sel_pts if key[0] == "pt" else key[1] in self.sel_edges)), 0)
                 self._select_item(cands[i], shift)
+                if reason == R.Start and not shift and self._start_dart_tip(pos):
+                    self._redraw()
+                    return True
                 if len(cands) > 1 and reason == R.Picked:
                     self._say("%d of %d here" % (i + 1, len(cands)), "%d points or segments lie here: click again for the next, or right mouse button > Select Overlapping" % len(cands))
             self.sel_panels = set()
@@ -821,7 +941,8 @@ class State(object):
         """A new point on the line of hit `he` (a Bezier span is split where it is); -> its id."""
         pi, k, run, span, q = he
         pid, self.nextid = self.nextid, self.nextid + 1
-        gp.split(self.panels[pi], run, span, q, kind, pid)
+        panel, shape, local = gp.edge_owner([self.panels[pi]], self._alines(pi)[k][2])
+        gp.split(shape if shape is not None else panel, local, span, q, kind, pid)
         return pid
 
     def _m_addpoint(self, reason, pos, shift, ctrl, screen):
@@ -851,7 +972,7 @@ class State(object):
             hp = self._hit_point(pos, r, gp.CURVE)
             he = None if hp else self._hit_edge(pos, r)
             if hp:                                         # MD 4.2: several curve points move together
-                pid = self.panels[hp[0]]["pts"][hp[1]][3]
+                pid = self._pts(hp[0])[hp[1]][3]
                 if shift:
                     self.sel_pts ^= {pid}
                 elif pid not in self.sel_pts:
@@ -919,7 +1040,7 @@ class State(object):
             self._say("Handle", "drag the end of the handle to change the curvature")
         elif he:
             pi, k, run, span, q = he
-            pts = self.panels[pi]["pts"]
+            pts = self._pts(pi)
             a, b = pts[run[span]], pts[run[span + 1]]
             self.sel_pts, self.sel_panels = {a[3], b[3]}, set()
             if reason == hou.uiEventReason.Start:
@@ -962,6 +1083,8 @@ class State(object):
             self._sew(SEW_KEYS[key])
         elif key in ("del", "delete", "backspace"):
             self._delete()
+        elif key in ("enter", "return") and self.tool == "ipolygon" and len(self.draft) >= 2:
+            self._finish_iline(False)
         elif key == "f1":                                  # MD: F1 (also while dragging) types the distance moved
             self._move_dialog()
         elif key.split("+")[-1] in ARROWS and self.sel_pts and self.tool != "polygon":
@@ -1011,19 +1134,23 @@ class State(object):
         h, self.menu_at = self.hover, None
         if h is None or h[0] not in ("pt", "edge", "panel") or h[1] >= len(self.panels):
             return
-        if self.tool == "move" and h[0] == "panel" and h[1] not in self.sel_panels:
+        if self.tool == "move" and h[0] == "edge" and h[2] < len(self._alines(h[1])):
+            if self._alines(h[1])[h[2]][2] not in self.sel_edges:
+                self._select_shape(h[1], h[2], False)
+        elif self.tool == "move" and h[0] == "panel" and h[1] not in self.sel_panels:
             self.sel_panels, self.pivot = {h[1]}, None
             self.sel_pts = {p[3] for p in self.panels[h[1]]["pts"]}
-        elif self.tool in ("edit", "addpoint", "curve") and h[0] == "edge" and h[2] < len(self.lines[h[1]]):
-            k, run, eid, line = self.lines[h[1]][h[2]]
+        elif self.tool in ("edit", "addpoint", "curve") and h[0] == "edge" and h[2] < len(self._alines(h[1])):
+            k, run, eid, line = self._alines(h[1])[h[2]]
             if eid not in self.sel_edges:
                 self.sel_edges = {eid}
-                self.sel_pts = {self.panels[h[1]]["pts"][i][3] for i in run}
+                self.sel_pts = {self._pts(h[1])[i][3] for i in run}
             self.menu_at = (h[1], eid, self.pointer)
-        elif self.tool in ("edit", "curve") and h[0] == "pt" and h[2] < len(self.panels[h[1]]["pts"]):
-            pid = self.panels[h[1]]["pts"][h[2]][3]
+        elif self.tool in ("edit", "curve") and h[0] == "pt" and h[2] < len(self._pts(h[1])):
+            pid = self._pts(h[1])[h[2]][3]
             if pid not in self.sel_pts:
                 self.sel_pts, self.sel_edges = {pid}, set()
+            self.menu_at = (h[1], None, self.pointer, pid)   # the right-clicked point (Merge to Point goes to it)
         self._redraw()
 
     def onMenuAction(self, kwargs):
@@ -1065,6 +1192,42 @@ class State(object):
             self._apply_link(dict(LINKS)[item])
         elif item == "unlink":
             self._unlink()
+        elif item in ("cut", "cutsew"):
+            self._cut(item == "cutsew")
+        elif item == "cutgap":
+            self._cut_gap()
+        elif item in ("tohole", "toshape"):
+            self._convert(item == "tohole")
+        elif item in dict(ICLONES):
+            self._start_iclone(item[len("clone"):])
+        elif item in dict(TRACES):
+            self._trace(item[len("trace"):])
+        elif item in dict(ADDPOINTS):
+            self._intersections(item == "isectsel")
+        elif item == "perp":
+            self._perp_dialog()
+        elif item == "offset":
+            self._offset_dialog()
+        elif item == "offsetcurved":
+            self._offset_curved_dialog()
+        elif item == "divide":
+            self._divide()
+        elif item in dict(EXTENDS):
+            self._extend_trim("outline" if item == "extoutline" else "internal")
+        elif item == "replaceoutline":
+            self._replace_outline()
+        elif item in [m[0] for m in MERGES]:
+            self._merge(dict((m[0], m[2]) for m in MERGES)[item])
+        elif item == "meas2d":
+            self._meas_dialog()
+        elif item == "adddart":
+            self._add_dart()
+        elif item == "editdart":
+            self._edit_dart()
+        elif item == "dartoutline":
+            self._dart_to_outline()
+        elif item in dict(LOCK_ITEMS):
+            self._lock(item)
         elif item in ("sew", "editsew"):
             self._sew("sew" if item == "sew" else "edit")
         elif item == "drape":
@@ -1097,7 +1260,12 @@ class State(object):
         return sims[0] if sims else None
 
     def properties(self, ui=None):
-        """MD's Property Editor of the chosen panels.  -> what was set ({} when nothing)."""
+        """MD's Property Editor of the chosen panels; with only internal lines, shapes or points selected, their 2D
+        Measurements (To Outline / To Center).  -> what was set ({} when nothing)."""
+        inner = lambda o: o is not None and o[1] is not None
+        if self._sel_shapes() and not self.sel_panels and all(inner(gp.owner(self.panels, pid)) for pid in self.sel_pts) \
+                and all(inner(gp.edge_owner(self.panels, e)) for e in self.sel_edges):
+            return {"2D Measurements": "set"} if self._meas_dialog(ui) else {}
         names = self._chosen_panels()
         if not names:
             self._say("Nothing selected", "select panels (A) or points (Z) first")
@@ -1145,23 +1313,40 @@ class State(object):
     # ---- dialogs (MD's windows; numbers in mm)
     def _polygon_dialog(self):
         """MD's Create Polygon window, opened with the right mouse button while drawing: the next line's Length
-        (from the last point toward the pointer) and Mirror Creation (off, local, x, y)."""
-        if self.tool != "polygon":
-            self._say("Polygon only", "H: Polygon, then right mouse button > Length / Mirror Creation")
+        (from the last point toward the pointer) and Mirror Creation (off, local, x, y).  Internal Polygon/Line adds
+        MD's Position: Left, Right, Top, Bottom distances (mm) from what is drawn to the panel's outline; a distance
+        typed moves the drawing there."""
+        if self.tool not in ("polygon", "ipolygon"):
+            self._say("Polygon only", "H: Polygon or G: Internal Polygon/Line, then right mouse button > Length / Mirror Creation")
             return
         last = self.draft[-1] if self.draft else None
         toward = self.pointer if self.pointer is not None else last
         now = math.hypot(toward[0] - last[0], toward[1] - last[1]) * 1000 if last and toward else 0.0
+        labels, shown = ("Length (mm)", "Mirror Creation"), ("%.1f" % now if last else "", self.mirror)
+        panel = self.panels[self.ipanel] if self.tool == "ipolygon" and self.draft and self.ipanel is not None and self.ipanel < len(self.panels) else None
+        if panel is not None:
+            drawn = gi.shape_samples(gi.temp_shape(self.draft, closed=False)) if len(self.draft) >= 2 else [tuple(self.draft[0][:2])]
+            pos0 = gi.position_fields(panel, drawn, "outline")
+            labels, shown = labels + ("Left (mm)", "Right (mm)", "Top (mm)", "Bottom (mm)"), shown + pos0
         button, vals = hou.ui.readMultiInput(
             "Length of the next line from the last point toward the pointer (empty: no point).  Mirror Creation: off, local "
-            "(axis through the first and the last point), x (horizontal axis through the first point), y (vertical axis)",
-            ("Length (mm)", "Mirror Creation"), buttons=("OK", "Cancel"), default_choice=0, close_choice=1, title="Create Polygon",
-            initial_contents=("%.1f" % now if last else "", self.mirror))
+            "(axis through the first and the last point), x (horizontal axis through the first point), y (vertical axis)"
+            + (".  Position: the distances from what is drawn to the outline left, right, above and below; type one to move it"
+               if panel is not None else ""),
+            labels, buttons=("OK", "Cancel"), default_choice=0, close_choice=1,
+            title="Create Internal Polygon/Line" if self.tool == "ipolygon" else "Create Polygon", initial_contents=shown)
         if button != 0:
             return
         mode = vals[1].strip().lower().replace("-axis", "").replace(" axis", "")
         if mode in gp.MIRROR:
             self.mirror = mode
+        if panel is not None:
+            dx, dy = gi.reposition(panel, None, "outline", shown[2:6], tuple(vals[2:6]))
+            if dx or dy:
+                for q in self.draft:
+                    q[0] += dx
+                    q[1] += dy
+                self._say("Moved", "the drawing moved %.1f, %.1f mm" % (dx * 1000, dy * 1000))
         length = gp.number(vals[0])
         if length and length > 0:
             if last is None:
@@ -1236,11 +1421,12 @@ class State(object):
         names = []
         for c in cands:
             panel = self.panels[c[1]]
+            inner = "internal " if (c[2] >= len(panel["pts"]) if c[0] == "pt" else c[2] >= len(self.lines[c[1]])) else ""
             if c[0] == "pt":
-                p = panel["pts"][c[2]]
-                names.append("%s: %s point %d" % (panel["name"], "curve" if p[2] == gp.CURVE else "corner", p[3]))
+                p = self._pts(c[1])[c[2]]
+                names.append("%s: %s%s point %d" % (panel["name"], inner, "curve" if p[2] == gp.CURVE else "corner", p[3]))
             else:
-                names.append("%s: segment %d (%.1f mm)" % (panel["name"], self._key(c)[1], gp.edge_length(panel, c[3]) * 1000))
+                names.append("%s: %ssegment %d (%.1f mm)" % (panel["name"], inner, self._key(c)[1], gi.length(self._alines(c[1])[c[2]][3]) * 1000))
         got = hou.ui.selectFromList(names, exclusive=True, title="Select Overlapping", message="Points or segments here", clear_on_cancel=True)
         if got:
             self.sel_pts, self.sel_edges = set(), set()
@@ -1411,11 +1597,14 @@ class State(object):
         if self.tool == "move" and tool != "move":         # panels selected in Transform Pattern are not points to edit
             self.sel_pts = set()
         self.tool, self.draft, self.hover, self.text, self.cursor, self.closing = tool, [], None, None, None, False
+        self.ipanel, self.meas_at = None, None
         self.placing, self.box = None, None
         if tool != "move":
             self.sel_panels, self.pivot = set(), None
         if tool == "curve":                                # Edit Curve Point selects and moves curve points only
-            self.sel_pts = {p[3] for panel in self.panels for p in panel["pts"] if p[2] == gp.CURVE and p[3] in self.sel_pts}
+            self.sel_pts = {p[3] for panel in self.panels for p in gp.all_points(panel) if p[2] == gp.CURVE and p[3] in self.sel_pts}
+        if tool in INTERNAL_TOOLS:
+            self.sel_pts, self.sel_edges = set(), set()
         self._say(info[1], info[3] + ".  Right mouse button: menu")
         self._redraw()
 
@@ -1428,7 +1617,7 @@ class State(object):
         hdefereval.executeDeferred(garment_tools.pick_seams, sew, tool)
 
     def _delete(self):
-        if self.tool == "polygon":
+        if self.tool in ("polygon", "ipolygon"):
             if self.draft:
                 self.draft.pop()
                 self.drag = None
@@ -1442,10 +1631,15 @@ class State(object):
             self._say("Panel deleted", "deleted: %s" % ", ".join(names))
         elif self.sel_pts or self.sel_edges:
             # selected segments collapse; points selected apart from them are deleted
+            inner = self._delete_internal()                # internal lines and shapes first
+            outline_ids = {p[3] for panel in self.panels for p in panel["pts"]}
+            self.sel_pts &= outline_ids
             seg_pts = {panel["pts"][i][3] for panel in self.panels for run, e in gp.edges(panel) if e in self.sel_edges for i in run}
-            points = self.sel_pts - seg_pts
+            points = {pid for pid in self.sel_pts - seg_pts if not gp.is_locked(self.panels, self.locks, pid=pid)}
             done = kept = 0
             for panel in self.panels:
+                if gp.is_locked(self.panels, self.locks, panel=panel):
+                    continue
                 d, k = gp.delete_segments(panel, [e for run, e in gp.edges(panel) if e in self.sel_edges])
                 done, kept = done + d, kept + k
             for panel in self.panels:
@@ -1453,12 +1647,798 @@ class State(object):
             gone = [p["name"] for p in self.panels if len(p["pts"]) < 3]
             self.panels = [p for p in self.panels if len(p["pts"]) >= 3]
             self.sel_pts, self.sel_edges, self.sel_panels = set(), set(), set()
-            if done or points:
+            if done or points or inner:
                 self._commit("delete")
-            parts = (["%d segments" % done] if done else []) + (["%d points" % len(points)] if points else [])
+            parts = (["%d segments" % done] if done else []) + (["%d points" % len(points)] if points else []) + \
+                (["%d internal lines, segments or points" % inner] if inner else [])
             self._say("Deleted" if parts else "Not deleted", "%s deleted%s%s" % (" and ".join(parts) or "nothing",
                       " (%d segments kept: a panel needs 3 points)" % kept if kept else "",
                       " (panel %s is gone: fewer than 3 points)" % ", ".join(gone) if gone else ""))
+
+    # ---- internal lines and shapes: MD's Internal Shape tool group
+    def _ipanel_at(self, pos):
+        """Index of the panel the internal shape tools draw in at pos (inside it or on its outline), or None (said why)."""
+        pi = gi.panel_at(self.panels, pos)
+        if pi is None:
+            r = self._radius()
+            near = [(min(_near(pos, a, b)[0] for k, run, eid, line in lines for a, b in zip(line, line[1:])), i)
+                    for i, lines in enumerate(self.lines) if lines]
+            near = [n for n in near if n[0] <= r]
+            pi = min(near)[1] if near else None
+        if pi is None:
+            self._say("Inside a pattern", "the internal shape tools draw inside a panel: press or click inside one")
+            return None
+        if self.panels[pi].get("locked"):
+            self._say("Locked", "panel %s is locked (right mouse button > Lock > Unlock All Patterns)" % self.panels[pi]["name"])
+            return None
+        return pi
+
+    def _icloses(self, pos):
+        return len(self.draft) >= 3 and math.hypot(pos[0] - self.draft[0][0], pos[1] - self.draft[0][1]) <= self._radius(CLOSE)
+
+    def _m_ipolygon(self, reason, pos, shift, ctrl, screen):
+        """Internal Polygon/Line: the first click inside a panel, then the points (Ctrl: curve point, Shift: straight);
+        a double-click (or Enter) ends an open line, a click on the first point closes the shape."""
+        R = hou.uiEventReason
+        p = self._snap(pos, self.draft[-1] if self.draft else None, shift)
+        if reason == R.Located:
+            self.closing = self._icloses(pos)
+            self.cursor = self.draft[0] if self.closing else p
+            self.meas_at = p
+            self._redraw()
+            return False
+        if reason not in (R.Start, R.Picked):
+            return True
+        if reason == R.Picked and self._double(pos) and len(self.draft) >= 2:
+            self._finish_iline(False)                      # MD: a double-click ends the line
+            return True
+        if not self._click(reason):
+            return False
+        if self._icloses(pos):
+            self._finish_iline(True)
+            return True
+        if not self.draft:
+            pi = self._ipanel_at(p)
+            if pi is None:
+                return True
+            self.ipanel = pi
+        elif math.hypot(p[0] - self.draft[-1][0], p[1] - self.draft[-1][1]) <= 1e-4:
+            return True
+        self.draft.append([p[0], p[1], gp.CURVE if ctrl and self.draft else gp.CORNER, None])
+        self._redraw()
+        return True
+
+    def _finish_iline(self, closed):
+        """The internal line (closed: shape) drawn becomes part of its panel."""
+        if self.ipanel is None or self.ipanel >= len(self.panels) or len(self.draft) < (3 if closed else 2):
+            return
+        panel = self.panels[self.ipanel]
+        draft = [list(q) for q in self.draft]
+        draft[0][2] = draft[-1][2] = gp.CORNER
+        whole = gp.mirror_creation(draft, self.mirror)    # Mirror Creation: the mirror half too, closed
+        if len(whole) > len(draft):
+            draft, closed = whole, True
+        pts = [(q[0], q[1], q[2]) + tuple(q[3:]) for q in draft]
+        shape, self.nextid = gi.new_shape(panel, pts, self.nextid, closed, "polygon" if closed else "line")
+        self.draft, self.closing, self.cursor, self.ipanel = [], False, None, None
+        self._commit("internal polygon" if closed else "internal line")
+        self._say("Internal %s" % ("shape" if closed else "line"), "%s of %d points made in panel %s"
+                  % ("internal shape" if closed else "internal line", len(pts), panel["name"]))
+
+    def _ibox_points(self, box, tool=None):
+        """The control points the tool makes in the box (x0, y0, x1, y1): a rectangle, an ellipse, a diamond dart."""
+        tool = tool or self.tool
+        x0, y0, x1, y1 = box
+        c = ((x0 + x1) / 2, (y0 + y1) / 2)
+        if tool == "irect":
+            return gi.rect_points(box)
+        if tool == "iellipse":
+            return gi.ellipse_points(c, (x1 - x0) / 2, (y1 - y0) / 2)
+        return gi.dart_points(c, (x1 - x0) / 2, (x1 - x0) / 2, (y1 - y0) / 2, (y1 - y0) / 2)
+
+    def _m_ibox(self, reason, pos, shift, ctrl, screen):
+        """Internal Rectangle / Internal Ellipse / Dart: press inside a panel, drag (Shift: square or circle, Ctrl:
+        from the centre), release; a click opens the tool's window."""
+        R = hou.uiEventReason
+        pos = self._snap(pos, None, False)
+        d = self.drag if self.drag is not None and "ibox" in self.drag else None
+        if reason == R.Start:
+            pi = self._ipanel_at(pos)
+            self.drag = {"ibox": pos, "pi": pi} if pi is not None else None
+        elif reason == R.Active and d is not None:
+            self.cursor = gi.shape_samples(gi.temp_shape(self._ibox_points(gi.drag_box(d["ibox"], pos, shift, ctrl))))
+            self._redraw()
+        elif reason == R.Changed and d is not None:
+            box = gi.drag_box(d["ibox"], pos, shift, ctrl)
+            self.drag, self.cursor, self.smart, self.snapped = None, None, [], None
+            if box[2] - box[0] > 0.002 and box[3] - box[1] > 0.002:
+                self._add_ishape(d["pi"], self._ibox_points(box))
+            else:
+                self._redraw()
+        elif reason == R.Picked:
+            if self._click(reason):
+                pi = self._ipanel_at(pos)
+                if pi is not None:
+                    self._ishape_dialog(pi, pos)
+        else:
+            self.meas_at = pos                             # Show 2D Measurements: the pointer's distances
+            self._redraw()
+            return False
+        return True
+
+    _m_irect = _m_iellipse = _m_dart = _m_ibox
+
+    def _add_seams(self, rows):
+        """The seams `rows` (garment_internal) go to the Garment Sew node this pattern feeds.  -> how many."""
+        sew = gp.downstream(self.node) if rows else None
+        return gp.add_seams(sew, rows) if sew is not None else 0
+
+    def _add_ishape(self, pi, pts, tool=None):
+        """An internal rectangle or ellipse, or a dart (a diamond hole whose legs are sewn), in panel pi."""
+        tool = tool or self.tool
+        panel = self.panels[pi]
+        rows = []
+        if tool == "dart":
+            shape, self.nextid = gi.new_shape(panel, pts, self.nextid, True, "dart", hole=True)
+            rows = gi.dart_seams(panel, shape)
+        else:
+            shape, self.nextid = gi.new_shape(panel, pts, self.nextid, True, {"irect": "rect", "iellipse": "ellipse"}[tool])
+        with hou.undos.group("Garment Pattern: " + ITEMS[tool]):
+            self._commit()
+            sewn = self._add_seams(rows)
+        box = gp.bbox(gi.shape_samples(shape))
+        self._say(ITEMS[tool], "%s %.1f x %.1f mm made in panel %s%s" % (ITEMS[tool], (box[2] - box[0]) * 1000, (box[3] - box[1]) * 1000,
+                                                                     panel["name"], ", its legs sewn (%d seams)" % sewn if tool == "dart" else ""))
+        return shape
+
+    def _isize_request(self, tool, shown, typed, old):
+        """The size (mm) the window of the internal shape tool asks for."""
+        v = [gp.number(t) for t in typed]
+        if tool == "iellipse":
+            if v[3] is not None and gp.changed(shown[3], typed[3]):          # Circumference: the same shape scaled
+                k = v[3] / max(gi.ellipse_circumference(old[0] / 2, old[1] / 2), 1e-9)
+                return (old[0] * k, old[1] * k)
+            if v[2] is not None and gp.changed(shown[2], typed[2]):          # Radius: a circle
+                return (2 * v[2], 2 * v[2])
+            return (v[0] if v[0] is not None else old[0], v[1] if v[1] is not None else old[1])
+        return tuple(x if x is not None else o for x, o in zip(v, old))
+
+    def _ishape_dialog(self, pi, at, ui=None):
+        """MD's Create Rectangle / Create Ellipse / Create Dart window of a click inside a panel: the size (mm) and
+        the Position: Left, Right, Top, Bottom distances (mm) to the panel's outline from the shape's sides (Outline)
+        or its centre (Center).  The shape is centred on the click unless a distance is typed."""
+        tool, panel = self.tool, self.panels[pi]
+        size = self.isize[tool]
+
+        def build(sz):
+            if tool == "irect":
+                w, h = sz[0] / 2000, sz[1] / 2000
+                return gi.rect_points((at[0] - w, at[1] - h, at[0] + w, at[1] + h))
+            if tool == "iellipse":
+                return gi.ellipse_points(at, sz[0] / 2000, sz[1] / 2000)
+            return gi.dart_points(at, sz[0] / 1000, sz[1] / 1000, sz[2] / 1000, sz[3] / 1000)
+        if tool == "irect":
+            labels, shown = ("Width (mm)", "Height (mm)"), ("%.1f" % size[0], "%.1f" % size[1])
+        elif tool == "iellipse":
+            labels = ("Diameter Width (mm)", "Diameter Height (mm)", "Radius (mm)", "Circumference (mm)")
+            shown = ("%.1f" % size[0], "%.1f" % size[1], "%.1f" % (size[0] / 2) if abs(size[0] - size[1]) < 1e-9 else "",
+                     "%.1f" % (gi.ellipse_circumference(size[0] / 2, size[1] / 2)))
+        else:
+            labels = ("Width Left (mm)", "Width Right (mm)", "Height Up (mm)", "Height Down (mm)")
+            shown = tuple("%.1f" % v for v in size)
+        n = len(labels)
+        pos0 = gi.position_fields(panel, gi.shape_samples(gi.temp_shape(build(size))), self.ipos)
+        shown = shown + (self.ipos,) + pos0
+        button, vals = (ui or hou.ui).readMultiInput(
+            "%s in panel %s, centred on the click.  Position: the distances to the outline left, right, above and below, "
+            "from the shape's sides (outline) or its centre (center); type one to move the shape there" % (ITEMS[tool], panel["name"]),
+            labels + ("Position (outline / center)", "Left (mm)", "Right (mm)", "Top (mm)", "Bottom (mm)"),
+            buttons=("OK", "Cancel"), default_choice=0, close_choice=1, title="Create " + ITEMS[tool], initial_contents=shown)
+        if button != 0:
+            return None
+        new = self._isize_request(tool, shown[:n], vals[:n], size)
+        if min(new) <= 0:
+            self._say("Size must be above 0")
+            return None
+        mode = "center" if str(vals[n]).strip().lower().startswith("c") else "outline"
+        pts = build(new)
+        now = gi.position_fields(panel, gi.shape_samples(gi.temp_shape(pts)), mode)
+        typed = tuple(vals[n + 1 + j] if gp.changed(shown[n + 1 + j], vals[n + 1 + j]) else now[j] for j in range(4))
+        dx, dy = gi.reposition(panel, None, mode, now, typed)
+        pts = [(p[0] + dx, p[1] + dy) + tuple(p[2:]) for p in pts]
+        self.isize[tool], self.ipos = new, mode
+        return self._add_ishape(pi, pts, tool)
+
+    # ---- the internal line edits of the menu
+    def _arrange(self):
+        """The Garment Arrange node that places this pattern's panels on the avatar (before its Garment Sim), or None."""
+        import garment_shape
+        sim = self._sim()
+        return garment_shape.arrange_of(sim) if sim is not None else gp.downstream(self.node, "garment_arrange") if self.node is not None else None
+
+    def _sel_shapes(self, closed=None):
+        """[(panel, shape)] of the internal lines and shapes with a selected point or segment (closed: only closed
+        or open ones)."""
+        out = []
+        for panel in self.panels:
+            for s in panel.get("internals") or ():
+                if (any(p[3] in self.sel_pts for p in s["pts"]) or any(e in self.sel_edges for r, e in gp.iedges(s))) \
+                        and (closed is None or bool(s.get("closed")) == closed) and not panel.get("locked"):
+                    out.append((panel, s))
+        return out
+
+    def _sel_internal_pts(self):
+        """[(panel, shape, index)] of the selected internal points."""
+        return [o for o in (gp.owner(self.panels, pid) for pid in sorted(self.sel_pts)) if o is not None and o[1] is not None]
+
+    def _need(self, what, how):
+        self._say("Select %s" % what, "Z: Edit Pattern, select %s, then right mouse button > %s" % (what, how))
+
+    def _cut(self, sew):
+        """MD's Cut / Cut & Sew with the selected internal lines and shapes: the panel is cut into pieces (a closed
+        shape: its inside cut out as a panel, a hole left); Cut & Sew sews the cut edges together (Garment Sew).  Each
+        piece keeps its place on the avatar (Garment Arrange)."""
+        todo = self._sel_shapes()
+        if not todo:
+            self._need("an internal line or shape", "Cut" if not sew else "Cut & Sew")
+            return []
+        arrange = self._arrange()
+        made, rows, errors = [], [], []
+        with hou.undos.group("Garment Pattern: " + ("cut & sew" if sew else "cut")):
+            for panel, s in todo:
+                if s not in (panel.get("internals") or ()):
+                    continue
+                name, before = panel["name"], gp.centre(gi.ring(panel))
+                try:
+                    new, r, self.nextid = gi.cut(self.panels, panel, s, self.nextid, self.cut_gap)
+                except ValueError as e:
+                    errors.append(str(e))
+                    continue
+                if arrange is not None:                    # the pieces from the source's row, then the source's row
+                    for piece in new:
+                        gi.arrange_piece(arrange, name, piece, before)
+                    gi.arrange_moved(arrange, name, before, gp.centre(gi.ring(panel)))
+                for piece in new:
+                    piece.pop("_gap", None)
+                made += new
+                rows += r
+            if made:
+                self.sel_pts, self.sel_edges, self.sel_panels = set(), set(), set()
+                self._commit()
+                sewn = self._add_seams(rows) if sew else 0
+        if not made:
+            self._say("Not cut", "; ".join(errors) or "the internal line has to cross the outline of its panel twice")
+            return []
+        self._say("Cut" if not sew else "Cut & Sew", "%d pieces: %s%s" % (len(made) + 1, ", ".join(p["name"] for p in made),
+                                                                          ", %d seams sewn" % sewn if sew else ""))
+        return made
+
+    def _cut_gap(self, ui=None):
+        button, vals = (ui or hou.ui).readMultiInput("Cut / Cut & Sew move each piece cut off this far away across the cut",
+                                                     ("Gap (mm)",), buttons=("OK", "Cancel"), default_choice=0, close_choice=1, title="Cut Gap",
+                                                     initial_contents=("%.1f" % (self.cut_gap * 1000),))
+        v = gp.number(vals[0]) if button == 0 else None
+        if v is not None and v >= 0:
+            self.cut_gap = v / 1000
+            self._say("Cut gap %.1f mm" % v)
+
+    def _convert(self, hole):
+        todo = self._sel_shapes(closed=True)
+        if not todo:
+            self._need("a closed internal shape", "Convert to Hole / Internal Shape")
+            return 0
+        n = sum(1 for panel, s in todo if gi.set_hole(s, hole))
+        self._commit("convert to hole" if hole else "convert to internal shape")
+        self._say("Hole" if hole else "Internal shape", "%d shapes are %s" % (n, "holes (cut out of the cloth)" if hole else "internal shapes again"))
+        return n
+
+    def _start_iclone(self, kind):
+        """Clone as Pattern (With Sewing) of a selected closed internal shape, Clone as Internal Shape of a selected
+        panel: it follows the pointer until a click places it (Shift: straight), Esc cancels."""
+        if kind == "internal":
+            names = self._selected_names() if self.sel_panels else self._chosen_panels()
+            if not names:
+                self._need("a panel", "Clone as Internal Shape")
+                return
+            src = next(p for p in self.panels if p["name"] == names[0])
+            self.placing = {"shape": None, "src": src["name"], "kind": kind, "at": self.pointer or gp.centre(gi.ring(src)),
+                            "from": gp.centre(gi.ring(src))}
+        else:
+            todo = self._sel_shapes(closed=True)
+            if not todo:
+                self._need("a closed internal shape", "Clone as Pattern")
+                return
+            panel, s = todo[0]
+            c = gp.centre(gi.shape_samples(s))
+            self.placing = {"shape": s["sid"], "kind": kind, "at": self.pointer or c, "from": c}
+        self._say("Click to place", "%s: click where it goes (Esc cancels)" % dict((k, l) for k, l in ICLONES)["clone" + kind])
+        self._redraw()
+
+    def _iclone_preview(self):
+        p = self.placing
+        if p["shape"] is None:
+            src = next((q for q in self.panels if q["name"] == p["src"]), None)
+            line = gi.ring(src) if src else []
+        else:
+            panel, s = gp.ishape(self.panels, p["shape"])
+            line = gi.shape_samples(s) + gi.shape_samples(s)[:1] if s else []
+        dx, dy = p["at"][0] - p["from"][0], p["at"][1] - p["from"][1]
+        return [[(q[0] + dx, q[1] + dy) for q in line]] if line else []
+
+    def _m_iplace(self, reason, pos, shift):
+        R = hou.uiEventReason
+        self.placing["at"] = _straight(pos, self.placing["from"]) if shift else pos
+        if reason == R.Located:
+            self._redraw()
+            return False
+        if reason in (R.Start, R.Picked) and self._click(reason):
+            self._place_iclone(self.placing["at"])
+        return True
+
+    def _place_iclone(self, at):
+        p, self.placing = self.placing, None
+        if p["kind"] == "internal":
+            pi = self._ipanel_at(at)
+            if pi is None:
+                self._redraw()
+                return None
+            src = next(q for q in self.panels if q["name"] == p["src"])
+            shape, self.nextid = gi.clone_as_internal(self.panels, src, self.panels[pi], at, self.nextid)
+            self._commit("clone as internal shape")
+            self._say("Cloned", "panel %s cloned as an internal shape of %s" % (src["name"], self.panels[pi]["name"]))
+            return shape
+        panel, s = gp.ishape(self.panels, p["shape"])
+        if s is None:
+            return None
+        sew = p["kind"] == "patternsew"
+        new, rows, self.nextid = gi.clone_as_pattern(self.panels, panel, s, at, self.nextid, sew=sew)
+        arrange = self._arrange()
+        new["_gap"] = (at[0] - p["from"][0], at[1] - p["from"][1])    # on the avatar it goes where the shape is
+        with hou.undos.group("Garment Pattern: clone as pattern"):
+            if arrange is not None:
+                gi.arrange_piece(arrange, panel["name"], new, gp.centre(gi.ring(panel)))
+            new.pop("_gap", None)
+            self.sel_pts, self.sel_edges = set(), set()
+            self._commit()
+            sewn = self._add_seams(rows) if sew else 0
+        self._say("Cloned: %s" % new["name"], "internal shape of %s cloned as panel %s%s" % (panel["name"], new["name"], ", %d seams" % sewn if sew else ""))
+        return new
+
+    def _trace(self, mode):
+        todo = self._sel_shapes()
+        if not todo:
+            self._need("baselines or internal lines", "Trace")
+            return None
+        panel = todo[0][0]
+        shapes = [s for pn, s in todo if pn is panel]
+        try:
+            made, self.nextid = gi.trace(self.panels, panel, shapes, mode, self.nextid)
+        except ValueError as e:
+            self._say("Not traced", str(e))
+            return None
+        if mode == "pattern":
+            arrange = self._arrange()
+            with hou.undos.group("Garment Pattern: trace"):
+                if arrange is not None:
+                    gi.arrange_piece(arrange, panel["name"], made, gp.centre(gi.ring(panel)))
+                self._commit()
+        else:
+            self._commit("trace")
+        self._say("Traced", dict((k, l) for k, l in TRACES)["trace" + mode])
+        return made
+
+    def _intersections(self, selected_only):
+        eids = set(self.sel_edges)
+        if not eids:
+            self._need("segments", "Add Point > to Intersection")
+            return []
+        new, self.nextid = gi.add_points_at_intersections(self.panels, eids, self.nextid, selected_only)
+        if new:
+            self.sel_pts = set(new)
+            self._commit("add point to intersection")
+        self._say("%d points added" % len(new), "Add Point to Intersection%s: %d points" % (" (Selected)" if selected_only else "", len(new)))
+        return new
+
+    def _perp_dialog(self, ui=None):
+        """MD's Add Perpendicular Internal Line from the selected point (angle from the X or Y axis, or Local: the
+        segment leaving it, Opposite: the one arriving) or the right-clicked segment (at the place clicked)."""
+        seg = next(iter(self.sel_edges)) if len(self.sel_edges) == 1 else None
+        pid = next(iter(self.sel_pts)) if seg is None and len(self.sel_pts) == 1 else None
+        if seg is None and pid is None:
+            self._need("one point or one segment", "Add Perpendicular Internal Line")
+            return None
+        shown = ("local", "90", "100.0", "off", "off", "off")
+        button, vals = (ui or hou.ui).readMultiInput(
+            "Add Perpendicular Internal Line from the %s: the angle (degrees, counter-clockwise) from the X or Y axis of the 2D window "
+            "or (local) from the segment there; Extend to Outline: as long as it reaches" % ("segment" if seg is not None else "point"),
+            ("Angle From (x / y / local)", "Angle (deg)", "Length (mm)", "Extend to Outline", "Opposite Segment", "Reverse Direction"),
+            buttons=("OK", "Cancel"), default_choice=0, close_choice=1, title="Add Perpendicular Internal Line", initial_contents=shown)
+        if button != 0:
+            return None
+        axis = str(vals[0]).strip().lower()[:1]
+        angle, size = gp.number(vals[1], 90.0), (gp.number(vals[2], 0.0) or 0.0) / 1000
+        try:
+            if seg is not None:
+                dist = None
+                if self.menu_at is not None and self.menu_at[1] == seg and self.menu_at[2] is not None:
+                    o = gp.edge_owner(self.panels, seg)
+                    host = o[1] if o[1] is not None else o[0]
+                    dist = gi.arc_pos(gp.curve([host["pts"][i] for i in o[2]], 48), self.menu_at[2])
+                shape, self.nextid = gi.perp_from_segment(self.panels, seg, angle, size, dist, gp.is_on(vals[3]), gp.is_on(vals[5]), self.nextid)
+            else:
+                shape, self.nextid = gi.perp_from_point(self.panels, pid, {"x": "x", "y": "y"}.get(axis, "local"), angle, size, gp.is_on(vals[3]),
+                                                        gp.is_on(vals[4]), gp.is_on(vals[5]), self.nextid)
+        except ValueError as e:
+            self._say("Not added", str(e))
+            return None
+        self._commit("perpendicular internal line")
+        self._say("Perpendicular line", "%.1f mm internal line added" % (gi.length(gi.shape_samples(shape)) * 1000))
+        return shape
+
+    def _offset_dialog(self, ui=None):
+        """MD's Offset as Internal Line of the selected segments (outline or internal line)."""
+        if not self.sel_edges:
+            self._need("segments", "Offset as Internal Line")
+            return []
+        shown = ("1", "10.0", "previous", "off", "off", "off")
+        button, vals = (ui or hou.ui).readMultiInput(
+            "Offset as Internal Line: Number of lines; Distance (mm) between them, or several (comma separated) for each "
+            "line's own; Offset From the previous line or the selected one; Extend to the outline or the internal lines",
+            ("Number of Lines", "Distance (mm)", "Offset From (previous / selected)", "Reverse Direction", "Both Sides", "Extend To (off / outline / internal)"),
+            buttons=("OK", "Cancel"), default_choice=0, close_choice=1, title="Offset as Internal Line", initial_contents=shown)
+        if button != 0:
+            return []
+        count = int(gp.number(vals[0], 1) or 1)
+        dists = [d / 1000 for d in (gp.number(t) for t in str(vals[1]).replace(";", " ").replace(",", " ").split()) if d]
+        ext = str(vals[5]).strip().lower()
+        try:
+            made, self.nextid = gi.offset_lines(self.panels, sorted(self.sel_edges), count, dists or [0.01], self.nextid, gp.is_on(vals[3]),
+                                                gp.is_on(vals[4]), ext if ext in ("outline", "internal") else None,
+                                                "selected" if str(vals[2]).strip().lower().startswith("s") else "previous")
+        except (ValueError, StopIteration) as e:
+            self._say("Not offset", str(e) or "the segments have to be on one panel")
+            return []
+        self._commit("offset as internal line")
+        self._say("%d lines" % len(made), "Offset as Internal Line: %d internal lines added" % len(made))
+        return made
+
+    def _offset_curved_dialog(self, ui=None):
+        """MD's Offset as Internal Line along Curved: internal lines across the panel between the two selected lines
+        (outline segments, Shift for several in a row, or internal lines)."""
+        if len(self.sel_edges) < 2:
+            self._need("the two lines to go between", "Offset as Internal Line along Curved")
+            return []
+        shown = ("3", "50.0", "50.0", "off", "off", "off", "off")
+        button, vals = (ui or hou.ui).readMultiInput(
+            "Offset as Internal Line along Curved: lines from the first selected line across to the second, Offset (mm) apart, the first "
+            "Distance to Segment Edge (mm) from its start (Reverse Direction: from its end; Opposite Segment: measured along the "
+            "other line).  They bend like the outline between the two lines, unless Straight Line or Perpendicular Direction",
+            ("Number of Offsets", "Offset (mm)", "Distance to Segment Edge (mm)", "Reverse Direction", "Opposite Segment", "Straight Line",
+             "Perpendicular Direction"),
+            buttons=("OK", "Cancel"), default_choice=0, close_choice=1, title="Offset as Internal Line along Curved", initial_contents=shown)
+        if button != 0:
+            return []
+        try:
+            made, self.nextid = gi.offset_along(self.panels, sorted(self.sel_edges), int(gp.number(vals[0], 1) or 1), (gp.number(vals[1], 0.0) or 0.0) / 1000,
+                                                (gp.number(vals[2], 0.0) or 0.0) / 1000, self.nextid, gp.is_on(vals[3]), gp.is_on(vals[4]),
+                                                gp.is_on(vals[5]), gp.is_on(vals[6]))
+        except ValueError as e:
+            self._say("Not offset", str(e))
+            return []
+        self._commit("offset as internal line along curved")
+        self._say("%d lines" % len(made), "Offset as Internal Line along Curved: %d internal lines added" % len(made))
+        return made
+
+    def _divide(self):
+        """MD's Divide Internal Lines: each selected internal segment becomes a line of its own; else each selected
+        internal point cuts its line (or shape) open there."""
+        inner = {e for panel in self.panels for s in panel.get("internals") or () for r, e in gp.iedges(s)}
+        done = 0
+        for eid in sorted(self.sel_edges & inner):
+            ok, self.nextid = gi.divide_line(self.panels, eid, self.nextid)
+            done += ok
+        if not done:
+            for panel, s, i in self._sel_internal_pts():
+                ok, self.nextid = gi.divide_point(self.panels, s["pts"][i][3], self.nextid)
+                done += ok
+        if not done:
+            self._need("an internal segment or point", "Divide Internal Lines")
+            return 0
+        self.sel_pts, self.sel_edges = set(), set()
+        self._commit("divide internal lines")
+        self._say("Divided", "%d internal lines divided" % done)
+        return done
+
+    def _extend_trim(self, target):
+        ends = [(pn, s, i) for pn, s, i in self._sel_internal_pts() if not s.get("closed") and i in (0, len(s["pts"]) - 1)]
+        if not ends:
+            self._need("an end point of an internal line", "Extend/Trim & Add Point")
+            return []
+        new, errors = [], []
+        for pn, s, i in ends:
+            try:
+                pid, self.nextid = gi.extend_trim(self.panels, s["pts"][i][3], target, self.nextid)
+                new.append(pid)
+            except ValueError as e:
+                errors.append(str(e))
+        if new:
+            self._commit("extend/trim")
+        self._say("%d lines extended / trimmed" % len(new), "; ".join(errors) or "a point was added to the line met")
+        return new
+
+    def _replace_outline(self):
+        lines = self._sel_shapes(closed=False)
+        outline = [e for e in self.sel_edges if any(gp.run_of(p, e) is not None for p in self.panels)]
+        if len(lines) != 1 or len(outline) != 1:
+            self._need("one internal line and the outline segment it replaces", "Replace as Pattern Outline")
+            return False
+        panel, s = lines[0]
+        try:
+            self.nextid = gi.replace_outline(self.panels, panel, s, outline[0], self.nextid)
+        except ValueError as e:
+            self._say("Not replaced", str(e))
+            return False
+        self.sel_pts, self.sel_edges = set(), set()
+        self._commit("replace as pattern outline")
+        self._say("Outline replaced", "the internal line is the outline of %s now; the old outline is a reference line" % panel["name"])
+        return True
+
+    def _merge(self, how):
+        ends = [s["pts"][i][3] for pn, s, i in self._sel_internal_pts() if not s.get("closed") and i in (0, len(s["pts"]) - 1)]
+        if len(ends) != 2:
+            self._need("two end points of internal lines", "Merge Points on Internal Lines")
+            return False
+        if self.menu_at is not None and len(self.menu_at) > 3 and self.menu_at[3] == ends[1]:
+            ends.reverse()                                 # Merge to Point: to the right-clicked point
+        try:
+            gi.merge_points(self.panels, ends[0], ends[1], how)
+        except ValueError as e:
+            self._say("Not merged", str(e))
+            return False
+        self.sel_pts, self.sel_edges = {ends[0]}, set()
+        self._commit("merge points")
+        self._say("Merged", dict((k, l) for k, l, h in MERGES)[next(k for k, l, h in MERGES if h == how)])
+        return True
+
+    def _meas_dialog(self, ui=None):
+        """MD's 2D Measurements (Property Editor) of the selected internal shapes and points: To Outline and To Center
+        of a shape (the letters L R U D on), To Center of a point.  Show 2D Measurements is turned on."""
+        todo = self._sel_shapes()
+        if not todo:
+            self._need("internal shapes, lines or points", "2D Measurements")
+            return False
+        s0 = todo[0][1]
+        pids = [s["pts"][i][3] for pn, s, i in self._sel_internal_pts()]
+        shown = ((s0.get("meas") or {}).get("outline", ""), (s0.get("meas") or {}).get("center", ""),
+                 (s0.get("pmeas") or {}).get(pids[0], "") if pids else "")
+        button, vals = (ui or hou.ui).readMultiInput(
+            "2D Measurements: the letters L R U D of the directions to show (left, right, up, down) from the shape's sides "
+            "(To Outline), its centre (To Center), and from the selected points (To Center)",
+            ("To Outline (L R U D)", "To Center (L R U D)", "Points: To Center (L R U D)"), buttons=("OK", "Cancel"),
+            default_choice=0, close_choice=1, title="2D Measurements", initial_contents=shown)
+        if button != 0:
+            return False
+
+        def letters(t):
+            return "".join(k for k in "LRUD" if k in str(t).upper())
+        for pn, s in todo:
+            s["meas"] = {k: v for k, v in (("outline", letters(vals[0])), ("center", letters(vals[1]))) if v}
+            if not s["meas"]:
+                s.pop("meas")
+        for pn, s, i in self._sel_internal_pts():
+            pm = s.setdefault("pmeas", {})
+            pm[s["pts"][i][3]] = letters(vals[2])
+            if not pm[s["pts"][i][3]]:
+                pm.pop(s["pts"][i][3])
+            if not pm:
+                s.pop("pmeas")
+        with hou.undos.group("Garment Pattern: 2D measurements"):
+            self._commit()
+        if not self._disp("showmeas"):
+            self._set_display("showmeas", True)
+        self._redraw()
+        return True
+
+    # ---- Segment Darts
+    def _dart_dialog(self, opts, title, ui=None):
+        shown = gi.dart_fields(opts)
+        button, vals = (ui or hou.ui).readMultiInput(
+            "Dart on the segment: Total Width, Dart Arm Width (the part before the place clicked), and its size by Dart "
+            "Angle, Length (from the segment to the tip) or Leg Length (the one changed).  Flip Side: the tip outside.  Fold "
+            "Direction: the side the dart is folded to.  Dart Blending: curve points beside the dart.  Apply Dart Cap: the "
+            "cap as a reference line.  Keep Line Length: the far end (start: of the segment's end, end: of its start) moves out",
+            ("Total Width (mm)", "Dart Arm Width (mm)", "Dart Angle (deg)", "Length (mm)", "Leg Length (mm)", "Flip Side",
+             "Fold Direction (start / end)", "Dart Blending", "Apply Dart Cap", "Keep Line Length (off / start / end)"),
+            buttons=("OK", "Cancel"), default_choice=0, close_choice=1, title=title, initial_contents=shown)
+        if button != 0:
+            return None
+        try:
+            return gi.dart_request(shown, vals, opts)
+        except ValueError as e:
+            self._say("No dart", str(e))
+            return None
+
+    def _add_dart(self, ui=None):
+        """MD's Add Dart on the right-clicked outline segment, at the place clicked (else its middle)."""
+        eid, at = None, None
+        if self.menu_at is not None and self.menu_at[1] in self.sel_edges:
+            eid, at = self.menu_at[1], self.menu_at[2]
+        elif len(self.sel_edges) == 1:
+            eid = next(iter(self.sel_edges))
+        o = gp.edge_owner(self.panels, eid) if eid is not None else None
+        if o is None or o[1] is not None:
+            self._need("an outline segment", "Add Dart")
+            return None
+        panel = o[0]
+        if at is None:
+            at = gp.along(gp.curve([panel["pts"][i] for i in o[2]], 48), 0.5)
+        opts = self._dart_dialog(self.dart_opts, "Add Dart", ui)
+        if opts is None:
+            return None
+        try:
+            dart, rows, self.nextid = gi.add_dart(panel, eid, at, opts, self.nextid)
+        except ValueError as e:
+            self._say("No dart", str(e))
+            return None
+        self.dart_opts = dict(opts)
+        self.sel_pts, self.sel_edges = {dart["t"]}, set()
+        with hou.undos.group("Garment Pattern: add dart"):
+            self._commit()
+            sewn = self._add_seams(rows)
+        self._say("Dart", "dart added to %s: %.1f mm wide, %.1f mm long, its legs sewn (%d seam)" % (panel["name"], opts["total"] * 1000, opts["depth"] * 1000, sewn))
+        return dart
+
+    def _sel_dart(self):
+        for pid in sorted(self.sel_pts):
+            o = gp.owner(self.panels, pid)
+            if o is not None and o[1] is None:
+                d = gi.dart_of(o[0], pid)
+                if d is not None:
+                    return o[0], d
+        return None, None
+
+    def _edit_dart(self, ui=None):
+        panel, dart = self._sel_dart()
+        if dart is None:
+            self._need("a point of a dart", "Edit Dart")
+            return None
+        opts = self._dart_dialog(dart["opts"], "Edit Dart", ui)
+        if opts is None:
+            return None
+        try:
+            dart, self.nextid = gi.edit_dart(panel, dart, opts, self.nextid)
+        except ValueError as e:
+            self._say("Not edited", str(e))
+            return None
+        with hou.undos.group("Garment Pattern: edit dart"):
+            self._commit()
+            self._add_seams([(dart["a"], dart["t"], 1, panel["name"], panel["name"])])
+        self._say("Dart edited", "%.1f mm wide, %.1f mm long" % (opts["total"] * 1000, opts["depth"] * 1000))
+        return dart
+
+    def _dart_to_outline(self):
+        panel, dart = self._sel_dart()
+        if dart is None:
+            self._need("a point of a dart", "Convert Dart to Outline")
+            return False
+        gi.dart_to_outline(panel, dart)
+        self._commit("convert dart to outline")
+        self._say("Dart to outline", "the dart's legs are outline segments now (their seam stays)")
+        return True
+
+    def _start_dart_tip(self, pos):
+        """A press on a dart's tip (Z): its drag changes the dart's length; MD's green dashed arc of the length."""
+        if len(self.sel_pts) != 1:
+            return False
+        pid = next(iter(self.sel_pts))
+        o = gp.owner(self.panels, pid)
+        dart = gi.dart_of(o[0], pid) if o is not None and o[1] is None else None
+        if dart is None or dart["t"] != pid:
+            return False
+        foot, r = dart["q"], dart["opts"]["depth"]
+        T = self._point(pid)
+        a0 = math.atan2(T[1] - foot[1], T[0] - foot[0])
+        arc = [(foot[0] + r * math.cos(a0 + t / 24.0), foot[1] + r * math.sin(a0 + t / 24.0)) for t in range(-24, 25)]
+        self.scene_viewer.beginStateUndo("Garment Pattern: dart tip")
+        self.drag = {"kind": "darttip", "panel": o[0], "dart": dart, "arc": arc, "radius": r, "undo": True}
+        return True
+
+    # ---- Lock
+    def _lock(self, item):
+        """MD's Lock: Lock All Patterns / Unlock All Patterns (the locked panels too), Lock Pattern (the chosen
+        panels: outline and internal lines), Lock / Unlock All Internal Lines.  What is locked can not be selected,
+        moved, edited or deleted, and is drawn grey."""
+        if item == "lockpattern":
+            names = self._chosen_panels()
+            if not names:
+                self._need("a panel", "Lock Pattern")
+                return []
+            for p in self.panels:
+                if p["name"] in names:
+                    p["locked"] = True
+        elif item in ("lockall", "unlockall"):
+            self.locks["patterns"] = item == "lockall"
+            if item == "unlockall":
+                for p in self.panels:
+                    p.pop("locked", None)
+            names = [p["name"] for p in self.panels]
+        else:
+            self.locks["internals"] = item == "lockinternal"
+            names = [p["name"] for p in self.panels]
+        free = {p[3] for pi in range(len(self.panels)) for i, p in enumerate(self._pts(pi)) if self._free(pi, i=i)}
+        self.sel_pts &= free
+        self.sel_edges &= {l[2] for pi in range(len(self.panels)) for l in self._alines(pi) if self._free(pi, k=l[0])}
+        self.sel_panels = {i for i in self.sel_panels if self._free(i)}
+        self._commit(dict(LOCK_ITEMS)[item].lower())
+        self._say(dict(LOCK_ITEMS)[item], ", ".join(names))
+        return names
+
+    def _measure_lines(self):
+        """2D Measurements drawn (Show 2D Measurements on): [(distance, from, to)]: from the pointer of an internal
+        shape tool to its panel's outline, and those of the internal shapes, lines and points that have them on."""
+        if self.node is None or not self._disp("showmeas"):
+            return []
+        out = []
+        if self.tool in INTERNAL_TOOLS and self.meas_at is not None and self.drag is None:
+            pi = gi.panel_at(self.panels, self.meas_at)
+            if pi is not None:
+                got = gi.distances(self.panels[pi], [self.meas_at], "center")
+                out += [got[k] for k in "LRUD" if k in got]
+        for panel in self.panels:
+            for s in panel.get("internals") or ():
+                out += [(d, a, b) for mode, k, d, a, b in gi.measurements(panel, s)]
+        return out
+
+    def _select_shape(self, pi, k, shift):
+        """Transform Pattern on an internal line or shape: it is selected whole (its points and segments)."""
+        panel, s, run = gp.edge_owner([self.panels[pi]], self._alines(pi)[k][2])
+        ids, edges = {p[3] for p in s["pts"]}, {e for r, e in gp.iedges(s)}
+        if shift:
+            if ids <= self.sel_pts:
+                self.sel_pts, self.sel_edges = self.sel_pts - ids, self.sel_edges - edges
+            else:
+                self.sel_pts, self.sel_edges = self.sel_pts | ids, self.sel_edges | edges
+        elif not ids <= self.sel_pts:
+            self.sel_pts, self.sel_edges = ids, edges
+        self.sel_panels, self.pivot = set(), None
+        self._say("Internal %s" % ("shape" if s.get("closed") else "line"), "of panel %s selected: drag to move it, right mouse button: Cut, Clone, Trace ..." % panel["name"])
+
+    def _delete_internal(self):
+        """Delete of the selected internal segments and points: a line or shape all of whose points are selected goes;
+        a selected segment is taken out of its line (Divide, then the piece is dropped); a selected point on no
+        selected segment is taken out of its line (a line left with one point, a shape with two, goes).
+        -> how many things went."""
+        gone = 0
+        for panel in self.panels:
+            for s in list(panel.get("internals") or ()):
+                if not panel.get("locked") and all(p[3] in self.sel_pts for p in s["pts"]):
+                    gi.remove_shape(panel, s)
+                    gone += 1
+        inner = {e for panel in self.panels for s in panel.get("internals") or () for r, e in gp.iedges(s)}
+        seg_pts = set()
+        for eid in sorted(self.sel_edges & inner):
+            o = gp.edge_owner(self.panels, eid)
+            if o is None or o[0].get("locked"):
+                continue
+            panel, s, run = o
+            seg_pts |= {s["pts"][i][3] for i in run}
+            if len(gp.iedges(s)) == 1:
+                gi.remove_shape(panel, s)
+            else:
+                ok, self.nextid = gi.divide_line(self.panels, eid, self.nextid)
+                if ok:
+                    gi.remove_shape(panel, panel["internals"][-1])   # divide_line put the segment alone last
+            gone += 1
+        for pid in sorted(self.sel_pts - seg_pts):
+            o = gp.owner(self.panels, pid)
+            if o is None or o[1] is None or o[0].get("locked"):
+                continue
+            panel, s, i = o
+            s["pts"].pop(i)
+            if len(s["pts"]) < (3 if s.get("closed") else 2):
+                gi.remove_shape(panel, s)
+            gone += 1
+        return gone
 
     # ---- feedback
     def _view_box(self):
@@ -1504,9 +2484,9 @@ class State(object):
         return gp.grid_lines(box, self.node.evalParm("gridsize")) if box else ([], [])
 
     def _redraw(self):
-        pts = [p for panel in self.panels for p in panel["pts"]]
-        full = [line for pi, lines in enumerate(self.lines) for k, run, eid, line in lines
-                if pi in self.sel_panels or (len(run) > 1 and all(self.panels[pi]["pts"][i][3] in self.sel_pts for i in run))]
+        pts = [p for pi in range(len(self.panels)) for p in self._pts(pi)]
+        full = [line for pi in range(len(self.panels)) for k, run, eid, line in self._alines(pi)
+                if (pi in self.sel_panels and k < len(self.lines[pi])) or (len(run) > 1 and all(self._pts(pi)[i][3] in self.sel_pts for i in run))]
         hover_line, hover_pt = [], []
         handles = self._handles()
         xbox = self._xbox() if self.tool == "move" else None
@@ -1517,15 +2497,19 @@ class State(object):
         elif self.hover is not None and self.hover[1] < len(self.lines):
             if self.hover[0] == "panel":
                 hover_line = [line for k, run, eid, line in self.lines[self.hover[1]]]
-            elif self.hover[0] == "edge" and self.hover[2] < len(self.lines[self.hover[1]]):
-                hover_line = [self.lines[self.hover[1]][self.hover[2]][3]]
-            elif self.hover[0] == "pt" and self.hover[2] < len(self.panels[self.hover[1]]["pts"]):
-                hover_pt = [self.panels[self.hover[1]]["pts"][self.hover[2]]]
+            elif self.hover[0] == "edge" and self.hover[2] < len(self._alines(self.hover[1])):
+                hover_line = [self._alines(self.hover[1])[self.hover[2]][3]]
+            elif self.hover[0] == "pt" and self.hover[2] < len(self._pts(self.hover[1])):
+                hover_pt = [self._pts(self.hover[1])[self.hover[2]]]
         draft, draft_pts, preview = [], list(self.draft), list(self.preview)
-        if self.placing is not None:                       # the clone following the pointer
+        if self.placing is not None and "shape" in self.placing:   # an internal shape or a panel cloned as the other
+            preview += self._iclone_preview()
+        elif self.placing is not None:                     # the clone following the pointer
             shapes = gp.clone_shapes(self.panels, self.placing["names"], self.placing["kind"], self.placing["at"])
             preview += [gp.curve(pts + pts[:1]) for pts in shapes.values()]
-        if self.tool == "polygon" and self.draft:
+        if self.drag is not None and self.drag.get("kind") == "darttip":   # MD's green dashed arc of the dart's length
+            preview += [self.drag["arc"]]
+        if self.tool in ("polygon", "ipolygon") and self.draft:
             cursor = self.cursor if self.cursor is not None and self.drag is None else None
             path = list(self.draft) + ([self.draft[0] if self.closing else (cursor[0], cursor[1], gp.CORNER)] if cursor is not None else [])
             if self.drag is not None and self.drag.get("pull") == "close":
@@ -1533,17 +2517,22 @@ class State(object):
             draft = _path_lines(path)
             if self.closing:
                 hover_pt = [self.draft[0]]
-            if self.mirror != "off":                       # Mirror Creation: the mirror half, drawn as it will be made
+            if self.mirror != "off":   # Mirror Creation: the mirror half, drawn as it will be made
                 more = [] if self.closing or cursor is None else [[cursor[0], cursor[1], gp.CORNER, None]]
                 whole = gp.mirror_creation(list(self.draft) + more, self.mirror)
                 if len(whole) > len(self.draft) + len(more):
                     preview += _path_lines(whole[len(self.draft) + len(more) - 1:] + whole[:1])
-        elif self.tool == "rect" and isinstance(self.cursor, list):
+        elif self.tool in ("rect", "irect", "iellipse", "dart") and isinstance(self.cursor, list):
             draft = [self.cursor + self.cursor[:1]]
         elif self.tool == "addpoint" and self.cursor:
             hover_pt = [self.cursor]
         # lengths in mm at the middle of the lines: what is being drawn, and the hovered or selected segments
-        measured = draft if self.tool == "polygon" else [self.cursor[:2], self.cursor[1:3]] if draft else [] if self.tool == "move" else hover_line if self.sel_panels else full + hover_line
+        if self.tool in ("polygon", "ipolygon"):
+            measured = draft
+        elif draft:
+            measured = [self.cursor[:2], self.cursor[1:3]] if self.tool in ("rect", "irect") else []
+        else:
+            measured = [] if self.tool == "move" and not self.sel_edges else hover_line if self.sel_panels else full + hover_line
         self.labels = []
         for line in measured if self._disp("showlengths") else []:
             steps = [math.hypot(line[j + 1][0] - line[j][0], line[j + 1][1] - line[j][1]) for j in range(len(line) - 1)]
@@ -1552,12 +2541,26 @@ class State(object):
             label = ("%.1f" % (sum(steps) * 1000), gp.along(line, 0.5))
             if label not in self.labels:
                 self.labels.append(label)
+        meas = self._measure_lines()                       # 2D Measurements: purple dashed, their distance written
+        self.labels += [("%.1f" % (d * 1000), ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)) for d, a, b in meas]
+        inner = {"internal": [], "hole": [], "baseline": []}
+        locked = []
+        for pi, panel in enumerate(self.panels):
+            for s in panel.get("internals") or ():
+                key = "baseline" if s.get("baseline") else "hole" if s.get("hole") and s.get("closed") else "internal"
+                inner[key] += gi.shape_lines(s)
+            if panel.get("locked") or self.locks.get("patterns"):   # Lock: drawn grey
+                locked += [l for k, r, e, l in self.lines[pi]]
+            if panel.get("locked") or self.locks.get("internals"):
+                locked += [l for k, r, e, l in self.ilines[pi]]
         grid = self._grid_lines() if self.node is not None else ([], [])
         if getattr(self, "_grid_cache", (None,))[0] != grid:
             self._grid_cache = (grid, _geo(grid[0]), _geo(grid[1]))
         bend = self.tool == "bend"                         # Edit Curvature shows handles, not points
         shown = {"grid": self._grid_cache[1], "gridmajor": self._grid_cache[2],
                  "outline": _geo([line for lines in self.lines for k, run, eid, line in lines]),
+                 "internal": _geo(inner["internal"]), "hole": _geo(inner["hole"]), "baseline": _geo(inner["baseline"]),
+                 "locked": _geo(locked), "meas": _geo([(a, b) for d, a, b in meas]),
                  "selline": _geo(full), "hoverline": _geo(hover_line), "draft": _geo(draft),
                  "handles": _geo([(anchor, tip) for pid, side, anchor, tip in handles]), "smart": _geo(self.smart),
                  "corners": _geo([] if bend else [p for p in pts if p[2] == gp.CORNER], True),
@@ -1653,7 +2656,7 @@ def createViewerStateTemplate():
     menu = hou.ViewerStateMenu(MENU, "Garment Pattern")
     menu.addRadioStrip("tool", "Tool", "edit")
     for tool, label, key, _ in TOOLS:
-        menu.addRadioStripItem("tool", tool, "%s (%s)" % (label, key.upper()))
+        menu.addRadioStripItem("tool", tool, "%s (%s)" % (label, key.upper()) if key else label)
     menu.addSeparator()
     menu.addActionItem("polylength", "Length / Mirror Creation...")
     menu.addActionItem("move", "Move by Distance... (F1)")
@@ -1670,6 +2673,39 @@ def createViewerStateTemplate():
             sub.addActionItem(item, gp.LINK_KINDS[kind])
         menu.addMenu(sub)
     menu.addActionItem("unlink", "Remove Linked Editing")
+    menu.addSeparator()
+    inner = hou.ViewerStateMenu("garment_pattern_internal", "Internal Lines")
+    for group in (CUTS, CONVERTS, ICLONES, TRACES):
+        for item, label in group:
+            inner.addActionItem(item, label)
+        inner.addSeparator()
+    sub = hou.ViewerStateMenu("garment_pattern_addpoint", "Add Point")
+    for item, label in ADDPOINTS:
+        sub.addActionItem(item, label)
+    inner.addMenu(sub)
+    inner.addActionItem("perp", "Add Perpendicular Internal Line...")
+    inner.addActionItem("offset", "Offset as Internal Line...")
+    inner.addActionItem("offsetcurved", "Offset as Internal Line along Curved...")
+    inner.addActionItem("divide", "Divide Internal Lines")
+    sub = hou.ViewerStateMenu("garment_pattern_extend", "Extend/Trim & Add Point")
+    for item, label in EXTENDS:
+        sub.addActionItem(item, label)
+    inner.addMenu(sub)
+    inner.addActionItem("replaceoutline", "Replace as Pattern Outline")
+    sub = hou.ViewerStateMenu("garment_pattern_merge", "Merge Points on Internal Lines")
+    for item, label, how in MERGES:
+        sub.addActionItem(item, label)
+    inner.addMenu(sub)
+    inner.addActionItem("meas2d", "2D Measurements...")
+    menu.addMenu(inner)
+    darts = hou.ViewerStateMenu("garment_pattern_darts", "Segment Darts")
+    for item, label in DARTS:
+        darts.addActionItem(item, label)
+    menu.addMenu(darts)
+    lock = hou.ViewerStateMenu("garment_pattern_lock", "Lock")
+    for item, label in LOCK_ITEMS:
+        lock.addActionItem(item, label)
+    menu.addMenu(lock)
     menu.addSeparator()
     env = hou.ViewerStateMenu("garment_pattern_env", "2D Environment")
     for item, label in ENV:
