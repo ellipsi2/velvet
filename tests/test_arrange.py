@@ -7,7 +7,7 @@ in tests/test_drape.py.  Uses the stage-1 T-shirt on the reference avatar (skipp
 tests/drape_util.py AVATAR, or VELVET_AVATAR).  Real keys, clicks and the right mouse button menu need an open Houdini
 and are not tested here: the state's handlers get made-up events, its drawables are stand-ins.
 Run: HOUDINI_PACKAGE_DIR=J:/Dev/velvet hython tests/test_arrange.py   (exit code 1 when a check fails)"""
-import os, sys
+import math, os, sys
 import numpy as np
 import hou
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -32,6 +32,76 @@ check("names of the other side", got == names, str(got))
 
 import garment_arrange_pick                         # hython has no viewer state templates: that it imports is all
 check("viewer state module imports", garment_arrange_pick.NAME == "garment_arrange_pick")
+
+
+def box_sdf(x, y, hs, hf, rc):
+    """Signed distance (m) of (x, y) (arrays) from the rectangle of half widths hs, hf with corners of radius rc."""
+    qx, qy = np.abs(x) - (hs - rc), np.abs(y) - (hf - rc)
+    return np.hypot(np.maximum(qx, 0), np.maximum(qy, 0)) + np.minimum(np.maximum(qx, qy), 0) - rc
+
+
+def box_arc(x, y, hs, hf, rc):
+    """Signed arc length along the rounded rectangle from its front middle (0, hf), toward +s positive, of the boundary
+    point nearest each (x, y): from a polyline of its four corner arcs built here (not with garment_arrange)."""
+    cx, cy = hs - rc, hf - rc
+    parts = [np.array([[0.0, hf]])]
+    for (sx, sy), (a0, a1) in (((1, 1), (90, 0)), ((1, -1), (0, -90)), ((-1, -1), (-90, -180)), ((-1, 1), (180, 90))):
+        t = np.radians(np.linspace(a0, a1, 4000))
+        parts.append(np.c_[sx * cx + rc * np.cos(t), sy * cy + rc * np.sin(t)])
+    parts.append(np.array([[0.0, hf]]))
+    poly = np.concatenate(parts)
+    s = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(poly, axis=0), axis=1))])
+    L = s[-1]
+    s_even = np.linspace(0.0, L, int(L / 5e-5) + 1)       # the straight sides too, every 0.05 mm
+    poly = np.c_[np.interp(s_even, s, poly[:, 0]), np.interp(s_even, s, poly[:, 1])]
+    s = s_even
+    k = np.argmin((poly[None, :, 0] - np.asarray(x)[:, None]) ** 2 + (poly[None, :, 1] - np.asarray(y)[:, None]) ** 2, axis=1)
+    return np.where(s[k] > L / 2, s[k] - L, s[k]), L
+
+
+# the rounded box section (MD: Cuboid with Round Corner): points on it, normals, an even ring, and Roundness 1 = a stadium
+hs, hf, rr = 0.16, 0.11, 0.4
+shape, rs_, rf_, rc_ = ga.offset_section({"shape": "box", "radii": (hs, hf), "round": rr}, 0.02)
+check("box offset section: half widths + offset, corner radius Roundness x smaller half width + offset",
+      shape == "box" and np.allclose((rs_, rf_, rc_), (0.18, 0.13, 0.4 * 0.11 + 0.02)), str((rs_, rf_, rc_)))
+phi = np.linspace(-math.pi, math.pi, 721)
+x, y, ns, nf = ga.section(shape, rs_, rf_, rc_, phi)
+d = box_sdf(x, y, rs_, rf_, rc_)
+ray = np.abs(np.arctan2(x, y) - phi)
+ray = np.minimum(ray, 2 * math.pi - ray)
+eps = 1e-6
+grad = np.stack([(box_sdf(x + eps, y, rs_, rf_, rc_) - box_sdf(x - eps, y, rs_, rf_, rc_)), (box_sdf(x, y + eps, rs_, rf_, rc_) - box_sdf(x, y - eps, rs_, rf_, rc_))], axis=1) / (2 * eps)
+grad /= np.linalg.norm(grad, axis=1)[:, None]
+check("box section: every point on the rounded rectangle, on the ray of its angle", np.abs(d).max() < 1e-9 and ray.max() < 1e-9, "sdf %.1e, ray %.1e" % (np.abs(d).max(), ray.max()))
+check("box section: outward unit normals = the rectangle's", (np.c_[ns, nf] * grad).sum(axis=1).min() > 1 - 1e-6, "min dot %.8f" % (np.c_[ns, nf] * grad).sum(axis=1).min())
+rx, ry = ga.ring(shape, rs_, rf_, rc_, 64)
+seg = np.hypot(np.diff(rx), np.diff(ry))
+check("box ring: on the section, closed, evenly spaced", np.abs(box_sdf(rx, ry, rs_, rf_, rc_)).max() < 1e-9 and np.allclose((rx[0], ry[0]), (rx[-1], ry[-1]))
+      and seg.max() / seg.min() < 1.01, "spacing %.5f..%.5f" % (seg.min(), seg.max()))
+_, sx, sy, sc = ga.offset_section({"shape": "box", "radii": (0.1, 0.1), "round": 1.0}, 0.0)
+xs_, ys_ = ga.section("box", sx, sy, sc, phi)[:2]
+check("Roundness 1 on equal half widths: a circle", np.allclose(np.hypot(xs_, ys_), 0.1, atol=1e-9))
+# a panel on a box point: curved = on the offset section with the arc length kept; flat = on the tangent plane
+pt = {"axis_a": (0.0, 0.0, 0.0), "axis_s": (1.0, 0.0, 0.0), "axis_f": (0.0, 0.0, 1.0), "up": (0.0, 1.0, 0.0), "radii": (hs, hf),
+      "centre": (0.01, -0.02), "offset": 0.02, "height": 0.5, "angle": math.radians(30.0), "shape": "box", "round": rr}
+gx, gy = np.meshgrid(np.linspace(-0.25, 0.25, 41), np.linspace(-0.1, 0.1, 5))
+pattern = np.c_[gx.ravel() + 0.3, gy.ravel() + 0.4, np.zeros(gx.size)]
+P = ga.place(pattern, pt)
+lx, ly = P[:, 0] - 0.01, P[:, 2] + 0.02
+a0, L = box_arc(*[np.array([v]) for v in ga.section(shape, rs_, rf_, rc_, pt["angle"])[:2]], rs_, rf_, rc_)
+arc, _ = box_arc(lx, ly, rs_, rf_, rc_)
+walked = (arc - a0[0] + L / 2) % L - L / 2
+check("curved on a box: every point on the offset rounded rectangle", np.abs(box_sdf(lx, ly, rs_, rf_, rc_)).max() < 2e-5, "sdf %.1e m" % np.abs(box_sdf(lx, ly, rs_, rf_, rc_)).max())
+check("curved on a box: the arc from the point = the pattern x from the panel's centre, height = pattern y",
+      np.abs(walked - gx.ravel()).max() < 2e-4 and np.allclose(P[:, 1], 0.5 + gy.ravel(), atol=1e-9), "arc error %.1e m" % np.abs(walked - gx.ravel()).max())
+F = ga.place(pattern, pt, flat=True)
+n0 = np.array([*ga.section(shape, rs_, rf_, rc_, pt["angle"])[2:]])
+on = np.array([*ga.section(shape, rs_, rf_, rc_, pt["angle"])[:2]])
+check("flat on a box: the tangent plane through the point, distances kept",
+      np.abs((np.c_[F[:, 0] - 0.01, F[:, 2] + 0.02] - on) @ n0).max() < 1e-9 and np.allclose(np.linalg.norm(F - F[0], axis=1), np.linalg.norm(pattern - pattern[0], axis=1), atol=1e-9))
+check("From Point: a row follows its point's Flat / Flip, its own Off / On override",
+      ga.resolved({"flip": 2, "flat": 2}, {"flip": 1, "flat": 0}) == (True, False) and ga.resolved({"flip": 0, "flat": 1}, {"flip": 1, "flat": 0}) == (False, True)
+      and ga.resolved(ga.blank_row("x"), {}) == (False, False))
 
 if not os.path.exists(du.AVATAR):
     print("== avatar: skipped, no file at %s" % du.AVATAR)
@@ -352,6 +422,114 @@ else:
     check("Reset 3D Arrangement (All)", np.allclose(simP(), arrP, atol=1e-5))
     sim.parm("shape_kept").set(None)
     check("Reset 3D Arrangement of a garment never simulated: nothing to do", ga.reset_3d(node, ["front"]) == [(sim, None)])
+
+    # ---- Garment Avatar: point Flat / Flip that rows follow, box volumes, symmetric points, Delete Bounding Volume
+    av = hou.node(t["body"])
+    check("Garment Avatar has its viewer state", av.type().definition().sections()["DefaultState"].contents() == "garment_avatar_edit")
+    pts = {p["name"]: i for i, p in enumerate(ga.points_of(av), 1)}
+    ga.arrange(node, "front", "Body_Waist_Front")
+    i = ga.row_of(node, "front")
+    check("a new row follows its point (From Point)", node.evalParm("flip%d" % i) == ga.FROM_POINT and node.evalParm("flat%d" % i) == ga.FROM_POINT)
+    curved, out_c = P_of(node.geometry(), "front"), outer(node.geometry(), "front")
+    av.parm("pflat%d" % pts["Body_Waist_Front"]).set(1)
+    flat = P_of(node.geometry(), "front")
+    sv = np.linalg.svd(flat - flat.mean(axis=0), compute_uv=False)
+    check("point Flat: the panel on it lies flat", sv[2] < 1e-5 and np.linalg.svd(curved - curved.mean(axis=0), compute_uv=False)[2] > 1e-3, "thickness sv %.1e" % sv[2])
+    node.parm("flat%d" % i).set(0)
+    check("row Flat Off overrides the point: curved again", np.allclose(P_of(node.geometry(), "front"), curved, atol=1e-6))
+    node.parm("flat%d" % i).set(ga.FROM_POINT)
+    av.parm("pflat%d" % pts["Body_Waist_Front"]).set(0)
+    av.parm("pflip%d" % pts["Body_Waist_Front"]).set(1)
+    check("point Flip Wrap Direction: the other side faces out", outer(node.geometry(), "front") @ out_c < -0.9)
+    check("Flip Wrap Direction in the viewport turns it back (the row's own value)", ga.flip_wrap(node, "front") is False and node.evalParm("flip%d" % i) == 0
+          and outer(node.geometry(), "front") @ out_c > 0.9)
+    av.parm("pflip%d" % pts["Body_Waist_Front"]).set(0)
+    node.parm("flip%d" % i).set(ga.FROM_POINT)
+
+    # Box (Round Corner) volume: guide rings and the curved panel exactly on the rounded rectangle
+    vi = next(k for k, v in enumerate(ga.volumes_of(av), 1) if v["name"] == "Body")
+    av.parm("vshape%d" % vi).set("box"); av.parm("vround%d" % vi).set(0.5)
+    ga.fit_to_avatar(av)
+    vol = ga.volumes_of(av)[vi - 1]
+    gp = ga.read_points(av.geometry(1))["Body_Waist_Front"]
+    a, s_, f_ = (np.array(gp[k]) for k in ("axis_a", "axis_s", "axis_f"))
+    shape, rs_, rf_, rc_ = ga.offset_section(vol, 0.0)
+    rings = np.array([[v.point().position() for v in pr.vertices()] for pr in av.geometry(1).prims() if pr.attribValue("volume") == "Body" and pr.numVertices() > 2])
+    R = rings.reshape(-1, 3) - a
+    check("box volume: the guide rings lie on the rounded rectangle", shape == "box" and np.abs(box_sdf(R @ s_ - vol["centre"][0], R @ f_ - vol["centre"][1], rs_, rf_, rc_)).max() < 1e-5,
+          "sdf %.1e m, half widths %.3f %.3f, corner %.3f" % (np.abs(box_sdf(R @ s_ - vol["centre"][0], R @ f_ - vol["centre"][1], rs_, rf_, rc_)).max(), rs_, rf_, rc_))
+    skin = np.array(av.geometry(0).pointFloatAttribValues("P"), dtype=float).reshape(-1, 3) - a
+    up = np.array(gp["up"])
+    band = (np.abs(skin @ up - gp["height"]) < 0.02) & (np.abs(skin @ s_ - vol["centre"][0]) < rs_ + 0.03)
+    inside = box_sdf(skin[band] @ s_ - vol["centre"][0], skin[band] @ f_ - vol["centre"][1], rs_, rf_, rc_) <= 1e-4
+    check("Fit to Avatar fits the box around the skin at the waist", band.sum() > 50 and inside.mean() > 0.95, "%d of %d skin points inside" % (inside.sum(), band.sum()))
+    _, ors, orf, orc = ga.offset_section(vol, gp["offset"])
+    Pf = P_of(node.geometry(), "front") - a
+    lx, ly = Pf @ s_ - vol["centre"][0], Pf @ f_ - vol["centre"][1]
+    Q = node.geometry().pointFloatAttribValues("pattern")
+    Q = np.array(Q, dtype=float).reshape(-1, 3)[points_of(node.geometry(), "front")]
+    cq = (Q.min(axis=0) + Q.max(axis=0)) / 2
+    arc, L = box_arc(lx, ly, ors, orf, orc)
+    sh = node.evalParmTuple("shift%d" % i)
+    check("a panel on a box point wraps the rounded rectangle exactly: on it, arc length = pattern x",
+          np.abs(box_sdf(lx, ly, ors, orf, orc)).max() < 1e-4 and np.abs(arc - (Q[:, 0] - cq[0] + sh[0])).max() < 1e-3,
+          "sdf %.1e m, arc error %.1e m" % (np.abs(box_sdf(lx, ly, ors, orf, orc)).max(), np.abs(arc - (Q[:, 0] - cq[0] + sh[0])).max()))
+    av.parm("vshape%d" % vi).set("cylinder")
+    ga.fit_to_avatar(av)
+
+    # symmetric points by side names
+    ga.add_point(av, "Arm_L_Test", "Arm_L", 40.0, 0.3, 0.025, flat=True)
+    check("Mirror Point: the right partner on Arm_R, angle mirrored", ga.mirror_point(av, "Arm_L_Test") == "Arm_R_Test")
+    byname = {p["name"]: p for p in ga.points_of(av)}
+    r = byname.get("Arm_R_Test", {})
+    check("partner: Arm_R, -angle, same height / offset / Flat", r.get("volume") == "Arm_R" and r.get("angle") == -40.0 and r.get("height") == 0.3
+          and abs(r.get("offset", 0) - 0.025) < 1e-9 and r.get("flat") == 1, str(r))
+    at = {pt.attribValue("name"): np.array(pt.position()) for pt in av.geometry(1).points() if pt.attribValue("name")}
+    check("the partner is the mirror image across the avatar (x -> -x)", np.allclose(at["Arm_L_Test"] * (-1, 1, 1), at["Arm_R_Test"], atol=0.02),
+          "%s vs %s" % (np.round(at["Arm_L_Test"], 3), np.round(at["Arm_R_Test"], 3)))
+    av.parm("pangle%d" % next(k for k, p in enumerate(ga.points_of(av), 1) if p["name"] == "Arm_L_Test")).set(-10.0)
+    n_before = av.evalParm("points")
+    done = ga.sync_symmetric_points(av, "L")
+    byname = {p["name"]: p for p in ga.points_of(av)}
+    check("Sync Symmetric Points updates partners, adds none twice", ("Arm_L_Test", "Arm_R_Test") in done and byname["Arm_R_Test"]["angle"] == 10.0
+          and av.evalParm("points") == n_before, "%d synced" % len(done))
+    check("a point without a side has no partner", ga.mirror_point(av, "Body_Waist_Front") is None)
+
+    # Delete Bounding Volume: the volume and its points, one undo step; in the viewer state: click a volume, Delete
+    import garment_avatar_edit
+
+    class Pointer(Event):                               # an event whose pointer is where its ray starts (the front view's mapToScreen)
+        def device(self):
+            return type("D", (), {"keyString": lambda _: self.dev.key, "isShiftKey": lambda _: False})()
+
+    garment_avatar_edit.hou = Hou()
+    est = garment_avatar_edit.State(garment_avatar_edit.NAME, Viewer())
+    est.onEnter({"node": av})
+    on_arm = [p for p in ga.points_of(av) if p["volume"] == "Arm_R"]
+    ring = [pr for pr in av.geometry(1).prims() if pr.attribValue("volume") == "Arm_R"][0]
+    p0 = np.array(ring.vertices()[5].point().position())
+    est.onMouseEvent({"ui_event": Pointer(hou.uiEventReason.Located, tuple(p0 + (0.0, 0.0, 3.0)), (0, 0, -1))})
+    check("state: moving over a volume lights it", est.hover is not None and est.hover[0] == "Arm_R", str(est.hover))
+    est.onMouseEvent({"ui_event": Pointer(hou.uiEventReason.Start, tuple(p0 + (0.0, 0.0, 3.0)), (0, 0, -1))})
+    check("state: click selects the volume (and the node's Volume)", est.selected == "Arm_R" and av.evalParm("selvolume") == "Arm_R")
+    ga.arrange(node, "sleeve_r", "Arm_R_Top")
+    nv, npts = av.evalParm("volumes"), av.evalParm("points")
+    est.onKeyEvent({"ui_event": Event(key="Del")})
+    left = ga.points_of(av)
+    check("state: Delete deletes the volume and its arrangement points", av.evalParm("volumes") == nv - 1 and "Arm_R" not in [v["name"] for v in ga.volumes_of(av)]
+          and av.evalParm("points") == npts - len(on_arm) and not any(p["volume"] == "Arm_R" for p in left) and len(on_arm) >= 4,
+          "%d points gone" % (npts - av.evalParm("points")))
+    check("the guide has no Arm_R points or lines", not any(pt.attribValue("volume") == "Arm_R" for pt in av.geometry(1).points())
+          and not any(pr.attribValue("volume") == "Arm_R" for pr in av.geometry(1).prims()))
+    node.cook(force=True)
+    check("Garment Arrange warns about the sleeve on a deleted point", any("Arm_R_Top" in w for w in node.warnings()), str(node.warnings()))
+    hou.undos.performUndo()
+    check("one undo brings the volume and its points back", av.evalParm("volumes") == nv and av.evalParm("points") == npts
+          and [p["name"] for p in ga.points_of(av) if p["volume"] == "Arm_R"] == [p["name"] for p in on_arm])
+    av.parm("selvolume").set("Arm_R")
+    av.parm("delvolume").pressButton()
+    check("Delete Bounding Volume button", "Arm_R" not in [v["name"] for v in ga.volumes_of(av)] and av.evalParm("selvolume") == "")
+    hou.undos.performUndo()
 
 print("%d checks failed: %s" % (len(failed), ", ".join(failed)) if failed else "all checks passed")
 sys.exit(1 if failed else 0)

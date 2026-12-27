@@ -1,0 +1,221 @@
+Cloth Against Cloth on the ground: why the dropped garment never rested, and what fixed it (2026-12-27).
+Raw solver logs of the variants follow this summary (zj_self_jitter.py output: "== label [variant] (wall s)").
+
+Symptom (zc_ground.out "cloth against cloth", tests/test_drape.py ground): the starter garment (1,209 points, 56 seam
+pairs) dropped onto a ground plane with Cloth Against Cloth on kept its largest point motion at 5 - 7 mm a frame and
+never rested.  Off, it rested.
+
+Approaches, in order, with what was measured:
+ 1. Newton's contact kinds (vertex-face, edge-edge, edge-face off one at a time): the motion stayed with any of them
+    on (not saved).  Cause found: Newton excludes only primitives that share a point index; velvet's
+    panels are not welded (a seam is a pair of points pulled together), so the faces and edges on both sides of every
+    seam were contacts of each other and pushed the seam open by the thickness while the seam spring closed it.
+ 2. Weld exclusion (garment_contact `weld`: the sewn group counts as one point): 1.8 - 3.5 mm a frame, still no rest.
+ 3. Own kernels with the contact's off-diagonal Hessian blocks in the PCG product (contact_mul): in a stack of
+    layers both sides had each moved the whole depth (only diagonal blocks), the contact let go and gravity brought
+    them back.  Less motion, still no rest.
+ 4. Cloth-cloth friction (the fabric Friction on the vertex-face contacts, regularized at 1e-4 or 1e-2 m/s, stiffness
+    capped at the contact's): kept the garment moving 0.6 - 2.6 mm a frame for good.  Removed (as in Newton's own
+    cloth-cloth contact): the same garment came to rest.
+ 5. Vertex-face with the projection on the face's plane: a vertex beside a fold of another layer was in no contact,
+    crept in, caught, dropped 2 mm and came back in a 13 frame cycle.  Closest point (triangle_closest_point: face,
+    edge or corner) and pushing to the side of x_prev: cycle gone.
+ 6. Edge through face: Newton pushes k x 2 thickness while through and nothing once out (switched every few frames).
+    A push growing from 0 with how far through, off-diagonal blocks, faces one pattern edge apart not untangled, and
+    vertex-face / edge-edge contacts left out between the points of a tangle.
+ 7. MARGIN 0.5 (Hessian from 1.5 x the thickness, no force until the thickness) and DAMPING 1: the stiffness no
+    longer came and went at the contact's edge between iterations.
+ 8. PUSH_SPEED 1 m/s (deep points pushed out of body/ground at most this fast): without it the garment, dropped into
+    the ground, was thrown about 9 m up.
+ With 1 - 8 (zj_final1 runs below): launch rested at 506 frames (8 tangles), but about 9 of 12 runs rested.
+
+Later fixes (this commit), measured with tests/test_sim_fabric.py self and layers:
+ 9. Body friction at the first nonlinear iteration (Newton's acts only on the substep's slip, 0 there).  Without
+    any, a square on a 20 degree slope with static friction 0.6 crept 1.7 mm/s (2.9e-5 m a frame) for good.  Now:
+    stick if the pull (the other forces, inertia included) is within the static cone, else kinetic against it, and
+    kinetic against the last substep's velocity for a point that slid faster than STRIBECK (blended in up to
+    2 x STRIBECK).  Friction off while new seams close (test_drape ellipsoid: 46 points inside with friction on
+    during closing).  Push-out limit (PUSH_SPEED) for points not moving in, blended out over 0 - 0.01 m/s inward.
+    Variants measured on two fixtures, the starter on test_drape's ellipsoid and on test_sew_gizmo's flat body
+    (radii 0.19, 0.4, 0.04; 1,500 frames, rest = no point faster than 1.2 mm/s for 30 frames; "inside" = points
+    inside the body; the old Newton-contact solver: flat body rested in 1,065 - 1,401 frames, 13 inside):
+      velocity switch at STRIBECK + limit switched by inward velocity: ellipsoid rest 333, 0 inside; flat 0 of 2
+        rested (swinging 0.1 - 0.2 mm a frame), 9 inside
+      no velocity branch + switched limit: flat 6 of 7 rested, 9 inside; ellipsoid 0 of 2 rested (3 - 5e-5 m a frame)
+      no velocity branch + limit always (from the Skin Offset): flat rests; ellipsoid 13 - 14 inside
+      no velocity branch + limit only below the body surface, never switched: both rest (flat 5 of 5), ellipsoid 0
+        inside, but the flat body 99 - 145 inside: the closing seams pulled the side seams through its 8 cm
+      no limit at all: flat 99 inside; no stick at all (Newton's form): flat 12 - 13 inside but the slope creep back
+      final (velocity branch blended, limit blended): ellipsoid rest 252 - 253 (3 of 3), 0 inside; flat 8 - 9 inside,
+        rested in 3 of 7 runs within 1,500 frames (456 - 779 frames), the others still moving 0.04 - 0.2 mm a frame
+        (a free fold of the back panel, not in contact).  The flat body is not solved: see test_sew_gizmo's result.
+10. Points of one panel closer than the contact's reach in the flat pattern are not contacts: 4 mm a side on a
+    10 mm grid pushed the panel apart within itself (upper square 219 mm wide instead of 200).
+11. Damping only within the thickness: damped from the reach on, a layer hovered (sank slower than the 1.2 mm/s rest
+    speed): two squares rested 3.3 mm apart for 1.5 + 1.5 mm and 7.4 mm for 1.5 + 4 mm; now 3.0 and 5.5 mm.
+
+Result with all of the above (test_sim_fabric self, 2026-12-27, final code):
+  launched from 30 cm onto the ground: at rest after 415 frames, seams closed (0.0000 m), lowest point 2.0 mm over
+    the ground, 5 edges through faces of the same panel (crumples tighter than the 1.5 mm x 2 thickness allows; the
+    count varied 2 - 13 between runs and code versions this session)
+  gently (groundheight -0.05): at rest after 337 frames, seams closed, 6 edges through faces (6 - 19 between runs;
+    same-panel crumples, 0.15 - 0.21 m from the seams where traced)
+  stage-1 T-shirt on the avatar skin (Body_base, Body): at rest after 182 frames, seams closed, 0 points inside,
+    stretch 1.11, nearest 2.0 mm, 0 edges through faces
+  test_drape (final code): ellipsoid at rest 252 frames, 0 inside; ground 317; T-shirt 613; T-shirt Skin Offset 12 mm
+    481; all seams closed, 0 inside
+  Remaining: the crumple tangles of the dropped starter are not undone (they rest tangled).
+
+== selfcollide [] (33.5 s)
+solver ready: generation 0, 1209 points, device cuda:0
+generation 0 frame 60, last 300 frames 20.3 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.07, y 9.716..10.218, moved 1.8e-02 m
+generation 0 frame 120, last 300 frames 20.1 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.06, y 6.834..7.331, moved 9.0e-02 m
+generation 0 frame 180, last 300 frames 18.5 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.06, y 0.292..0.790, moved 1.2e-01 m
+generation 0 frame 240, last 300 frames 20.5 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.36, y 0.301..0.420, moved 1.4e-02 m
+generation 0 frame 300, last 300 frames 23.1 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.38, y 0.302..0.414, moved 6.1e-03 m
+generation 0 frame 360, last 300 frames 23.3 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.19, y 0.302..0.415, moved 1.7e-03 m
+generation 0 frame 420, last 300 frames 23.4 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.13, y 0.302..0.411, moved 1.7e-04 m
+generation 0 frame 480, last 300 frames 23.5 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.13, y 0.302..0.410, moved 9.6e-05 m
+generation 0 frame 540, last 300 frames 23.5 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.14, y 0.302..0.410, moved 2.1e-03 m
+generation 0 frame 600, last 300 frames 23.4 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.14, y 0.302..0.410, moved 1.8e-03 m
+generation 0 frame 660, last 300 frames 23.4 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.14, y 0.302..0.410, moved 1.2e-03 m
+generation 0 frame 720, last 300 frames 23.4 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.14, y 0.302..0.410, moved 1.2e-03 m
+generation 0 frame 780, last 300 frames 23.4 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.14, y 0.302..0.410, moved 1.9e-03 m
+generation 0 frame 840, last 300 frames 23.4 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.14, y 0.302..0.411, moved 1.9e-03 m
+generation 0 frame 900, last 300 frames 23.4 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.14, y 0.302..0.410, moved 8.6e-04 m
+generation 0 ended after 31.4 s: at rest
+solver ended (at rest): 944 frames in 31.4 s = 30.1 frames/s, step median 23.4 ms
+== gentle [@groundheight:-0.05] (37.3 s)
+solver ready: generation 0, 1209 points, device cuda:0
+generation 0 frame 60, last 300 frames 24.8 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.15, y -0.048..0.092, moved 1.5e-03 m
+generation 0 frame 120, last 300 frames 25.1 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.17, y -0.049..0.087, moved 1.7e-03 m
+generation 0 frame 180, last 300 frames 25.0 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.17, y -0.048..0.087, moved 2.1e-03 m
+generation 0 frame 240, last 300 frames 25.1 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.16, y -0.048..0.086, moved 3.6e-03 m
+generation 0 frame 300, last 300 frames 25.0 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.17, y -0.048..0.087, moved 3.3e-03 m
+generation 0 frame 360, last 300 frames 25.0 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.17, y -0.048..0.086, moved 1.8e-03 m
+generation 0 frame 420, last 300 frames 24.9 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.19, y -0.049..0.086, moved 4.0e-03 m
+generation 0 frame 480, last 300 frames 24.9 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.17, y -0.048..0.086, moved 1.8e-03 m
+generation 0 frame 540, last 300 frames 24.9 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.16, y -0.048..0.087, moved 2.7e-03 m
+generation 0 frame 600, last 300 frames 24.9 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.17, y -0.049..0.089, moved 2.5e-03 m
+generation 0 frame 660, last 300 frames 24.9 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.17, y -0.048..0.086, moved 3.7e-03 m
+generation 0 frame 720, last 300 frames 25.0 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.19, y -0.049..0.086, moved 4.0e-03 m
+generation 0 frame 780, last 300 frames 25.0 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.19, y -0.048..0.086, moved 5.7e-03 m
+generation 0 frame 840, last 300 frames 25.0 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.15, y -0.048..0.086, moved 4.7e-03 m
+generation 0 frame 900, last 300 frames 25.0 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.16, y -0.048..0.087, moved 2.3e-03 m
+generation 0 frame 960, last 300 frames 25.0 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.16, y -0.049..0.088, moved 4.2e-03 m
+generation 0 frame 1020, last 300 frames 25.0 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.17, y -0.048..0.087, moved 5.8e-03 m
+generation 0 frame 1080, last 300 frames 25.0 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.15, y -0.048..0.086, moved 1.5e-03 m
+generation 0 frame 1140, last 300 frames 25.0 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.18, y -0.048..0.086, moved 1.5e-03 m
+generation 0 frame 1200, last 300 frames 25.0 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.19, y -0.048..0.087, moved 2.9e-03 m
+generation 0 ended after 35.1 s: frame limit
+solver ended (frame limit): 1200 frames in 35.1 s = 34.1 frames/s, step median 25.0 ms
+== noself [@selfcollide:0] (14.0 s)
+solver ready: generation 0, 1209 points, device cuda:0
+generation 0 frame 60, last 300 frames 8.2 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.07, y 0.003..0.069, moved 4.6e-04 m
+generation 0 frame 120, last 300 frames 8.2 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.06, y 0.003..0.069, moved 1.9e-04 m
+generation 0 frame 180, last 300 frames 8.2 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.06, y 0.003..0.068, moved 1.7e-04 m
+generation 0 frame 240, last 300 frames 8.2 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.06, y 0.003..0.068, moved 1.2e-04 m
+generation 0 frame 300, last 300 frames 8.2 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.06, y 0.003..0.067, moved 2.0e-04 m
+generation 0 frame 360, last 300 frames 8.2 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.06, y 0.003..0.067, moved 6.7e-05 m
+generation 0 frame 420, last 300 frames 8.2 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.06, y 0.003..0.066, moved 3.6e-05 m
+generation 0 frame 480, last 300 frames 8.2 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.06, y 0.003..0.066, moved 2.8e-05 m
+generation 0 frame 540, last 300 frames 8.2 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.06, y 0.003..0.066, moved 5.6e-05 m
+generation 0 ended after 11.9 s: at rest
+solver ended (at rest): 598 frames in 11.9 s = 50.2 frames/s, step median 8.2 ms
+== launch_a [] (28.7 s)
+   CUDA Toolkit 13.4, Driver 13.3
+   Devices:
+     "cpu"      : "AMD64 Family 23 Model 113 Stepping 0, AuthenticAMD"
+     "cuda:0"   : "NVIDIA GeForce RTX 3080 Ti" (12 GiB, sm_86, mempool enabled)
+   Kernel cache:
+     \\?\C:\Users\Luria\AppData\Local\NVIDIA\warp\Cache\1.19.0
+    Module newton._src.solvers.style3d.builder 134f15a load on device 'cpu' took 0.71 ms  (cached)
+    Module newton._src.solvers.style3d.builder 07940fa load on device 'cuda:0' took 1.18 ms  (cached)
+solver ready: generation 0, 1209 points, device cuda:0
+generation 0 frame 60, last 300 frames 30.6 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.09, y 0.302..0.412, moved 1.5e-03 m
+generation 0 frame 120, last 300 frames 32.0 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.08, y 0.302..0.413, moved 1.7e-04 m
+generation 0 frame 180, last 300 frames 32.0 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.08, y 0.302..0.413, moved 1.1e-04 m
+generation 0 frame 240, last 300 frames 32.0 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.08, y 0.302..0.413, moved 1.1e-04 m
+generation 0 frame 300, last 300 frames 31.9 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.08, y 0.302..0.413, moved 3.0e-05 m
+generation 0 frame 360, last 300 frames 32.0 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.08, y 0.302..0.413, moved 3.7e-04 m
+generation 0 frame 420, last 300 frames 31.9 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.08, y 0.302..0.413, moved 1.4e-04 m
+generation 0 frame 480, last 300 frames 31.7 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.08, y 0.302..0.413, moved 1.9e-05 m
+generation 0 ended after 26.5 s: at rest
+solver ended (at rest): 506 frames in 26.5 s = 19.1 frames/s, step median 32.0 ms
+last frame: tangles 8, seam gap 0.0000 m
+== launch_b [] (15.4 s)
+   CUDA Toolkit 13.4, Driver 13.3
+   Devices:
+     "cpu"      : "AMD64 Family 23 Model 113 Stepping 0, AuthenticAMD"
+     "cuda:0"   : "NVIDIA GeForce RTX 3080 Ti" (12 GiB, sm_86, mempool enabled)
+   Kernel cache:
+     \\?\C:\Users\Luria\AppData\Local\NVIDIA\warp\Cache\1.19.0
+    Module newton._src.solvers.style3d.builder 134f15a load on device 'cpu' took 0.59 ms  (cached)
+    Module newton._src.solvers.style3d.builder 07940fa load on device 'cuda:0' took 1.00 ms  (cached)
+solver ready: generation 0, 1209 points, device cuda:0
+generation 0 frame 60, last 300 frames 31.4 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.11, y 0.302..0.414, moved 1.7e-03 m
+generation 0 frame 120, last 300 frames 32.8 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.09, y 0.302..0.414, moved 1.9e-04 m
+generation 0 frame 180, last 300 frames 32.9 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.09, y 0.302..0.414, moved 2.3e-04 m
+generation 0 frame 240, last 300 frames 32.8 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.09, y 0.302..0.414, moved 2.9e-05 m
+generation 0 frame 300, last 300 frames 32.7 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.09, y 0.302..0.414, moved 1.3e-05 m
+generation 0 ended after 13.3 s: at rest
+solver ended (at rest): 327 frames in 13.3 s = 24.6 frames/s, step median 32.8 ms
+last frame: tangles 6, seam gap 0.0000 m
+== gentle_a [@groundheight:-0.05] (20.1 s)
+   CUDA Toolkit 13.4, Driver 13.3
+   Devices:
+     "cpu"      : "AMD64 Family 23 Model 113 Stepping 0, AuthenticAMD"
+     "cuda:0"   : "NVIDIA GeForce RTX 3080 Ti" (12 GiB, sm_86, mempool enabled)
+   Kernel cache:
+     \\?\C:\Users\Luria\AppData\Local\NVIDIA\warp\Cache\1.19.0
+    Module newton._src.solvers.style3d.builder 134f15a load on device 'cpu' took 0.55 ms  (cached)
+    Module newton._src.solvers.style3d.builder 07940fa load on device 'cuda:0' took 1.09 ms  (cached)
+solver ready: generation 0, 1209 points, device cuda:0
+generation 0 frame 60, last 300 frames 32.9 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.20, y -0.048..0.097, moved 9.9e-04 m
+generation 0 frame 120, last 300 frames 33.6 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.21, y -0.048..0.078, moved 6.3e-04 m
+generation 0 frame 180, last 300 frames 34.4 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.17, y -0.048..0.072, moved 9.6e-04 m
+generation 0 frame 240, last 300 frames 34.7 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.17, y -0.048..0.070, moved 3.2e-04 m
+generation 0 frame 300, last 300 frames 34.7 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.17, y -0.048..0.071, moved 5.1e-05 m
+generation 0 frame 360, last 300 frames 35.0 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.16, y -0.048..0.071, moved 3.7e-04 m
+generation 0 frame 420, last 300 frames 35.0 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.16, y -0.048..0.071, moved 1.6e-05 m
+generation 0 ended after 18.0 s: at rest
+solver ended (at rest): 432 frames in 18.0 s = 24.0 frames/s, step median 34.7 ms
+last frame: tangles 12, seam gap 0.0000 m
+== gentle_b [@groundheight:-0.05] (60.7 s)
+   CUDA Toolkit 13.4, Driver 13.3
+   Devices:
+     "cpu"      : "AMD64 Family 23 Model 113 Stepping 0, AuthenticAMD"
+     "cuda:0"   : "NVIDIA GeForce RTX 3080 Ti" (12 GiB, sm_86, mempool enabled)
+   Kernel cache:
+     \\?\C:\Users\Luria\AppData\Local\NVIDIA\warp\Cache\1.19.0
+    Module newton._src.solvers.style3d.builder 134f15a load on device 'cpu' took 0.57 ms  (cached)
+    Module newton._src.solvers.style3d.builder 07940fa load on device 'cuda:0' took 1.15 ms  (cached)
+solver ready: generation 0, 1209 points, device cuda:0
+generation 0 frame 60, last 300 frames 32.8 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.11, y -0.048..0.096, moved 3.0e-03 m
+generation 0 frame 120, last 300 frames 33.7 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.11, y -0.048..0.076, moved 7.8e-04 m
+generation 0 frame 180, last 300 frames 33.8 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.10, y -0.048..0.075, moved 1.5e-04 m
+generation 0 frame 240, last 300 frames 34.1 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.10, y -0.048..0.072, moved 1.2e-03 m
+generation 0 frame 300, last 300 frames 34.1 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.10, y -0.048..0.070, moved 2.2e-04 m
+generation 0 frame 360, last 300 frames 34.3 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.11, y -0.048..0.069, moved 1.9e-04 m
+generation 0 frame 420, last 300 frames 34.3 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.10, y -0.048..0.068, moved 6.0e-05 m
+generation 0 frame 480, last 300 frames 34.4 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.10, y -0.048..0.068, moved 2.0e-04 m
+generation 0 frame 540, last 300 frames 34.5 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.09, y -0.048..0.067, moved 3.3e-05 m
+generation 0 frame 600, last 300 frames 34.5 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.10, y -0.048..0.068, moved 7.5e-04 m
+generation 0 frame 660, last 300 frames 34.5 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.09, y -0.048..0.068, moved 5.2e-05 m
+generation 0 frame 720, last 300 frames 34.5 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.09, y -0.048..0.067, moved 1.2e-04 m
+generation 0 frame 780, last 300 frames 34.4 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.09, y -0.048..0.067, moved 3.7e-04 m
+generation 0 frame 840, last 300 frames 34.3 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.09, y -0.048..0.067, moved 1.9e-03 m
+generation 0 frame 900, last 300 frames 34.2 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.09, y -0.048..0.067, moved 1.4e-04 m
+generation 0 frame 960, last 300 frames 34.3 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.09, y -0.048..0.066, moved 4.2e-04 m
+generation 0 frame 1020, last 300 frames 34.4 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.09, y -0.048..0.066, moved 3.8e-04 m
+generation 0 frame 1080, last 300 frames 34.4 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.09, y -0.048..0.066, moved 1.3e-04 m
+generation 0 frame 1140, last 300 frames 34.4 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.09, y -0.048..0.065, moved 1.1e-04 m
+generation 0 frame 1200, last 300 frames 34.4 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.09, y -0.048..0.065, moved 1.7e-04 m
+generation 0 frame 1260, last 300 frames 34.3 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.09, y -0.048..0.065, moved 3.1e-04 m
+generation 0 frame 1320, last 300 frames 34.1 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.09, y -0.048..0.065, moved 1.9e-04 m
+generation 0 frame 1380, last 300 frames 34.1 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.09, y -0.048..0.065, moved 3.2e-04 m
+generation 0 frame 1440, last 300 frames 34.1 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.09, y -0.048..0.065, moved 8.1e-05 m
+generation 0 frame 1500, last 300 frames 34.1 ms median, 0 grabbed, 56 seam pairs (widest 0.0000 m), edge max 1.09, y -0.048..0.065, moved 4.9e-04 m
+generation 0 ended after 58.6 s: frame limit
+solver ended (frame limit): 1500 frames in 58.6 s = 25.6 frames/s, step median 34.3 ms
+last frame: tangles 10, seam gap 0.0000 m

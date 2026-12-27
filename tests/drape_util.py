@@ -32,21 +32,31 @@ def avatar_skin(parent):
     return skin
 
 
-def solve_until_rest(sim, idle=60, on_line=None, trace=False):
+def solve_until_rest(sim, idle=60, on_line=None, trace=False, frames=0):
     """-> (info of _gather, positions (N,3) of the last frame, hdr of that frame, the solver's last line).
     on_line(line, prefix, ctl): called with each line the solver prints, as it prints it; it may send requests to
     the running solver (garment_link.write_reset, garment_link.send).  trace: the solver prints a line for every
-    frame in which points are grabbed."""
+    frame in which points are grabbed.  frames: the solver ends after this many frames if the cloth has not rested
+    by then (0: no limit but idle)."""
     info = gs._gather(sim.node("start_from_last").geometry(), sim.node("body_triangles").geometry(), sim)
+    r = run(info, idle, on_line, trace, frames)
+    return info, r["P"], r["hdr"], r["ended"]
+
+
+def run(info, idle=60, on_line=None, trace=False, frames=0, every=0):
+    """Run the solver process on a model (the dict _gather gives, or one made up with the same keys) until it rests,
+    ends after `frames`, or has no heartbeat for `idle` s.  every: it prints its progress line every this many frames.
+    -> {"P": last frame (N,3), "hdr": its header, "ended": the solver's last line, "ready": its "solver ready" line,
+    "out": everything it printed}."""
     prefix = os.path.join(tempfile.mkdtemp(prefix="velvet_drape_"), "s").replace("\\", "/")
-    np.savez(prefix + "_0.npz", vertices=info["P"], indices=info["tris"], panel_verts=info["uv"], panel_indices=info["tris"],
-             body_vertices=info["bodyP"], body_indices=info["bodytris"], **info["settings"])
+    gs.write_model(prefix + "_0.npz", info)
     ctl, tgt, sew = gl.control(prefix, create=True)
     gl.write_sew(sew, info["pairs"], 0)
     gl.write_generation(ctl, 0)
     ctl.flush(); sew.flush()
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith("PYTHON")}   # as garment_shape.start
-    cmd = [gs.python_exe(), gl.__file__, prefix, "--until-rest", "--idle", str(idle)] + (["--trace"] if trace else [])
+    cmd = [gs.python_exe(), gl.__file__, prefix, "--until-rest", "--idle", str(idle)] + (["--trace"] if trace else []) + (["--frames", str(frames)] if frames else []) \
+        + (["--every", str(every)] if every else [])
     if on_line is None:
         run = subprocess.run(cmd, env=env, capture_output=True, text=True, creationflags=subprocess.CREATE_NO_WINDOW)
         out = run.stdout + run.stderr
@@ -61,7 +71,8 @@ def solve_until_rest(sim, idle=60, on_line=None, trace=False):
     lines = [l for l in out.splitlines() if l.startswith("solver ended")] or [out.strip()[-400:]]
     hdr = np.fromfile(prefix + "_0.hdr", dtype=np.int32) if os.path.exists(prefix + "_0.hdr") else np.zeros(gl.HDR, dtype=np.int32)
     P = np.fromfile(prefix + "_0.pos", dtype=np.float32).reshape(-1, 3) if os.path.exists(prefix + "_0.pos") else info["P"]
-    return info, P, hdr, lines[0]
+    ready = [l for l in out.splitlines() if l.startswith("solver ready")]
+    return {"P": P, "hdr": hdr, "ended": lines[0], "ready": ready[0] if ready else "", "out": out}
 
 
 def signed_distance(P, body):
@@ -87,3 +98,39 @@ def measure(info, P, body):
     return {"gap": float(np.linalg.norm(P[pairs[:, 0]] - P[pairs[:, 1]], axis=1).max()) if len(pairs) else 0.0,
             "stretch": float((np.linalg.norm(P[tris] - P[np.roll(tris, 1, axis=1)], axis=2) / np.maximum(rest, 1e-9)).max()),
             "inside": int((sd < -0.001).sum()), "deepest": float(max(0.0, -sd.min())), "nearest": float(sd.min()), "moved": float(np.linalg.norm(P - info["P"], axis=1).max())}
+
+
+def intersections(P, info):
+    """Edges of the garment that go through one of its faces (a tangle), counted as garment_contact.ef_untangle finds
+    them: points sewn together count as one point, and a face that shares a point with the edge is skipped."""
+    tris, pairs, n = info["tris"], info["pairs"], len(P)
+    root = np.arange(n)
+
+    def find(i):
+        while root[i] != i:
+            i = root[i]
+        return i
+    for a, b in pairs:
+        ra, rb = find(a), find(b)
+        root[max(ra, rb)] = min(ra, rb)
+    root = np.array([find(i) for i in range(n)])
+    edges = np.unique(np.sort(np.concatenate([tris[:, [0, 1]], tris[:, [1, 2]], tris[:, [2, 0]]]), axis=1), axis=0)
+    A, B, C = P[tris[:, 0]], P[tris[:, 1]], P[tris[:, 2]]
+    N = np.cross(B - A, C - B)
+    ln = np.linalg.norm(N, axis=1)
+    ok = ln > 1e-12
+    N[ok] /= ln[ok, None]
+    rt = root[tris]
+    count = 0
+    for a, b in edges:
+        d1, d2 = ((P[a] - A) * N).sum(1), ((P[b] - A) * N).sum(1)
+        m = ok & (d1 * d2 < 0) & ~(rt == root[a]).any(1) & ~(rt == root[b]).any(1)
+        if not m.any():
+            continue
+        t = np.nonzero(m)[0]
+        h = (P[a] * np.abs(d2[t])[:, None] + P[b] * np.abs(d1[t])[:, None]) / (np.abs(d1[t]) + np.abs(d2[t]))[:, None]
+        inside = np.ones(len(t), dtype=bool)
+        for u, v in ((A, B), (B, C), (C, A)):
+            inside &= (np.cross(v[t] - u[t], h - u[t]) * N[t]).sum(1) > 0
+        count += int(inside.sum())
+    return count

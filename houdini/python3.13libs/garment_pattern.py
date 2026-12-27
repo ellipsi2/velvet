@@ -24,6 +24,8 @@ IN, OUT = 4, 5                                        # index of the incoming / 
 STATE = "garment_pattern_edit"
 SYM, SYM_SEW, INSTANCE = 1, 2, 3                      # Linked Editing: symmetric, symmetric with sewing, instance
 LINK_KINDS = {SYM: "Symmetric Pattern", SYM_SEW: "Symmetric Pattern (with Sewing)", INSTANCE: "Instance Pattern"}
+PANEL_PROPS = ("pdist", "cthick")                     # a panel's own Particle Distance and collision thickness (m)
+PDIST_RANGE = (0.0008, 0.7)                           # MD's Particle Distance: 0.8 - 700 mm
 
 
 def handle(p, side):
@@ -47,12 +49,15 @@ def set_handle(p, side, h):
 def load(node):
     """-> (panels, nextid); a panel is {"name": str, "pts": [[x, y, kind, id(, hin, hout)], ...]} in outline order,
     and, when it is linked (MD's Linked Editing), "link": {"to": partner panel, "kind": SYM | SYM_SEW | INSTANCE,
-    "pairs": {point id: partner's point id}}."""
+    "pairs": {point id: partner's point id}}; with its own simulation properties (MD: Property Editor > Simulation
+    Properties of a pattern) "pdist": Particle Distance and "cthick": collision thickness a side, metres (not there:
+    Garment Mesh's Edge Length and Garment Sim's thickness)."""
     geo = node.parm("pattern").evalAsGeometry()
     if geo is None:
         return [], 1
     has_h = geo.findPointAttrib("hin") is not None and geo.findPointAttrib("hout") is not None
     has_link = geo.findPointAttrib("link") is not None and geo.findPrimAttrib("linkto") is not None
+    has_props = geo.findPrimAttrib("pdist") is not None and geo.findPrimAttrib("cthick") is not None
     panels = []
     for prim in geo.prims():
         pts, pairs = [], {}
@@ -69,6 +74,9 @@ def load(node):
         panel = {"name": prim.attribValue("panel"), "pts": pts}
         if has_link and prim.attribValue("linkto") and prim.attribValue("linkkind") in LINK_KINDS:
             panel["link"] = {"to": prim.attribValue("linkto"), "kind": prim.attribValue("linkkind"), "pairs": pairs}
+        for key in PANEL_PROPS if has_props else ():
+            if prim.attribValue(key) > 0.0:
+                panel[key] = prim.attribValue(key)
         panels.append(panel)
     return panels, geo.attribValue("nextid")
 
@@ -83,6 +91,8 @@ def store(node, panels, nextid):
     geo.addAttrib(hou.attribType.Prim, "panel", "")
     geo.addAttrib(hou.attribType.Prim, "linkto", "")
     geo.addAttrib(hou.attribType.Prim, "linkkind", 0)
+    for key in PANEL_PROPS:
+        geo.addAttrib(hou.attribType.Prim, key, 0.0)
     geo.addAttrib(hou.attribType.Global, "nextid", 1)
     for panel in panels:
         poly = geo.createPolygon()
@@ -99,6 +109,8 @@ def store(node, panels, nextid):
         if link:
             poly.setAttribValue("linkto", link["to"])
             poly.setAttribValue("linkkind", link["kind"])
+        for key in PANEL_PROPS:
+            poly.setAttribValue(key, float(panel.get(key) or 0.0))
     geo.setGlobalAttribValue("nextid", nextid)
     node.parm("pattern").set(geo)
 
@@ -430,6 +442,8 @@ def cook(py):
     geo.addAttrib(hou.attribType.Prim, "panel", "")
     geo.addAttrib(hou.attribType.Prim, "edge", 0)
     geo.addAttrib(hou.attribType.Prim, "edgeid", -1)
+    for key in PANEL_PROPS:                               # 0: not set (Garment Mesh / Garment Sim give it)
+        geo.addAttrib(hou.attribType.Prim, key, 0.0)
     for panel in panels:
         if len(panel["pts"]) < 3:
             continue
@@ -440,6 +454,8 @@ def cook(py):
             poly.setAttribValue("panel", panel["name"])
             poly.setAttribValue("edge", k)
             poly.setAttribValue("edgeid", eid)
+            for key in PANEL_PROPS:
+                poly.setAttribValue(key, float(panel.get(key) or 0.0))
 
 
 def _unique_name(panels, name):
@@ -1114,3 +1130,60 @@ def downstream(node, type_name="garment_sew"):
             return n
         todo.extend(n.outputs())
     return None
+
+
+# ---- a panel's simulation properties (MD: Property Editor > Simulation Properties of a pattern)
+def panel_properties(node, name):
+    """{"pdist": m or None, "cthick": m or None} of the panel `name` (None: it takes Garment Mesh's Edge Length /
+    Garment Sim's thickness)."""
+    panels, _ = load(node)
+    panel = next((p for p in panels if p["name"] == name), None)
+    if panel is None:
+        raise ValueError("no panel %r" % name)
+    return {k: panel.get(k) for k in PANEL_PROPS}
+
+
+def set_panel_properties(node, names, **values):
+    """Give the panels `names` (a name or a list) their own pdist / cthick (metres; 0 or None: back to the
+    inherited value).  Particle Distance is held to MD's 0.8 - 700 mm.  One undo step."""
+    names = [names] if isinstance(names, str) else list(names)
+    panels, nextid = load(node)
+    found = [p for p in panels if p["name"] in names]
+    if len(found) != len(set(names)):
+        raise ValueError("no panel %s" % sorted(set(names) - {p["name"] for p in found}))
+    for p in found:
+        for key, v in values.items():
+            if key not in PANEL_PROPS:
+                raise ValueError("unknown panel property %r" % key)
+            if not v or v <= 0.0:
+                p.pop(key, None)
+            else:
+                p[key] = min(max(float(v), PDIST_RANGE[0]), PDIST_RANGE[1]) if key == "pdist" else float(v)
+    with hou.undos.group("Panel Simulation Properties"):
+        store(node, panels, nextid)
+    return found
+
+
+def menu_panel_names(node):
+    """Menu of Garment Pattern's Panel (Simulation Properties): the panels' names."""
+    panels, _ = load(node)
+    return [x for p in panels for x in (p["name"], p["name"])]
+
+
+def props_to_parms(node):
+    """Panel menu callback: show the chosen panel's values (0: inherited)."""
+    name = node.evalParm("proppanel")
+    try:
+        v = panel_properties(node, name)
+    except ValueError:
+        return
+    node.parm("ppdist").set(v["pdist"] or 0.0)
+    node.parm("pcthick").set(v["cthick"] or 0.0)
+
+
+def props_from_parms(node):
+    """Particle Distance / Collision Thickness callback: store them on the chosen panel."""
+    name = node.evalParm("proppanel")
+    if name:
+        set_panel_properties(node, name, pdist=node.evalParm("ppdist"), cthick=node.evalParm("pcthick"))
+        props_to_parms(node)                               # shows the value as held to the range

@@ -337,7 +337,8 @@ class State(object):
             dot.createPoint().setPosition(self._at(self.hover[0]))
             if self.panel is not None and self.node is not None:
                 r = ga.panel_row(self.node, self.panel)
-                prev = ga.preview(self.node.geometry(), self.panel, self.points[self.hover[0]], r["flip"], r["flat"], r["shift"])
+                pt = self.points[self.hover[0]]
+                prev = ga.preview(self.node.geometry(), self.panel, pt, *ga.resolved(r, pt), shift=r["shift"])
         self.draw["selected"].setGeometry(sel)
         self.draw["preview"].setGeometry(prev)
         self.draw["hover"].setGeometry(dot)

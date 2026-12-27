@@ -31,7 +31,18 @@ int prims[] = findattribval(0, "prim", "panel", s@panel);
 i@edge = find(prims, @primnum);
 '''
 
-VEX_SEW = '''
+VEX_SPACING = '''
+// a panel's own Particle Distance (Garment Pattern: prim pdist, the largest over the panel's edges: the edges Garment
+// Cut adds have none), else Edge Length
+float spacing(int geo; string pn; float edgelen) {
+    float sp = 0;
+    if (hasprimattrib(geo, "pdist"))
+        foreach (int q; findattribval(geo, "prim", "panel", pn)) sp = max(sp, prim(geo, "pdist", q));
+    return sp > 0 ? sp : edgelen;
+}
+'''
+
+VEX_SEW = VEX_SPACING + '''
 // a seam side = the id of an edge of a Garment Pattern node (it stays on that edge when points move), or, for
 // outlines without ids, panel name + position relative to that panel's bounding box
 int ns = chi("../seams");
@@ -42,7 +53,7 @@ addprimattrib(0, "seam", -1); addprimattrib(0, "seamidx", -1); addprimattrib(0, 
 int np = nprimitives(0);
 int used[]; resize(used, np);
 for (int p = 0; p < np; p++)
-    setprimattrib(0, "segs", p, max(1, int(ceil(primintrinsic(0, "measuredperimeter", p) / edgelen - 1e-6))));
+    setprimattrib(0, "segs", p, max(1, int(ceil(primintrinsic(0, "measuredperimeter", p) / spacing(0, prim(0, "panel", p), edgelen) - 1e-6))));
 int k = 0;                                            // seams made so far: `seam` counts those, `seamidx` is the entry in Seams
 for (int i = 0; i < ns; i++) {
     int ea = chi(sprintf("../edgea%d", i + 1)), eb = chi(sprintf("../edgeb%d", i + 1));
@@ -72,7 +83,9 @@ for (int i = 0; i < ns; i++) {
     float la = primintrinsic(0, "measuredperimeter", a), lb = primintrinsic(0, "measuredperimeter", b);
     float L = max(la, lb);
     if (L > 1.5 * min(la, lb)) warning("seam %d: edge lengths %.3f and %.3f differ by more than 1.5x", i + 1, la, lb);
-    int n = max(1, int(ceil(L / edgelen - 1e-6)));
+    // both sides get the same count; panels of different Particle Distances are sewn at the finer one
+    float sp = min(spacing(0, prim(0, "panel", a), edgelen), spacing(0, prim(0, "panel", b), edgelen));
+    int n = max(1, int(ceil(L / sp - 1e-6)));
     setprimattrib(0, "seam", a, k); setprimattrib(0, "seamidx", a, i); setprimattrib(0, "seamside", a, 0); setprimattrib(0, "segs", a, n);
     setprimattrib(0, "seam", b, k); setprimattrib(0, "seamidx", b, i); setprimattrib(0, "seamside", b, 1); setprimattrib(0, "segs", b, n);
     setprimattrib(0, "rev", b, rev);
@@ -122,13 +135,18 @@ foreach (string pn; names) {
 if (cuts == 0) warning("Garment Cut: the line does not cross %s", chs("../panel") == "" ? "any panel" : "panel '" + chs("../panel") + "'");
 '''
 
-VEX_RESAMPLE = '''
-// every edge becomes a polyline with exactly `segs` segments (both sides of a seam get the same count)
+VEX_RESAMPLE = VEX_SPACING + '''
+// every edge becomes a polyline with exactly `segs` segments (both sides of a seam get the same count); each keeps its
+// panel's spacing (Particle Distance, else Edge Length: the triangle size inside the panel) and collision thickness
 if (!hasprimattrib(0, "panel") || !hasprimattrib(0, "edge")) { error("Garment Mesh: connect the output of Garment Pattern or Garment Sew"); return; }
-int has_segs = hasprimattrib(0, "segs"), has_seam = hasprimattrib(0, "seam");
+int has_segs = hasprimattrib(0, "segs"), has_seam = hasprimattrib(0, "seam"), has_ct = hasprimattrib(0, "cthick");
 float edgelen = chf("../edgelen");
+addprimattrib(0, "spacing", 0.0); addprimattrib(0, "cthick", 0.0);
 int np = nprimitives(0);
 for (int p = 0; p < np; p++) {
+    string pn = prim(0, "panel", p);
+    float sp = spacing(0, pn, edgelen), ct = 0;
+    if (has_ct) foreach (int r; findattribval(0, "prim", "panel", pn)) ct = max(ct, prim(0, "cthick", r));
     int rev = prim(0, "rev", p);
     int vt[] = primvertices(0, p); int M = len(vt) - 1;
     vector pos[]; float cum[]; resize(pos, M + 1); resize(cum, M + 1);
@@ -136,7 +154,7 @@ for (int p = 0; p < np; p++) {
         pos[k] = point(0, "P", vertexpoint(0, vt[k]));
         cum[k] = k == 0 ? 0 : cum[k - 1] + distance(pos[k], pos[k - 1]);
     }
-    int n = has_segs ? prim(0, "segs", p) : max(1, int(ceil(cum[M] / edgelen - 1e-6)));
+    int n = has_segs ? prim(0, "segs", p) : max(1, int(ceil(cum[M] / sp - 1e-6)));
     int q = addprim(0, "polyline");
     for (int j = 0; j <= n; j++) {
         float t = cum[M] * (rev ? n - j : j) / n;       // rev: emit the curve in the opposite direction
@@ -145,8 +163,8 @@ for (int p = 0; p < np; p++) {
         float seg = cum[k + 1] - cum[k];
         addvertex(0, q, addpoint(0, lerp(pos[k], pos[k + 1], seg > 0 ? clamp((t - cum[k]) / seg, 0, 1) : 0)));
     }
-    string pn = prim(0, "panel", p);
     setprimattrib(0, "panel", q, pn);
+    setprimattrib(0, "spacing", q, sp); setprimattrib(0, "cthick", q, ct);
     setprimattrib(0, "edge", q, int(prim(0, "edge", p)));
     setprimattrib(0, "seam", q, has_seam ? int(prim(0, "seam", p)) : -1);
     setprimattrib(0, "seamside", q, int(prim(0, "seamside", p)));
@@ -314,8 +332,21 @@ def _build_avatar(geo):
     vols.addParmTemplate(hou.FloatParmTemplate("vext0#", "Extend Start", 1, default_value=(0.0,), min=0.0, max=0.3))
     vols.addParmTemplate(hou.FloatParmTemplate("vext1#", "Extend End", 1, default_value=(0.0,), min=0.0, max=0.3))
     vols.addParmTemplate(hou.FloatParmTemplate("vcentre#", "Centre", 2, help="Centre of the cross section from the axis: to the side, to the front (m)."))
-    vols.addParmTemplate(hou.FloatParmTemplate("vradii#", "Radii", 2, default_value=(0.1, 0.1), min=0.005, max=1.0, help="Half widths of the elliptic cross section: to the side, to the front (m)."))
+    vols.addParmTemplate(hou.FloatParmTemplate("vradii#", "Radii", 2, default_value=(0.1, 0.1), min=0.005, max=1.0, help="Half widths of the cross section: to the side, to the front (m)."))
+    vols.addParmTemplate(hou.StringParmTemplate("vshape#", "Shape", 1, default_value=("cylinder",), menu_items=("cylinder", "box"),
+                                                menu_labels=("Cylinder", "Box (Round Corner)"), join_with_next=True,
+                                                help="Cross section (MD: Add Bounding Volume): an ellipse of the radii, or a rectangle of those half widths with rounded corners."))
+    vols.addParmTemplate(hou.FloatParmTemplate("vround#", "Roundness", 1, default_value=(0.3,), min=0.0, max=1.0, min_is_strict=True, max_is_strict=True,
+                                               disable_when='{ vshape# != "box" }',
+                                               help="Box: the corner radius as a part of the smaller half width (0 square corners, 1 round ends)."))
     ptg.append(vols)
+    ptg.append(hou.StringParmTemplate("selvolume", "Volume", 1, menu_type=hou.menuType.Normal, join_with_next=True,
+                                      item_generator_script=_py_menu("menu_volumes"), item_generator_script_language=hou.scriptLanguage.Python,
+                                      help="The bounding volume Delete Bounding Volume deletes. In the viewport (this node's state): click a volume, then Delete."))
+    ptg.append(hou.ButtonParmTemplate(
+        "delvolume", "Delete Bounding Volume", script_callback="import garment_arrange; garment_arrange.delete_selected_volume(kwargs['node'])",
+        script_callback_language=hou.scriptLanguage.Python,
+        help="Deletes the volume chosen in Volume and every arrangement point on it (MD: Delete Bounding Volume)."))
     pts = hou.FolderParmTemplate("points", "Arrangement Points", folder_type=hou.folderType.MultiparmBlock)
     pts.addParmTemplate(hou.StringParmTemplate("pname#", "Name", 1))
     pts.addParmTemplate(hou.StringParmTemplate("pvolume#", "Bounding Volume", 1, menu_type=hou.menuType.StringReplace,
@@ -324,8 +355,16 @@ def _build_avatar(geo):
     pts.addParmTemplate(hou.FloatParmTemplate("pangle#", "Angle", 1, default_value=(0.0,), min=-180, max=180, help="Around the volume: 0 front, 90 toward its side axis, 180 back (degrees)."))
     pts.addParmTemplate(hou.FloatParmTemplate("pheight#", "Height", 1, default_value=(0.5,), min=0.0, max=1.0, help="Along the volume: 0 at the start joint, 1 at the end joint."))
     pts.addParmTemplate(hou.FloatParmTemplate("poffset#", "Offset", 1, default_value=(0.03,), min=0.0, max=0.3, help="Distance of an arranged panel from the volume's surface (m)."))
+    pts.addParmTemplate(hou.ToggleParmTemplate("pflat#", "Flat", default_value=False, join_with_next=True,
+                                               help="Panels lie flat on the plane touching the volume at this point (MD: the arrangement point's Flat); off: bent around the volume."))
+    pts.addParmTemplate(hou.ToggleParmTemplate("pflip#", "Flip Wrap Direction", default_value=False,
+                                               help="Panels on this point are turned round: their other side faces out. Garment Arrange follows these two unless its row sets them."))
     ptg.append(pts)
-    _finish(sub, [skin, guide], "garment_avatar", "Garment Avatar", ptg, messages="guide", inputs=0, min_inputs=0)
+    ptg.append(hou.ButtonParmTemplate(
+        "syncsym", "Sync Symmetric Points (Left to Right)", script_callback="import garment_arrange; garment_arrange.sync_symmetric_points(kwargs['node'], 'L')",
+        script_callback_language=hou.scriptLanguage.Python,
+        help="Every arrangement point with a left side word in its name (_L, _l, Left) makes or updates its partner of the other side: the mirror image (angle negated) on the volume of the other side."))
+    _finish(sub, [skin, guide], "garment_avatar", "Garment Avatar", ptg, state="garment_avatar_edit", messages="guide", inputs=0, min_inputs=0)   # houdini/viewer_states/garment_avatar_edit.py
 
 
 def _build_arrange(geo):
@@ -357,8 +396,10 @@ def _build_arrange(geo):
     arr.addParmTemplate(hou.StringParmTemplate("point#", "Arrangement Point", 1, menu_type=hou.menuType.StringReplace,
                                                item_generator_script=_py_menu("menu_points"), item_generator_script_language=hou.scriptLanguage.Python,
                                                help="The centre of the panel's bounding box goes on this point; the panel bends around the point's bounding volume."))
-    arr.addParmTemplate(hou.ToggleParmTemplate("flip#", "Flip Wrap Direction", default_value=False, help="Turns the panel round: its other side faces out."))
-    arr.addParmTemplate(hou.ToggleParmTemplate("flat#", "Flat", default_value=False, help="Lay the panel flat on the plane touching the volume at the point, instead of bending it around the volume."))
+    arr.addParmTemplate(hou.IntParmTemplate("flip#", "Flip Wrap Direction", 1, default_value=(2,), menu_items=("0", "1", "2"), menu_labels=("Off", "On", "From Point"),
+                                            help="On turns the panel round: its other side faces out. From Point: as the arrangement point says (its Flip Wrap Direction)."))
+    arr.addParmTemplate(hou.IntParmTemplate("flat#", "Flat", 1, default_value=(2,), menu_items=("0", "1", "2"), menu_labels=("Off (Curved)", "On", "From Point"),
+                                            help="On lays the panel flat on the plane touching the volume at the point, Off bends it around the volume. From Point: as the arrangement point says (its Flat)."))
     arr.addParmTemplate(hou.FloatParmTemplate("shift#", "Shift", 2, default_value=(0.0, 0.0), min=-0.5, max=0.5,
                                               help="Moves the panel along the surface from the point (m): pattern x around the volume, pattern y along it."))
     arr.addParmTemplate(hou.ToggleParmTemplate("fliph#", "Flip Horizontally", default_value=False, join_with_next=True,
@@ -411,6 +452,22 @@ def build_hdas():
                                       help="A point drawn or moved, or a panel moved, in the pattern tool lines up with the X or Y of a nearby point or panel centre; a dashed guide line shows it."))
     ptg.append(hou.FloatParmTemplate("arrowstep", "Arrow Key Step", 1, default_value=(0.001,), min=0.0001, max=0.05,
                                      help="How far (metres) the arrow keys move the selected panels or points in the pattern tool. Shift: ten times as far."))
+    props = hou.FolderParmTemplate("panelsim", "Panel Simulation Properties", folder_type=hou.folderType.Simple)
+    props.addParmTemplate(hou.StringParmTemplate(
+        "proppanel", "Panel", 1, menu_type=hou.menuType.StringReplace,
+        item_generator_script="import garment_pattern\nreturn garment_pattern.menu_panel_names(kwargs['node'])",
+        item_generator_script_language=hou.scriptLanguage.Python,
+        script_callback="import garment_pattern; garment_pattern.props_to_parms(kwargs['node'])", script_callback_language=hou.scriptLanguage.Python,
+        help="The panel whose simulation properties the two values below show and set (MD: Property Editor of a pattern, Simulation Properties)."))
+    props.addParmTemplate(hou.FloatParmTemplate(
+        "ppdist", "Particle Distance", 1, default_value=(0.0,), min=0.0, max=0.7,
+        script_callback="import garment_pattern; garment_pattern.props_from_parms(kwargs['node'])", script_callback_language=hou.scriptLanguage.Python,
+        help="Spacing (metres) of the panel's mesh points: 0.0008 - 0.7 (MD: 20 mm while working, under 5 mm to finish). 0: Garment Mesh's Edge Length. A seam between panels of different spacing is sewn at the finer one."))
+    props.addParmTemplate(hou.FloatParmTemplate(
+        "pcthick", "Collision Thickness", 1, default_value=(0.0,), min=0.0, max=0.01,
+        script_callback="import garment_pattern; garment_pattern.props_from_parms(kwargs['node'])", script_callback_language=hou.scriptLanguage.Python,
+        help="Half the distance (metres) this panel keeps from other layers with Cloth Against Cloth (MD: 1.5 mm a side). 0: Garment Sim's Collision Thickness."))
+    ptg.append(props)
     ptg.append(hou.DataParmTemplate("pattern", "Pattern", 1, is_hidden=True))
     _finish(sub, poly, "garment_pattern", "Garment Pattern", ptg, state="garment_pattern_edit", inputs=0, min_inputs=0)   # houdini/viewer_states/garment_pattern_edit.py
 
@@ -423,7 +480,7 @@ def build_hdas():
     sew = _wrangle(sub, "sew", sub.indirectInputs()[0], "detail", VEX_SEW)
     ptg = hou.ParmTemplateGroup()
     ptg.append(hou.FloatParmTemplate("edgelen", "Edge Length", 1, default_value=(0.03,), min=0.002, max=0.2,
-                                     help="Target spacing of points along the edges. Both edges of a seam get ceil(longer length / Edge Length) segments."))
+                                     help="Target spacing of points along the edges of panels without their own Particle Distance (Garment Pattern). Both edges of a seam get ceil(longer length / the finer spacing of the two panels) segments."))
     ptg.append(hou.ButtonParmTemplate(
         "pick", "Pick Seams in Viewport", script_callback="import garment_tools; garment_tools.pick_seams(kwargs['node'])",
         script_callback_language=hou.scriptLanguage.Python,
@@ -459,7 +516,7 @@ def build_hdas():
     bb.parm("method").set("piece"); bb.parm("blockpath").set("../" + be.name())
     fuse = sub.createNode("fuse::2.0", "fuse_corners"); fuse.setInput(0, bb)
     pp = sub.createNode("planarpatchfromcurves", "patch"); pp.setInput(0, fuse)
-    pp.parm("plane").set("xy"); pp.parm("doresample").set(0); pp.parm("edgelen").setExpression('ch("../edgelen")')
+    pp.parm("plane").set("xy"); pp.parm("doresample").set(0); pp.parm("edgelen").setExpression('prim("../%s", 0, "spacing", 0)' % fuse.name())   # the panel's own
     pp.parm("dogroup").set(1); pp.parm("seamgroup").set('`prims("../%s", 0, "panel")`_e' % fuse.name())
     pp.parm("dopatchname").set(1); pp.parm("patchname").set('`prims("../%s", 0, "panel")`' % fuse.name())
     be.setInput(0, pp)
@@ -467,14 +524,18 @@ def build_hdas():
     be.parm("useattrib").set(1); be.parm("attrib").set("panel")
     be.parm("blockpath").set("../" + bb.name()); be.parm("templatepath").set("../" + bb.name())
     sg = _wrangle(sub, "seam_groups", be, "detail", VEX_SEAM_GROUPS, inputs=(rs,))
-    tag = _wrangle(sub, "pattern_coords", sg, "point", 'v@pattern = @P;\nv@uv = set(@P.x, @P.y, 0);')
+    tag = _wrangle(sub, "pattern_coords", sg, "point", 'v@pattern = @P;\nv@uv = set(@P.x, @P.y, 0);\n'
+                   '// the panel\'s collision thickness a side (Garment Pattern; 0: Garment Sim\'s) for the solver\n'
+                   '// (set by class: the patches carry a primitive cthick, which f@cthick would bind to and not write)\n'
+                   'int pr = findattribval(1, "prim", "panel", s@patch);\naddpointattrib(0, "cthick", 0.0);\n'
+                   'setpointattrib(0, "cthick", @ptnum, pr >= 0 ? prim(1, "cthick", pr) : 0.0);', inputs=(rs,))
     flat = _wrangle(sub, "panel_on_prims", tag, "primitive", 's@panel = point(0, "patch", primpoint(0, @primnum, 0));')
     ptg = hou.ParmTemplateGroup()
     ptg.append(hou.FloatParmTemplate(
         "edgelen", "Edge Length", 1, default_value=(0.03,), min=0.002, max=0.2,
         default_expression=('if(hasdetailattrib(opinputpath(".", 0), "edgelen"), detail(opinputpath(".", 0), "edgelen", 0), 0.03)',),
         default_expression_language=(hou.scriptLanguage.Hscript,),
-        help="Triangle size inside the panels. Follows Garment Sew's Edge Length unless you overwrite it."))
+        help="Triangle size inside the panels without their own Particle Distance (Garment Pattern: each panel is meshed at its own). Follows Garment Sew's Edge Length unless you overwrite it."))
     ptg.append(_drape_button())
     _finish(sub, flat, "garment_mesh", "Garment Mesh", ptg)
 
@@ -533,6 +594,8 @@ def build_hdas():
                                                  help="Along the Surface: measured along the cloth (across seams), so a layer or panel that lies near but is not joined there is not pulled. Straight: the distance in space."))
     pinch.addParmTemplate(hou.ToggleParmTemplate("pinchselectedonly", "Selected Panels Only", default_value=False, disable_when='{ pinchmode == "quick" }',
                                                  help="Pull only points of the selected panels (the pressed panel when none is selected); the panels sewn to them and other layers stay simulated."))
+    pinch.addParmTemplate(hou.ToggleParmTemplate("pinchsym", "Symmetric Pinch", default_value=False,
+                                                 help="Ctrl+Q. Dragging a panel that has a symmetric partner (Garment Pattern: Linked Editing, Symmetric) drags the partner's matching place too, mirrored."))
     ptg.append(pinch)
     gizmo = hou.FolderParmTemplate("gizmo", "Gizmo", folder_type=hou.folderType.Simple)
     gizmo.addParmTemplate(hou.StringParmTemplate("gizmomode", "Gizmo", 1, default_value=("unified",), menu_items=("unified", "divided"),
@@ -546,22 +609,62 @@ def build_hdas():
     gizmo.addParmTemplate(hou.FloatParmTemplate("gizmoscale", "Gizmo Scale", 1, default_value=(1.0,), min=0.2, max=5.0,
                                                 help="Size of the gizmo on the screen (1: 100 pixels arrows). Keys + / - / =."))
     ptg.append(gizmo)
-    ptg.append(hou.ToggleParmTemplate("selfcollide", "Cloth Against Cloth", default_value=False,
-                                      help="Collisions of the cloth with itself, for layered garments. It doubles the time of a step (5.3k points: 24 instead of 13 ms) and leaves the seams up to 5 mm open. The body is always collided with."))
     D = garment_link.SETTINGS
-    ptg.append(hou.FloatParmTemplate("skinoffset", "Skin Offset", 1, default_value=(D["skinoffset"],), min=0.0, max=0.1,
-                                     help="The distance (metres) the cloth keeps from the body and the ground. Marvelous Designer's default is 3 mm."))
-    ptg.append(hou.FloatParmTemplate("friction", "Avatar Friction", 1, default_value=(D["friction"],), min=0.0, max=2.0,
-                                     help="Friction between the cloth and the body or the ground: one coefficient for sticking and sliding."))
-    ptg.append(hou.FloatParmTemplate("thickness", "Collision Thickness", 1, default_value=(D["thickness"],), min=0.0, max=0.01,
-                                     disable_when="{ selfcollide == 0 }",
-                                     help="Half the distance (metres) two layers of cloth keep apart with Cloth Against Cloth. Marvelous Designer's default is 1.5 mm."))
-    ptg.append(hou.ToggleParmTemplate("ground", "Ground", default_value=bool(D["ground"]), join_with_next=True,
-                                      help="The cloth collides with a ground plane at Ground Height."))
-    ptg.append(hou.FloatParmTemplate("groundheight", "Ground Height", 1, default_value=(D["groundheight"],), min=-1.0, max=1.0,
-                                     disable_when="{ ground == 0 }", help="Height (metres) of the ground plane."))
-    ptg.append(hou.FloatParmTemplate("gravity", "Gravity", 1, default_value=(D["gravity"],), min=-20.0, max=0.0,
-                                     help="Acceleration (m/s², along Y) of gravity."))
+    simf = hou.FolderParmTemplate("simulation", "Simulation Properties", folder_type=hou.folderType.Simple)
+    simf.addParmTemplate(hou.StringParmTemplate(
+        "preset", "Preset", 1, default_value=("normal",), menu_items=tuple(garment_link.PRESETS), menu_labels=("Normal", "Animation (Stable)", "Fitting (Accurate Fabric)"),
+        script_callback="import garment_shape; garment_shape.apply_preset(kwargs['node'])", script_callback_language=hou.scriptLanguage.Python,
+        help="Sets Time Step, Substeps, Iterations, CG Iterations, Nonlinear and Air Damping. Normal: the default. Animation: twice the substeps and a little damping, stable on a moving avatar. Fitting: more iterations and damping, the garment settles accurately on the body."))
+    simf.addParmTemplate(hou.FloatParmTemplate("timestep", "Time Step", 1, default_value=(D["timestep"],), min=0.001, max=0.1,
+                                               help="Simulated seconds a frame (MD: Time Step). The solver shows 60 frames a second."))
+    simf.addParmTemplate(hou.IntParmTemplate("substeps", "Simulations Per Frame", 1, default_value=(D["substeps"],), min=1, max=50,
+                                             help="Substeps a frame: more is stabler and slower."))
+    simf.addParmTemplate(hou.IntParmTemplate("iterations", "Nonlinear Iterations", 1, default_value=(D["iterations"],), min=1, max=50,
+                                             disable_when="{ nonlinear == 0 }", help="Newton iterations a substep (Nonlinear Simulation)."))
+    simf.addParmTemplate(hou.IntParmTemplate("cgiterations", "CG Iterations", 1, default_value=(D["cgiterations"],), min=1, max=100,
+                                             help="Conjugate gradient iterations a solve (MD: CG Finish Condition, iteration count)."))
+    simf.addParmTemplate(hou.ToggleParmTemplate("nonlinear", "Nonlinear Simulation", default_value=bool(D["nonlinear"]),
+                                                help="Solve each substep with Nonlinear Iterations; off: one linear solve a substep."))
+    simf.addParmTemplate(hou.FloatParmTemplate("airdamping", "Air Damping", 1, default_value=(D["airdamping"],), min=0.0, max=20.0,
+                                               help="The cloth's velocity falls by e^-damping a second (0: none)."))
+    simf.addParmTemplate(hou.FloatParmTemplate("gravity", "Gravity", 1, default_value=(D["gravity"],), min=-20.0, max=0.0,
+                                               help="Acceleration (m/s², along Y) of gravity."))
+    simf.addParmTemplate(hou.ToggleParmTemplate("avatarcollide", "Avatar-Cloth Collision", default_value=bool(D["avatarcollide"]),
+                                                help="The cloth collides with the body (the second input). Off: it falls through."))
+    simf.addParmTemplate(hou.ToggleParmTemplate("selfcollide", "Cloth Against Cloth", default_value=bool(D["selfcollide"]),
+                                                help="Collisions of the cloth with itself, for layered garments: each point keeps its panel's Collision Thickness (a side) from the other layers. Sewn points are not collided with each other."))
+    simf.addParmTemplate(hou.FloatParmTemplate("skinoffset", "Skin Offset", 1, default_value=(D["skinoffset"],), min=0.0, max=0.1,
+                                               help="The distance (metres) the cloth keeps from the body and the ground. Marvelous Designer's default is 3 mm."))
+    simf.addParmTemplate(hou.FloatParmTemplate("staticfriction", "Avatar Static Friction", 1, default_value=(D["staticfriction"],), min=0.0, max=2.0,
+                                               help="Friction of cloth resting on the body or the ground (it sticks while the pull along the surface is below this times the pressure)."))
+    simf.addParmTemplate(hou.FloatParmTemplate("kineticfriction", "Avatar Kinetic Friction", 1, default_value=(D["kineticfriction"],), min=0.0, max=2.0,
+                                               help="Friction of cloth sliding on the body or the ground (faster than 1 cm/s). Both are mixed with the fabric's Friction."))
+    simf.addParmTemplate(hou.ToggleParmTemplate("ground", "Ground", default_value=bool(D["ground"]), join_with_next=True,
+                                                help="The cloth collides with a ground plane at Ground Height."))
+    simf.addParmTemplate(hou.FloatParmTemplate("groundheight", "Ground Height", 1, default_value=(D["groundheight"],), min=-1.0, max=1.0,
+                                               disable_when="{ ground == 0 }", help="Height (metres) of the ground plane."))
+    ptg.append(simf)
+    fab = hou.FolderParmTemplate("fabric", "Default Fabric", folder_type=hou.folderType.Simple)
+    fab.addParmTemplate(hou.ButtonParmTemplate(
+        "resetfabric", "Reset Default Fabric", script_callback="import garment_shape; garment_shape.reset_fabric(kwargs['node'])",
+        script_callback_language=hou.scriptLanguage.Python, help="Every value of this folder goes back to its default (MD: Fabric List, Default_Fabric, Reset)."))
+    fab.addParmTemplate(hou.FloatParmTemplate("density", "Density", 1, default_value=(D["density"],), min=10.0, max=1000.0,
+                                              help="Mass of the fabric (g/m²)."))
+    fab.addParmTemplate(hou.FloatParmTemplate("stretchweft", "Stretch-Weft", 1, default_value=(D["stretchweft"],), min=1.0, max=10000.0,
+                                              help="Stiffness (N/m) against stretching along pattern x."))
+    fab.addParmTemplate(hou.FloatParmTemplate("stretchwarp", "Stretch-Warp", 1, default_value=(D["stretchwarp"],), min=1.0, max=10000.0,
+                                              help="Stiffness (N/m) against stretching along pattern y."))
+    fab.addParmTemplate(hou.FloatParmTemplate("shear", "Shear", 1, default_value=(D["shear"],), min=0.1, max=10000.0,
+                                              help="Stiffness (N/m) against shearing."))
+    fab.addParmTemplate(hou.FloatParmTemplate("bendweft", "Bending-Weft", 1, default_value=(D["bendweft"],), min=0.0, max=0.01,
+                                              help="Stiffness against bending across pattern x."))
+    fab.addParmTemplate(hou.FloatParmTemplate("bendwarp", "Bending-Warp", 1, default_value=(D["bendwarp"],), min=0.0, max=0.01,
+                                              help="Stiffness against bending across pattern y."))
+    fab.addParmTemplate(hou.FloatParmTemplate("fabricfriction", "Friction", 1, default_value=(D["fabricfriction"],), min=0.0, max=2.0,
+                                              help="The fabric's own friction: against the body and the ground it is mixed with the avatar's static and kinetic friction as the square root of the product. Cloth against cloth has no friction (as in Newton's cloth solver: with it, resting layers kept jittering)."))
+    fab.addParmTemplate(hou.FloatParmTemplate("thickness", "Collision Thickness", 1, default_value=(D["thickness"],), min=0.0, max=0.01,
+                                              help="Half the distance (metres) two layers of cloth keep apart with Cloth Against Cloth, for panels without their own (Garment Pattern). Marvelous Designer's default is 1.5 mm."))
+    ptg.append(fab)
     ptg.append(hou.IntParmTemplate("seq", "Solver Frame", 1, is_hidden=True))
     ptg.append(hou.DataParmTemplate("shape_kept", "Kept Shape", 1, is_hidden=True))
     _finish(sub, py, "garment_sim", "Garment Sim", ptg, state="garment_shape_drag", messages="from_solver", inputs=2)   # houdini/viewer_states/garment_shape_drag.py

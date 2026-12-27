@@ -151,10 +151,36 @@ def _gather(geo, body, node):
             pairs.append((p.number(), q.number())); seam_of.append(i)
     pairs = np.array(pairs, dtype=np.int32).reshape(-1, 2)
     settings = solver_settings(node)
+    # collision thickness a side of each point: its panel's (Garment Pattern, the point attribute cthick of Garment
+    # Mesh; 0 or less: not set), else Garment Sim's (Default Fabric)
+    thick = np.full(len(P), settings["thickness"], dtype=np.float32)
+    if geo.findPointAttrib("cthick") is not None:
+        own = np.frombuffer(geo.pointFloatAttribValuesAsString("cthick"), dtype=np.float32)
+        thick = np.where(own > 0.0, own, thick).astype(np.float32)
     return {"P": P.copy(), "tris": tris, "uv": uv.copy(), "bodyP": bodyP, "bodytris": bodytris, "pairs": pairs,
-            "patch": np.array(geo.pointStringAttribValues("patch")),
+            "patch": np.array(geo.pointStringAttribValues("patch")), "thickness": thick,
             "seam_of": np.array(seam_of, dtype=np.int32), "settings": settings, "seamkey": zlib.crc32(pairs.tobytes()),
-            "key": "%d %08x %08x %d %08x %s" % (len(P), zlib.crc32(uv.tobytes()), zlib.crc32(tris.tobytes()), len(bodyP), zlib.crc32(bodyP.tobytes()), sorted(settings.items()))}
+            "key": "%d %08x %08x %d %08x %08x %s" % (len(P), zlib.crc32(uv.tobytes()), zlib.crc32(tris.tobytes()), len(bodyP), zlib.crc32(bodyP.tobytes()),
+                                                    zlib.crc32(thick.tobytes()), sorted(settings.items()))}
+
+
+def write_model(path, info):
+    """The npz of one generation for the solver process (garment_link.solve run())."""
+    np.savez(path, vertices=info["P"], indices=info["tris"], panel_verts=info["uv"], panel_indices=info["tris"],
+             body_vertices=info["bodyP"], body_indices=info["bodytris"], thickness_points=info["thickness"], **info["settings"])
+
+
+def apply_preset(node):
+    """Garment Sim's Preset menu (MD: Simulation Properties > Preset): sets the values garment_link.PRESETS gives."""
+    for k, v in garment_link.PRESETS[node.evalParm("preset")].items():
+        node.parm(k).set(v)
+
+
+def reset_fabric(node):
+    """Reset Default Fabric: the fabric parameters back to their defaults (MD: Fabric List, Default_Fabric)."""
+    with hou.undos.group("Reset Default Fabric"):
+        for k in garment_link.FABRIC:
+            node.parm(k).revertToDefaults()
 
 
 def _sew(S, info):
@@ -177,12 +203,11 @@ def _generation(S, info, geo, first=False):
         except OSError:                                    # (the solver may not have read that one yet); one in use stays
             pass
     S.gen += 0 if first else 1
-    np.savez("%s_%d.npz" % (S.prefix, S.gen), vertices=info["P"], indices=info["tris"], panel_verts=info["uv"], panel_indices=info["tris"],
-             body_vertices=info["bodyP"], body_indices=info["bodytris"], **info["settings"])
+    write_model("%s_%d.npz" % (S.prefix, S.gen), info)
     S.mesh = hou.Geometry()
     S.mesh.merge(geo)
     S.key, S.settings, S.P, S.client, S.seen, S.ngrab = info["key"], info["settings"], info["P"], None, -1, 0
-    S.tris, S.patch = info["tris"], info["patch"]                 # for the pinch: the mesh's triangles and panel of each point
+    S.tris, S.patch, S.uv = info["tris"], info["patch"], info["uv"]   # for the pinch: the mesh's triangles, panel and pattern position of each point
     _sew(S, info)
     garment_link.write_generation(S.ctl, S.gen)
     S.asked = time.perf_counter()
@@ -192,7 +217,7 @@ def _generation(S, info, geo, first=False):
 class _Session(object):
     def __init__(self):
         self.client = self.error = self.ready = self.timer = self.mesh = self.key = self.seamkey = self.asked = self.waiting = None
-        self.tris = self.patch = None
+        self.tris = self.patch = self.uv = None
         self.events = collections.deque(maxlen=400)        # (time, what): what was sent to the solver and when it showed (for measuring)
         self.cooks = self.draws = self.ngrab = self.gen = self.dropped = self.sews = 0
         self.seen, self.dirty, self.resting, self.settings = -1, False, False, None
@@ -379,7 +404,8 @@ def surface_distance(P, tris, pairs, seeds, start, radius, allowed=None):
 def pinch_settings(node):
     """Garment Sim's pinch parameters as a dict."""
     return {"mode": node.evalParm("pinchmode"), "radius": node.evalParm("grabradius"), "falloff": node.evalParm("falloff"),
-            "strength": node.evalParm("pinchstrength"), "dist": node.evalParm("pinchdist"), "only": bool(node.evalParm("pinchselectedonly"))}
+            "strength": node.evalParm("pinchstrength"), "dist": node.evalParm("pinchdist"), "only": bool(node.evalParm("pinchselectedonly")),
+            "symmetric": bool(node.evalParm("pinchsym"))}
 
 
 def pinch(P, tris, pairs, patch, hit, tri, settings, panels=None):
@@ -413,6 +439,79 @@ def pinch(P, tris, pairs, patch, hit, tri, settings, panels=None):
     idx = np.flatnonzero(w > 1e-4)
     idx = idx[np.argsort(d[idx], kind="stable")][:garment_link.MAXG]
     return idx.astype(np.int32), w[idx].astype(np.float32)
+
+
+def pattern_of(node):
+    """The Garment Pattern node upstream of Garment Sim's first input (through Object Merge), or None."""
+    todo, seen = list(node.inputs()[:1]), set()
+    while todo:
+        n = todo.pop()
+        if n is None or n.path() in seen:
+            continue
+        seen.add(n.path())
+        if n.type().name() == "garment_pattern":
+            return n
+        if n.type().name() == "object_merge":
+            todo.extend(hou.node(n.evalParm("objpath%d" % i)) for i in range(1, n.evalParm("numobj") + 1))
+        todo.extend(n.inputs())
+    return None
+
+
+def symmetric_maps(node):
+    """{panel: (symmetric partner, T)} of the panels linked as symmetric (Linked Editing: Symmetric, with or without
+    sewing) in the Garment Pattern upstream of Garment Sim; T (garment_pattern.fit) takes the panel's pattern
+    positions onto the partner's, mirrored."""
+    import garment_pattern as gp
+    pat = pattern_of(node)
+    if pat is None:
+        return {}
+    panels, _ = gp.load(pat)
+    by = {p["name"]: p for p in panels}
+    out = {}
+    for p in panels:
+        link = p.get("link")
+        if not link or link["kind"] not in (gp.SYM, gp.SYM_SEW) or link["to"] not in by:
+            continue
+        ids = {q[3]: q for q in by[link["to"]]["pts"]}
+        src = [q for q in p["pts"] if link["pairs"].get(q[3]) in ids]
+        if len(src) >= 2:
+            out[p["name"]] = (link["to"], gp.fit([q[:2] for q in src], [ids[link["pairs"][q[3]]][:2] for q in src], reflect=True))
+    return out
+
+
+def symmetric_pinch(P, uv, patch, idx, w, maps):
+    """Symmetric Pinch (MD: Ctrl+Q): the points of the symmetric partners of the grabbed points' panels that match
+    them (the nearest partner point to each grabbed point's mirrored pattern position) with the same weights, and the
+    plane the drag is mirrored in.  -> (partner points (K,), weights (K,), unit normal of the mirror plane (3,) or None);
+    empty when no grabbed panel has a partner."""
+    import garment_pattern as gp
+    patch = np.asarray(patch)
+    got = {}
+    normal = None
+    for panel in dict.fromkeys(patch[idx]):
+        if panel not in maps:
+            continue
+        partner, T = maps[panel]
+        mine = np.asarray(idx)[patch[idx] == panel]
+        theirs = np.flatnonzero(patch == partner)
+        if not len(theirs):
+            continue
+        for i, wi in zip(mine, np.asarray(w)[patch[idx] == panel]):
+            q = gp.apply(T, uv[i])
+            j = int(theirs[np.argmin(np.linalg.norm(uv[theirs] - np.asarray(q[:2]), axis=1))])
+            got[j] = max(got.get(j, 0.0), float(wi))
+        if normal is None:                                 # the panels' centres lie mirrored in it
+            d = P[theirs].mean(axis=0) - P[patch == panel].mean(axis=0)
+            normal = d / np.linalg.norm(d) if np.linalg.norm(d) > 1e-9 else None
+    got = {j: v for j, v in got.items() if j not in set(np.asarray(idx).tolist())}
+    k = np.array(sorted(got), dtype=np.int32)
+    return k, np.array([got[j] for j in k], dtype=np.float32), normal
+
+
+def mirrored(displacement, normal):
+    """The drag of the partner: the pointer's displacement mirrored in the plane of `normal`."""
+    d = np.asarray(displacement, dtype=float)
+    return d if normal is None else d - 2.0 * (d @ normal) * normal
 
 
 def pinch_targets(P0, weights, displacement):

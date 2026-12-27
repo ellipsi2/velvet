@@ -8,6 +8,9 @@ the view plane, the rest of the garment is simulated (garment_shape.pinch):
     of the pressed panel (or the selected panels) only if asked, each pulled as far as its weight: Pinch Strength
     times the falloff (smooth, linear, bell, constant) of its distance.  Points of weight 1 follow the pointer
     exactly, the others stay simulated and are pulled as hard as their weight.
+  - Symmetric Pinch (Ctrl+Q, or the menu): when the pressed panel has a symmetric partner (Garment Pattern, Linked
+    Editing: Symmetric), the partner's matching points are pulled too, by the drag mirrored in the plane between
+    the two panels (garment_shape.symmetric_pinch).
   Release to let go.  Every press answers: the cloth moves, or a message says why it did not.
 Simulation off (Select/Move in Viewport, or Space again): click a panel to select it (Shift+click: more panels, Esc:
 none).  A gizmo shows at the selection: drag an arrow to move along it, a yellow square to move in its plane, a ring
@@ -73,6 +76,7 @@ class State(object):
 
     def _begin(self, node):
         self.node, self.idx, self.selected, self.gdrag, self.hot, self.cache = node, None, [], None, None, None
+        self.sym = None
         if node is None:
             self._say("No garment node", "select a Garment Sim node and press its Drag Cloth or Select/Move in Viewport button")
             return
@@ -149,14 +153,22 @@ class State(object):
                 self._say("Nothing to pull", "Selected Panels Only: no point of %s within Grab Radius" % (", ".join(self.selected) or "the pressed panel"))
                 return False
             self.idx, self.w, self.P0 = idx, w, np.array(S.P[idx], dtype=float)
+            self.sym = None
+            if st["symmetric"] and S.uv is not None:
+                sidx, sw, normal = garment_shape.symmetric_pinch(S.P, S.uv, S.patch, idx, w, garment_shape.symmetric_maps(self.node))
+                if len(sidx):
+                    self.sym = (sidx, sw, np.array(S.P[sidx], dtype=float), normal)
             self.plane, self.gen, self.hit = (hou.Vector3(p), hou.Vector3(direction)), S.gen, hit
-            S.ngrab = len(idx)
-            S.client.send(idx, self.P0, w)
-            self.draw["pinch"].setGeometry(self._points(self.P0))
-            self._say("%s Pinch: %d points" % (st["mode"].title(), len(idx)), "%s Pinch: %d points%s" % (
+            gi, gt_, gw = self._grab(np.zeros(3))
+            S.ngrab = len(gi)
+            S.client.send(gi, gt_, gw)
+            self.draw["pinch"].setGeometry(self._points(gt_))
+            sym = "" if not st["symmetric"] else ", symmetric: %d points of %s" % (len(self.sym[0]), ", ".join(sorted(set(S.patch[self.sym[0]])))) \
+                if self.sym is not None else ", symmetric: the pressed panel has no symmetric partner"
+            self._say("%s Pinch: %d points" % (st["mode"].title(), len(idx)), "%s Pinch: %d points%s%s" % (
                 st["mode"].title(), len(idx), "" if st["mode"] == "quick" else ", %s falloff over %.0f mm %s, strength %.2f%s" % (
                     st["falloff"], st["radius"] * 1000, "along the cloth" if st["dist"] == "surface" else "straight", st["strength"],
-                    ", selected panels only" if st["only"] else "")))
+                    ", selected panels only" if st["only"] else ""), sym))
             return True
         if self.idx is None:
             return False
@@ -165,8 +177,8 @@ class State(object):
             return False
         if reason == hou.uiEventReason.Active:              # dragging: move the grabbed patch in the view plane
             q = np.array(hou.hmath.intersectPlane(self.plane[0], self.plane[1], origin, direction), dtype=float)
-            targets = garment_shape.pinch_targets(self.P0, self.w, q - self.hit)
-            S.client.send(self.idx, targets, self.w)
+            gi, targets, gw = self._grab(q - self.hit)
+            S.client.send(gi, targets, gw)
             self.draw["pinch"].setGeometry(self._points(targets))
             return True
         if reason == hou.uiEventReason.Changed:             # button released
@@ -174,6 +186,17 @@ class State(object):
             self._release(S)
             return True
         return False
+
+    def _grab(self, d):
+        """(points, targets, weights) of the pinch for the pointer's displacement d: the grabbed points, and with
+        Symmetric Pinch their partners, moved by d mirrored."""
+        idx, targets, w = self.idx, garment_shape.pinch_targets(self.P0, self.w, d), self.w
+        if getattr(self, "sym", None) is not None:
+            sidx, sw, sP0, normal = self.sym
+            idx = np.concatenate([idx, sidx]).astype(np.int32)
+            targets = np.concatenate([targets, garment_shape.pinch_targets(sP0, sw, garment_shape.mirrored(d, normal))])
+            w = np.concatenate([w, sw]).astype(np.float32)
+        return idx, targets, w
 
     def _release(self, S):
         self.idx, S.ngrab, self.drag_end = None, 0, time.monotonic()
@@ -375,6 +398,8 @@ class State(object):
             self._scale("bigger" if key in BIGGER else "smaller" if key in SMALLER else "reset")
         elif key == "space":
             self._toggle_sim()
+        elif key == "ctrl+q":
+            self._symmetric(not self._parm("pinchsym"))
         elif key in ("esc", "escape") and (self.gdrag is not None or self.selected):
             if self.gdrag is not None:
                 self.gdrag = None
@@ -386,6 +411,10 @@ class State(object):
         else:
             return False
         return True
+
+    def _symmetric(self, on):
+        self._set("pinchsym", int(bool(on)))
+        self._say("Symmetric Pinch %s" % ("on" if on else "off"), "Symmetric Pinch (Ctrl+Q) %s: a pinch on a panel with a symmetric partner pulls the partner mirrored" % ("on" if on else "off"))
 
     def _tool(self, tool):
         self._set("gizmomode", "divided")
@@ -416,6 +445,7 @@ class State(object):
             kwargs["menu_states"]["value"] = self._parm(menu)
         elif menu == MENU:
             kwargs["menu_item_states"]["simulate"]["value"] = self._simulating()
+            kwargs["menu_item_states"]["pinchsym"]["value"] = bool(self._parm("pinchsym"))
 
     def onMenuAction(self, kwargs):
         item = kwargs["menu_item"]
@@ -434,6 +464,8 @@ class State(object):
             self._scale(item[5:])
         elif item == "simulate":
             self._toggle_sim()
+        elif item == "pinchsym":
+            self._symmetric(not self._parm("pinchsym"))
         self._update()
 
 
@@ -462,6 +494,7 @@ def createViewerStateTemplate():
     menu.addRadioStrip("pinchmode", "Pinch", "advanced")
     menu.addRadioStripItem("pinchmode", "quick", "Quick Pinch")
     menu.addRadioStripItem("pinchmode", "advanced", "Advanced Pinch")
+    menu.addToggleItem("pinchsym", "Symmetric Pinch (Ctrl+Q)", False)
     menu.addToggleItem("simulate", "Simulate (Space)", False)
     template.bindMenu(menu)
     return template

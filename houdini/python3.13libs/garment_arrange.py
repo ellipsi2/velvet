@@ -1,16 +1,28 @@
 """Bounding volumes, arrangement points and pattern arrangement around an avatar (MD: Avatar Editor > Arrangement,
 Arrange Pattern with Arrangement Points; plan 3.4 stage 1).  Run time of the assets Garment Avatar and Garment Arrange.
 
-A bounding volume is an elliptic cylinder along a body part.  Its axis runs from joint `start` (the lower or outer end:
-hips, hand, foot) to joint `end` (the upper or inner end: neck, shoulder, hip joint), each end lengthened by its
-extension.  Frame: u along the axis, f the avatar's front (+Z) made square to u, s = u x f.  The cross section is the
-ellipse  centre + rs sin(phi) s + rf cos(phi) f  (phi 0 = front, 90 = the +s side).  Fit to Avatar gives every volume
-the centre and radii of the skin points nearest to its axis.
+A bounding volume is a cylinder along a body part.  Its axis runs from joint `start` (the lower or outer end: hips,
+hand, foot) to joint `end` (the upper or inner end: neck, shoulder, hip joint), each end lengthened by its extension.
+Frame: u along the axis, f the avatar's front (+Z) made square to u, s = u x f.  The cross section (MD: Add Bounding
+Volume, Shape) is
+  - "cylinder": the ellipse  centre + rs sin(phi) s + rf cos(phi) f  (phi 0 = front, 90 = the +s side), or
+  - "box" (MD's Cuboid with Round Corner): the rectangle of half widths rs, rf with corners rounded to radius
+    rc = round * min(rs, rf) (Roundness 0 square .. 1 round); the point at phi is where the ray from the centre in the
+    direction sin(phi) s + cos(phi) f meets it.
+Its offset surface (an arrangement point's offset off it) is the ellipse of radii + offset, or the rounded rectangle of
+half widths + offset and corner radius rc + offset (the rectangle's exact offset).  Fit to Avatar gives every volume
+the centre and radii of the skin points nearest to its axis.  Deleting a volume deletes its arrangement points
+(delete_volume, MD: Delete Bounding Volume).
 
-An arrangement point lies on a volume: angle phi, height (0 at start, 1 at end) and offset (distance from the surface).
+An arrangement point lies on a volume: angle phi, height (0 at start, 1 at end) and offset (distance from the surface),
+and says how a panel lies on it (MD's arrangement point properties): Flat (laid on the plane touching the surface) or
+curved (bent around), and Flip Wrap Direction.  Garment Arrange's rows follow the point (From Point) or set them for
+the panel.  Points named with a side word (_L / _R, Left / Right) have a partner of the other side: mirror_point and
+sync_symmetric_points make or update it (the angle mirrored, phi -> -phi, on the volume of the other side).
 Arranging a panel puts the centre of its bounding box (pattern space) on the point, bends it around the volume at the
-point's offset (arc length kept, pattern x around the volume, pattern y along u) or lays it flat on the tangent plane,
-so the cloth's outer side (its normal in the pattern, +Z) faces out.  Flip turns the wrap round (outer side in).
+point's offset (arc length along the section kept, pattern x around the volume, pattern y along u) or lays it flat on
+the tangent plane, so the cloth's outer side (its normal in the pattern, +Z) faces out.  Flip turns the wrap round
+(outer side in).
 
 A panel's frame is its centre (where the centre of its pattern bounding box lies) and the directions its pattern +x,
 +y and outer side take there.  Direct Positioning moves a panel's shape rigidly so that this frame lies on a surface
@@ -99,7 +111,8 @@ def axis(js, vol):
 
 
 def default_volumes():
-    return [{"name": n, "start": s, "end": e, "ext0": x0, "ext1": x1, "centre": (0.0, 0.0), "radii": (0.1, 0.1)} for n, s, e, x0, x1 in VOLUMES]
+    return [{"name": n, "start": s, "end": e, "ext0": x0, "ext1": x1, "centre": (0.0, 0.0), "radii": (0.1, 0.1), "shape": "cylinder", "round": ROUND}
+            for n, s, e, x0, x1 in VOLUMES]
 
 
 def default_points(js, vols):
@@ -109,7 +122,7 @@ def default_points(js, vols):
         for suffix, h in ROWS.get(v["name"], ()):
             for ang in (0.0, 180.0, 90.0, -90.0):
                 out.append({"name": "_".join(x for x in (v["name"], suffix, side_name(v, ang, js)) if x), "volume": v["name"],
-                            "angle": ang, "height": h, "offset": OFFSET})
+                            "angle": ang, "height": h, "offset": OFFSET, "flat": 0, "flip": 0})
     return out
 
 
@@ -156,25 +169,94 @@ def fit(js, vols, skin):
         (lo_s, hi_s), (lo_f, hi_f) = np.percentile(xs, (0.5, 99.5)), np.percentile(xf, (0.5, 99.5))   # a stray point (where the
         cs, cf = (lo_s + hi_s) / 2, (lo_f + hi_f) / 2                                                  # torso and the arm meet:
         rs, rf = (hi_s - lo_s) / 2, (hi_f - lo_f) / 2                                                  # 36 cm off) sets nothing
-        k = np.percentile(np.hypot((xs - cs) / rs, (xf - cf) / rf), 99.5)
+        if v.get("shape", "cylinder") == "box":            # how far each point lies out on the rounded rectangle's ray
+            ds, df = xs - cs, xf - cf
+            r = np.hypot(ds, df)
+            ok = r > 1e-9
+            rc = min(max(v.get("round", ROUND), 0.0), 1.0) * min(rs, rf)       # Roundness is relative: k scales the corner too
+            k = np.percentile(r[ok] / _box_ray(rs, rf, rc, ds[ok] / r[ok], df[ok] / r[ok]), 99.5) if ok.any() else 1.0
+        else:
+            k = np.percentile(np.hypot((xs - cs) / rs, (xf - cf) / rf), 99.5)
         v["centre"] = (float(cs), float(cf))
         v["radii"] = (float(rs * k), float(rf * k))
     return vols
+
+
+SHAPES = ("cylinder", "box")
+ROUND = 0.3            # a new box volume's Roundness: its corner radius as a part of its smaller half width (0 square, 1 round)
 
 
 def _ellipse(rs, rf, phi):
     return rs * np.sin(phi), rf * np.cos(phi)
 
 
-def arc_to_angle(rs, rf, phi0, arc):
-    """Angles reached from phi0 after walking `arc` (array, m, signed) along the ellipse."""
+def _box_ray(rs, rf, rc, ds, df):
+    """Distance from the centre along the unit direction (ds, df) (arrays) to the rectangle of half widths rs, rf with
+    corners of radius rc."""
+    rc = min(max(rc, 0.0), rs, rf)
+    ax, ay = np.abs(ds), np.abs(df)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        tx = np.where(ax > 1e-12, rs / ax, np.inf)       # the side faces x = rs and y = rf
+        ty = np.where(ay > 1e-12, rf / ay, np.inf)
+    t = np.minimum(tx, ty)
+    cx, cy = rs - rc, rf - rc
+    corner = (t * ax > cx + 1e-12) & (t * ay > cy + 1e-12)   # the side hit lies beyond the straight part: a corner
+    if rc > 0 and corner.any():
+        b = ax * cx + ay * cy                              # |t d - c| = rc, the far root
+        c = cx * cx + cy * cy - rc * rc
+        tc = b + np.sqrt(np.maximum(b * b - c, 0.0))
+        t = np.where(corner, tc, t)
+    return t
+
+
+def section(shape, rs, rf, rc, phi):
+    """Points (x along s, y along f) and outward unit normals (ns, nf) of a cross section at angles phi (arrays)."""
+    phi = np.asarray(phi, dtype=float)
+    if shape != "box":
+        x, y = _ellipse(rs, rf, phi)
+        ns, nf = rf * np.sin(phi), rs * np.cos(phi)
+    else:
+        ds, df = np.sin(phi), np.cos(phi)
+        t = _box_ray(rs, rf, rc, ds, df)
+        x, y = t * ds, t * df
+        rc = min(max(rc, 0.0), rs, rf)
+        cx, cy = np.sign(x) * (rs - rc), np.sign(y) * (rf - rc)
+        ns = np.where(np.abs(y) <= rf - rc + 1e-12, np.sign(x), 0.0)
+        nf = np.where(np.abs(x) <= rs - rc + 1e-12, np.sign(y), 0.0)
+        side = (ns != 0) & (nf != 0)                       # exactly at a corner of the straight parts (rc = 0)
+        ns, nf = np.where(side, np.sign(x) * 0.5, ns), np.where(side, np.sign(y) * 0.5, nf)
+        corner = (ns == 0) & (nf == 0)
+        ns = np.where(corner, x - cx, ns)
+        nf = np.where(corner, y - cy, nf)
+    ln = np.hypot(ns, nf)
+    return x, y, ns / ln, nf / ln
+
+
+def offset_section(v, offset):
+    """(shape, rs, rf, rc) of the surface `offset` off volume v (a dict of shape, radii, round)."""
+    shape = v.get("shape", "cylinder")
+    rc = min(max(v.get("round", ROUND), 0.0), 1.0) * min(v["radii"][0], v["radii"][1]) if shape == "box" else 0.0
+    return shape, v["radii"][0] + offset, v["radii"][1] + offset, rc + offset
+
+
+def arc_to_angle(rs, rf, phi0, arc, shape="cylinder", rc=0.0):
+    """Angles reached from phi0 after walking `arc` (array, m, signed) along the cross section."""
     n = 4096
     phi = phi0 + np.linspace(-2 * math.pi, 2 * math.pi, 2 * n + 1)
-    x, y = _ellipse(rs, rf, phi)
+    x, y = section(shape, rs, rf, rc, phi)[:2]
     step = np.hypot(np.diff(x), np.diff(y))
     s = np.concatenate([[0.0], np.cumsum(step)])
     s -= s[n]
     return np.interp(arc, s, phi)
+
+
+def ring(shape, rs, rf, rc, n=96):
+    """n + 1 points (x, y) around a cross section, evenly spaced along it (closed: the last is the first)."""
+    x, y = section(shape, rs, rf, rc, np.linspace(0, 2 * math.pi, 4097))[:2]
+    L = float(np.hypot(np.diff(x), np.diff(y)).sum())
+    phi = arc_to_angle(rs, rf, 0.0, np.linspace(0, L, n + 1), shape, rc)
+    phi[-1] = 2 * math.pi
+    return section(shape, rs, rf, rc, phi)[:2]
 
 
 def guide(js, vols, pts):
@@ -186,8 +268,11 @@ def guide(js, vols, pts):
         geo.addAttrib(hou.attribType.Point, name, default)
     for name, size in (("N", 3), ("up", 3), ("axis_a", 3), ("axis_s", 3), ("axis_f", 3), ("radii", 2), ("centre", 2)):
         geo.addAttrib(hou.attribType.Point, name, (0.0,) * size)
-    for name in ("angle", "height", "offset", "length"):
+    for name in ("angle", "height", "offset", "length", "round"):
         geo.addAttrib(hou.attribType.Point, name, 0.0)
+    geo.addAttrib(hou.attribType.Point, "shape", "cylinder")
+    geo.addAttrib(hou.attribType.Point, "flat", 0)
+    geo.addAttrib(hou.attribType.Point, "flip", 0)
     geo.addAttrib(hou.attribType.Prim, "volume", "")
     byname = {}
     for v in vols:
@@ -199,13 +284,12 @@ def guide(js, vols, pts):
         u, s, f = frame(a, b)
         L = float(np.linalg.norm(b - a))
         c = a + v["centre"][0] * s + v["centre"][1] * f
-        phi = np.linspace(0, 2 * math.pi, 49)
-        x, y = _ellipse(v["radii"][0], v["radii"][1], phi)
+        x, y = ring(*offset_section(v, 0.0), n=48)
         for h in (0.0, 0.5, 1.0):
-            ring = geo.createPolygon(is_closed=False)
+            rg = geo.createPolygon(is_closed=False)
             for q in geo.createPoints([tuple(c + h * L * u + xi * s + yi * f) for xi, yi in zip(x, y)]):
-                ring.addVertex(q)
-            ring.setAttribValue("volume", v["name"])
+                rg.addVertex(q)
+            rg.setAttribValue("volume", v["name"])
         for k in range(0, 48, 12):
             line = geo.createPolygon(is_closed=False)
             for q in geo.createPoints([tuple(c + x[k] * s + y[k] * f), tuple(c + L * u + x[k] * s + y[k] * f)]):
@@ -220,10 +304,9 @@ def guide(js, vols, pts):
         u, s, f = frame(a, b)
         L = float(np.linalg.norm(b - a))
         phi = math.radians(p["angle"])
-        rs, rf = v["radii"][0] + p["offset"], v["radii"][1] + p["offset"]
-        x, y = _ellipse(rs, rf, phi)
+        x, y, ns, nf = (float(w) for w in section(*offset_section(v, p["offset"]), phi))
         c = a + v["centre"][0] * s + v["centre"][1] * f + p["height"] * L * u
-        n = (rf * math.sin(phi)) * s + (rs * math.cos(phi)) * f      # the ellipse's outward normal
+        n = ns * s + nf * f                                           # the section's outward normal
         pt = geo.createPoint()
         pt.setPosition(tuple(c + x * s + y * f))
         pt.setAttribValue("name", p["name"]); pt.setAttribValue("volume", p["volume"])
@@ -232,6 +315,8 @@ def guide(js, vols, pts):
         pt.setAttribValue("radii", tuple(v["radii"])); pt.setAttribValue("centre", tuple(v["centre"]))
         pt.setAttribValue("angle", phi); pt.setAttribValue("height", p["height"] * L)
         pt.setAttribValue("offset", p["offset"]); pt.setAttribValue("length", L)
+        pt.setAttribValue("shape", v.get("shape", "cylinder")); pt.setAttribValue("round", float(v.get("round", ROUND)))
+        pt.setAttribValue("flat", int(p.get("flat", 0))); pt.setAttribValue("flip", int(p.get("flip", 0)))
     return geo
 
 
@@ -245,16 +330,16 @@ def place(pattern, point, flip=False, flat=False, shift=(0.0, 0.0), centre=None)
     x = (q[:, 0] - centre[0] + shift[0]) * (-1.0 if flip else 1.0)
     y = q[:, 1] - centre[1] + shift[1]
     a, s, f, u = (np.array(point[k]) for k in ("axis_a", "axis_s", "axis_f", "up"))
-    rs, rf = point["radii"][0] + point["offset"], point["radii"][1] + point["offset"]
+    vol = {"shape": point.get("shape", "cylinder"), "radii": point["radii"], "round": point.get("round", ROUND)}
+    shape, rs, rf, rc = offset_section(vol, point["offset"])
     c = a + point["centre"][0] * s + point["centre"][1] * f + (point["height"] + y)[:, None] * u
     phi0 = point["angle"]
     if flat:
-        ex, ey = _ellipse(rs, rf, phi0)
-        t = rs * math.cos(phi0) * s - rf * math.sin(phi0) * f
-        t = t / np.linalg.norm(t)
+        ex, ey, ns, nf = (float(w) for w in section(shape, rs, rf, rc, phi0))
+        t = nf * s - ns * f                                # the section's tangent, toward +phi
         return c + ex * s + ey * f + x[:, None] * t
-    phi = arc_to_angle(rs, rf, phi0, x)
-    ex, ey = _ellipse(rs, rf, phi)
+    phi = arc_to_angle(rs, rf, phi0, x, shape, rc)
+    ex, ey = section(shape, rs, rf, rc, phi)[:2]
     return c + ex[:, None] * s + ey[:, None] * f
 
 
@@ -269,12 +354,14 @@ def read_points(geo):
 def _rows(node, count, fields):
     out = []
     for i in range(1, node.parm(count).eval() + 1):
-        out.append({k: (node.parmTuple(p % i).eval() if len(node.parmTuple(p % i)) > 1 else node.parm(p % i).eval()) for k, p in fields.items()})
+        out.append({k: (node.parmTuple(p % i).eval() if len(node.parmTuple(p % i)) > 1 else node.parm(p % i).eval())
+                    for k, p in fields.items() if node.parmTuple(p % i) is not None})
     return out
 
 
-VOL_PARMS = {"name": "vname%d", "start": "vstart%d", "end": "vend%d", "ext0": "vext0%d", "ext1": "vext1%d", "centre": "vcentre%d", "radii": "vradii%d"}
-PT_PARMS = {"name": "pname%d", "volume": "pvolume%d", "angle": "pangle%d", "height": "pheight%d", "offset": "poffset%d"}
+VOL_PARMS = {"name": "vname%d", "start": "vstart%d", "end": "vend%d", "ext0": "vext0%d", "ext1": "vext1%d", "centre": "vcentre%d", "radii": "vradii%d",
+             "shape": "vshape%d", "round": "vround%d"}
+PT_PARMS = {"name": "pname%d", "volume": "pvolume%d", "angle": "pangle%d", "height": "pheight%d", "offset": "poffset%d", "flat": "pflat%d", "flip": "pflip%d"}
 
 
 def volumes_of(node):
@@ -291,7 +378,8 @@ def _set_rows(node, count, fields, rows):
     for i, row in enumerate(rows, 1):
         for k, p in fields.items():
             pt = node.parmTuple(p % i)
-            pt.set(row[k] if len(pt) > 1 else (row[k],))
+            if k in row:
+                pt.set(row[k] if len(pt) > 1 else (row[k],))
 
 
 def cook_guide(py):
@@ -361,7 +449,7 @@ def _base(pattern, P, row, gpts):
         return P.copy(), ((P.min(axis=0) + P.max(axis=0)) / 2, np.eye(3))
     pt, q = gpts[row["point"]], np.asarray(pattern, dtype=float)[:, :2]
     centre = (q.min(axis=0) + q.max(axis=0)) / 2
-    args = (pt, row["flip"], row["flat"], row["shift"])
+    args = (pt,) + resolved(row, pt) + (row["shift"],)
     probe = centre + np.array([(0.0, 0.0), (-EPS, 0.0), (EPS, 0.0), (0.0, -EPS), (0.0, EPS)])
     c, x0, x1, y0, y1 = place(probe, *args, centre=centre)
     x = (x1 - x0) / np.linalg.norm(x1 - x0)
@@ -424,11 +512,18 @@ def cook_arrange(py):
 
 ARR_PARMS = {"panel": "panel%d", "point": "point%d", "flip": "flip%d", "flat": "flat%d", "shift": "shift%d", "fliph": "fliph%d",
              "flipv": "flipv%d", "direct": "direct%d", "dpos": "dpos%d", "dnormal": "dnormal%d", "dup": "dup%d"}
+OFF, ON, FROM_POINT = 0, 1, 2           # a row's Flip Wrap Direction and Flat: its own, or the arrangement point's
+
+
+def resolved(row, point):
+    """(flip, flat) a row lays its panel with on `point` (a dict of the guide's point attributes): the row's own, or
+    the point's (From Point)."""
+    return tuple(bool(point.get(k, 0)) if row.get(k, FROM_POINT) == FROM_POINT else bool(row[k]) for k in ("flip", "flat"))
 
 
 def blank_row(panel):
     """The arrangement of a panel that has no row: as in the 2D window."""
-    return {"panel": panel, "point": "", "flip": 0, "flat": 0, "shift": (0.0, 0.0), "fliph": 0, "flipv": 0, "direct": 0,
+    return {"panel": panel, "point": "", "flip": FROM_POINT, "flat": FROM_POINT, "shift": (0.0, 0.0), "fliph": 0, "flipv": 0, "direct": 0,
             "dpos": (0.0, 0.0, 0.0), "dnormal": (0.0, 0.0, 1.0), "dup": (0.0, 1.0, 0.0)}
 
 
@@ -458,9 +553,9 @@ def _new_row(node, panel):
 
 
 def arrange(node, panel, point, flip=None, flat=None):
-    """Put `panel` on arrangement point `point` (the row of that panel, added when it has none).  flip and flat None:
-    as the row has them (off for a new row).  Direct Positioning and Flip Horizontally / Vertically are cleared: the
-    panel lies on the point as the point lays it."""
+    """Put `panel` on arrangement point `point` (the row of that panel, added when it has none).  flip and flat: True /
+    False set the row's own; None: as the row has them (a new row: From Point, as the point lays panels).  Direct
+    Positioning and Flip Horizontally / Vertically are cleared: the panel lies on the point as the point lays it."""
     i = _new_row(node, panel)
     node.parm("point%d" % i).set(point)
     for name in ("direct", "fliph", "flipv"):
@@ -498,11 +593,14 @@ def arrange_symmetric(node, panel, point):
 
 
 def flip_wrap(node, panel):
-    """Flip Wrap Direction of `panel`'s row.  -> the new value, None when the panel has no row."""
+    """Flip Wrap Direction of `panel`'s row: the other way than it lies now (the row's own value, or its point's), set
+    on the row.  -> the new value, None when the panel has no row."""
     i = row_of(node, panel)
     if i is None:
         return None
-    value = 1 - node.parm("flip%d" % i).eval()
+    row = arrangement_rows(node)[i - 1]
+    pt = read_points(node.inputGeometry(1)).get(row["point"], {}) if node.inputGeometry(1) is not None else {}
+    value = 1 - int(resolved(row, pt)[0])
     with hou.undos.group("Garment Arrange: flip %s" % panel):
         node.parm("flip%d" % i).set(value)
     return bool(value)
@@ -708,3 +806,79 @@ def menu_points(node):
     geo = node.inputGeometry(1)
     names = [pt.attribValue("name") for pt in geo.points() if pt.attribValue("name")] if geo and geo.findPointAttrib("name") else []
     return [x for n in names for x in (n, n)]
+
+
+# ---- arrangement points and bounding volumes of a Garment Avatar node: add, mirror, delete
+
+def add_point(node, name, volume, angle=0.0, height=0.5, offset=OFFSET, flat=False, flip=False):
+    """Add an arrangement point (MD: Add Arrangement Point), or set it when one has this name.  -> its row index."""
+    rows = points_of(node)
+    row = {"name": name, "volume": volume, "angle": float(angle), "height": float(height), "offset": float(offset), "flat": int(flat), "flip": int(flip)}
+    i = next((k for k, r in enumerate(rows, 1) if r["name"] == name), None)
+    with hou.undos.group("Garment Avatar: arrangement point %s" % name):
+        if i is None:
+            i = len(rows) + 1
+            node.parm("points").set(i)
+        for k, p in PT_PARMS.items():
+            node.parm(p % i).set(row[k])
+    return i
+
+
+def mirror_point(node, name):
+    """The arrangement point of the other side of `name` (by its side word, _L / _R): made, or updated, as its mirror
+    image: the volume of the other side (the same one when its name has no side), angle -phi, the same height,
+    offset, Flat and Flip.  -> the partner's name, None when `name` has no side word or the other volume is missing."""
+    src = next((r for r in points_of(node) if r["name"] == name), None)
+    other = mirror(name) if src is not None else None
+    if other is None or other == name:
+        return None
+    vol = mirror(src["volume"]) or src["volume"]
+    if vol not in [v["name"] for v in volumes_of(node)]:
+        return None
+    add_point(node, other, vol, -src["angle"], src["height"], src["offset"], src["flat"], src["flip"])
+    return other
+
+
+def sync_symmetric_points(node, side="L"):
+    """Mirror every arrangement point of one side (`side`: "L" for names with _L / _l / Left / left, "R" for the
+    others) onto the other side (mirror_point), as one undo step.  -> [(point, partner), ...]."""
+    want = ("L", "l", "Left", "left") if side.upper().startswith("L") else ("R", "r", "Right", "right")
+    done = []
+    with hou.undos.group("Garment Avatar: sync symmetric points"):
+        for r in points_of(node):
+            m = _SIDE.search(r["name"])
+            if m and m.group(2) in want:
+                other = mirror_point(node, r["name"])
+                if other:
+                    done.append((r["name"], other))
+    return done
+
+
+def delete_volume(node, name):
+    """Delete Bounding Volume: the volume `name` and every arrangement point on it, as one undo step.  -> the names
+    of the points deleted; ValueError when there is no such volume."""
+    vols = volumes_of(node)
+    k = next((i for i, v in enumerate(vols) if v["name"] == name), None)
+    if k is None:
+        raise ValueError("no bounding volume %r" % name)
+    pts = points_of(node)
+    gone = [p["name"] for p in pts if p["volume"] == name]
+    with hou.undos.group("Garment Avatar: Delete Bounding Volume %s" % name):
+        for i in range(len(pts), 0, -1):
+            if pts[i - 1]["volume"] == name:
+                node.parm("points").removeMultiParmInstance(i - 1)
+        node.parm("volumes").removeMultiParmInstance(k)
+        if node.parm("selvolume") is not None and node.evalParm("selvolume") == name:
+            node.parm("selvolume").set("")
+    return gone
+
+
+def delete_selected_volume(node):
+    """Garment Avatar's Delete Bounding Volume button: deletes the volume chosen in Volume."""
+    name = node.evalParm("selvolume")
+    if name:
+        delete_volume(node, name)
+
+
+def menu_volumes(node):
+    return [x for v in volumes_of(node) for x in (v["name"], v["name"])]

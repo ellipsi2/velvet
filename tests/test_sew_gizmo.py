@@ -16,6 +16,10 @@ Quick Pinch / Advanced Pinch with Soft Selection):
            solver (garment_link.py --trace) given those grabs: straight distance pulls the layer behind, along the
            surface not; selected panels only leaves the sewn panel to the simulation; strength and falloff set how far
            and how hard the points are pulled (kinematic count per frame from the solver's trace).
+  symmetric  Symmetric Pinch (Ctrl+Q) on the T-shirt with its sleeves linked as symmetric: a press on the left sleeve
+           grabs the right sleeve's mirror-image points (pattern) with the same weights, the drag goes to them
+           mirrored in the avatar's plane; Ctrl+Q and the menu turn it off and on; the solver holds both sleeves
+           where the pinch pulls them.
 
 Real clicks, keys and the drawn gizmo in an open Houdini are not tested here: the states get made-up events, their
 drawables are stand-ins, the viewport is an orthographic stand-in camera (1000 pixels a metre).
@@ -650,6 +654,110 @@ ring = grabs["smooth"][0][(grabs["smooth"][1] > 0.25) & (grabs["smooth"][1] < 0.
 print("lift of the smooth falloff's points of weight 0.25 - 0.45: smooth %.4f, constant %.4f m" % (lift("smooth", ring), lift("surface", ring)))
 check("solver: smooth falloff lifts the outer points less than constant", len(ring) > 3 and lift("smooth", ring) < lift("surface", ring) - 0.01)
 check("solver: Quick Pinch: one kinematic point that follows the pointer", kin.get("quick") == (1, 1) and abs(lift("quick", nearest) - 0.05) < 0.002, "%s %.4f" % (kin.get("quick"), lift("quick", nearest)))
+
+# ==== Symmetric Pinch (MD: Ctrl+Q): the T-shirt's sleeves linked as symmetric (Linked Editing); a pinch on the left
+# sleeve pulls the right one too, its drag mirrored
+if not os.path.exists(du.AVATAR):
+    print("== symmetric pinch: skipped, no avatar at %s" % du.AVATAR)
+else:
+    print("== symmetric pinch")
+    t2 = gt.make_chain(workspace=False, garment="tshirt", fbx=du.AVATAR, skin=du.SKIN)
+    tsim, tpat = hou.node(t2["shape"]), hou.node(t2["pattern"] + "/garment_pattern")
+    panels, nid = gp.load(tpat)
+    linked, nid = gp.link(panels, "sleeve_l", "sleeve_r", gp.SYM, nid)
+    gp.store(tpat, panels, nid)
+    maps = gs.symmetric_maps(tsim)
+    check("sleeves linked as symmetric: each maps onto the other", linked and maps.get("sleeve_l", ("",))[0] == "sleeve_r" and maps.get("sleeve_r", ("",))[0] == "sleeve_l",
+          str({k: v[0] for k, v in maps.items()}))
+    g2 = gs._gather(tsim.node("start_from_last").geometry(), tsim.node("body_triangles").geometry(), tsim)
+    P2 = g2["P"].astype(float)
+
+    class SymClient(Client):
+        def read(self):                                   # float32, as the solver's position file
+            return P2.astype(np.float32)
+
+    S2 = gs._Session()
+    S2.node, S2.P, S2.tris, S2.patch, S2.pairs, S2.uv, S2.gen, S2.client, S2.proc = tsim, P2.astype(np.float32), g2["tris"], g2["patch"], g2["pairs"], g2["uv"], 0, SymClient(), Proc()
+    S2.ctl, S2.settings, S2.key, S2.seamkey, S2.mesh, S2.ready = np.zeros(gl.CTL, dtype=np.int32), g2["settings"], g2["key"], g2["seamkey"], None, 1.0
+    hou.session._garment_shape = S2
+    for k, v in (("pinchmode", "advanced"), ("grabradius", 0.05), ("falloff", "smooth"), ("pinchdist", "surface"), ("pinchsym", 1)):
+        tsim.parm(k).set(v)
+    scam = Camera()
+    sv2 = Viewer(scam)
+    sst = garment_shape_drag.State(garment_shape_drag.NAME, sv2)
+    sst.onEnter({"node": tsim})
+    sm = Driver(sst, sv2)
+    sl = np.flatnonzero(g2["patch"] == "sleeve_l")
+    press = None
+    for i in sl[np.argsort(-P2[sl, 2])]:                  # a sleeve_l point the front view sees first
+        hp, hn, huvw = hou.Vector3(), hou.Vector3(), hou.Vector3()
+        o_, d_ = Event(scam, R_.Start, *scam.screen(P2[i])).ray()
+        tri = tsim.geometry().intersect(o_, d_, hp, hn, huvw)
+        if tri >= 0 and g2["patch"][g2["tris"][tri][0]] == "sleeve_l":
+            press = scam.screen(np.array(hp))
+            break
+    sm.ev(R_.Start, *press)
+    sent = S2.client.sent[-1]
+    own, mate = sent[0][g2["patch"][sent[0]] == "sleeve_l"], sent[0][g2["patch"][sent[0]] == "sleeve_r"]
+    check("Symmetric Pinch: a press on the left sleeve grabs points of both sleeves", sst.sym is not None and len(own) > 3 and len(mate) > 3
+          and set(g2["patch"][sent[0]]) == {"sleeve_l", "sleeve_r"}, "%d + %d points" % (len(own), len(mate)))
+    T = maps["sleeve_l"][1]
+    mirrored_uv = np.array([gp.apply(T, g2["uv"][i])[:2] for i in own])
+    check("the partner points are the mirror images in the pattern, with the same weights",
+          np.linalg.norm(mirrored_uv[:, None, :] - g2["uv"][mate][None, :, :], axis=2).min(axis=1).max() < 0.02
+          and np.isclose(sent[2][g2["patch"][sent[0]] == "sleeve_l"].max(), sent[2][g2["patch"][sent[0]] == "sleeve_r"].max()))
+    normal = sst.sym[3]
+    check("the mirror plane is the avatar's (normal along x)", normal is not None and abs(normal[0]) > 0.95, str(np.round(normal, 3)))
+    drag = np.array([0.03, 0.02, 0.0])
+    sm.ev(R_.Active, press[0] + drag[0], press[1] + drag[1])
+    sent = S2.client.sent[-1]
+    k_own, k_mate = g2["patch"][sent[0]] == "sleeve_l", g2["patch"][sent[0]] == "sleeve_r"
+    w = sent[2]
+    d_own = (sent[1][k_own] - P2[sent[0][k_own]]) / w[k_own, None]
+    d_mate = (sent[1][k_mate] - P2[sent[0][k_mate]]) / w[k_mate, None]
+    check("dragging: the left sleeve follows the pointer, the right one the pointer mirrored",
+          np.allclose(d_own, drag, atol=1e-5) and np.allclose(d_mate, gs.mirrored(drag, normal), atol=1e-5) and d_mate[:, 0].mean() < -0.025 and abs(d_mate[:, 1].mean() - 0.02) < 0.002,
+          "left %s, right %s" % (np.round(d_own.mean(axis=0), 4), np.round(d_mate.mean(axis=0), 4)))
+    sm.ev(R_.Changed, press[0] + drag[0], press[1] + drag[1])
+    sst.onKeyEvent({"ui_event": Event(scam, R_.Located, key="ctrl+q")})
+    check("Ctrl+Q turns Symmetric Pinch off", tsim.evalParm("pinchsym") == 0)
+    sm.ev(R_.Start, *press)
+    check("off: only the pressed sleeve", set(g2["patch"][S2.client.sent[-1][0]]) == {"sleeve_l"})
+    sm.ev(R_.Changed, *press)
+    sst.onMenuAction({"menu_item": "pinchsym"})
+    check("the menu turns it on again", tsim.evalParm("pinchsym") == 1)
+    sm.ev(R_.Start, *press)
+    grab = S2.client.sent[-1]
+    sm.ev(R_.Changed, *press)
+    hou.session._garment_shape = None
+
+    # the solver given that grab, lifted 4 cm (mirrored for the right sleeve): both sleeves are pulled
+    LIFT2 = np.array([0.0, 0.04, 0.0])
+    gidx, gw = grab[0], grab[2]
+    gtargets = np.concatenate([gs.pinch_targets(P2[gidx[k]], gw[k], d) for k, d in (
+        (g2["patch"][gidx] == "sleeve_l", LIFT2), (g2["patch"][gidx] == "sleeve_r", gs.mirrored(LIFT2, normal)))])
+    gidx = np.concatenate([gidx[g2["patch"][gidx] == "sleeve_l"], gidx[g2["patch"][gidx] == "sleeve_r"]])
+    gw = np.concatenate([grab[2][g2["patch"][grab[0]] == "sleeve_l"], grab[2][g2["patch"][grab[0]] == "sleeve_r"]])
+    held = {"n": 0, "P": None}
+
+    def on_sym(line, prefix, ctl):
+        ctl[1] += 1
+        _, tgt, _ = gl.control(prefix)
+        if line.startswith("solver ready"):
+            gl.send(ctl, tgt, gidx, gtargets, gw)
+        elif line.startswith("grab frame"):
+            held["n"] += 1
+            if held["n"] == 45:
+                c = gl.attach(prefix, 0)
+                held["P"] = c.read() if c is not None else None
+                gl.send(ctl, tgt, [], [], quit=True)
+    _, _, _, ended = du.solve_until_rest(tsim, on_line=on_sym, trace=True)
+    hard = gw >= 0.999
+    if held["P"] is not None:
+        off = np.linalg.norm(held["P"][gidx[hard]] - gtargets[hard], axis=1)
+        lifted = {s_: float((held["P"][gidx[g2["patch"][gidx] == s_]] - P2[gidx[g2["patch"][gidx] == s_]])[:, 1].mean()) for s_ in ("sleeve_l", "sleeve_r")}
+    check("solver: both sleeves held where the symmetric pinch pulls them", held["P"] is not None and hard.sum() >= 2 and off.max() < 0.002
+          and min(lifted.values()) > 0.02, "%s | %s" % ("" if held["P"] is None else "weight-1 points %.4f m from their targets, lifted %s" % (off.max(), lifted), ended))
 
 print("%d checks failed: %s" % (len(failed), ", ".join(failed)) if failed else "all checks passed")
 sys.exit(1 if failed else 0)

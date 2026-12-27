@@ -38,10 +38,28 @@ import numpy as np
 
 MAXG = 4096                                                 # grabbed points at most (Advanced Pinch with a wide Grab Radius)
 # Garment Sim's solver settings (its parameters of the same names), written into each generation's npz; a changed one
-# makes a new generation.  Metres, m/s^2.  MD's names and defaults: Skin Offset 3 mm, collision thickness 1.5 mm a side,
-# ground on, gravity -9800 mm/s^2 (docs/md_comparison.md 333, 604, 261, 484); friction is Newton's single coefficient
-# (MD's static and kinetic avatar friction, 334: its default not checked)
-SETTINGS = {"selfcollide": 0, "skinoffset": 0.003, "thickness": 0.0015, "friction": 0.45, "ground": 1, "groundheight": 0.0, "gravity": -9.81}
+# makes a new generation.  Metres, seconds, m/s^2.  MD's names and defaults: Skin Offset 3 mm, collision thickness
+# 1.5 mm a side, ground on, gravity -9800 mm/s^2 (docs/md_comparison.md 333, 604, 261, 484).
+#   Simulation Properties (484): Time Step (simulated seconds a frame), Simulations Per Frame (substeps), solver
+#     (nonlinear) iterations and CG iterations a substep, Nonlinear Simulation (off: one linear solve a substep), Air
+#     Damping (velocity lost per second, e^-c), Avatar-Cloth Collision Detection, Self-Collision Detection.
+#   Avatar Static / Kinetic Friction (334): garment_contact.body_contact, each mixed with the fabric's Friction as
+#     sqrt(fabric * avatar) like Newton's own mixing; the defaults keep Newton's example coefficient 0.45 (MD's
+#     defaults not checked).
+#   Default_Fabric (575): Density g/m^2, Stretch Weft / Warp and Shear (Style3D tri_aniso_ke, N/m), Bending Weft /
+#     Warp (edge_aniso_ke), Friction, and Collision Thickness above: Newton's Style3D example values.
+SETTINGS = {"selfcollide": 0, "skinoffset": 0.003, "thickness": 0.0015, "ground": 1, "groundheight": 0.0, "gravity": -9.81,
+            "avatarcollide": 1, "staticfriction": 0.45, "kineticfriction": 0.45,
+            "timestep": 1.0 / 60.0, "substeps": 10, "iterations": 4, "cgiterations": 10, "nonlinear": 1, "airdamping": 0.0,
+            "density": 300.0, "stretchweft": 100.0, "stretchwarp": 100.0, "shear": 10.0, "bendweft": 2.0e-5, "bendwarp": 1.0e-5,
+            "fabricfriction": 0.45}
+FABRIC = ("density", "stretchweft", "stretchwarp", "shear", "bendweft", "bendwarp", "fabricfriction", "thickness")   # Default_Fabric
+# Simulation Properties > Preset (MD: Normal, Animation (Stable), Fitting (accurate fabric)).  Normal is the default
+# above; Animation doubles the substeps (stabler contacts for moving avatars) and damps a little; Fitting solves each
+# substep more exactly (more nonlinear and CG iterations) and damps the motion so the garment settles on the body.
+PRESETS = {"normal": {"timestep": 1.0 / 60.0, "substeps": 10, "iterations": 4, "cgiterations": 10, "nonlinear": 1, "airdamping": 0.0},
+           "animation": {"timestep": 1.0 / 60.0, "substeps": 20, "iterations": 4, "cgiterations": 10, "nonlinear": 1, "airdamping": 0.5},
+           "fitting": {"timestep": 1.0 / 60.0, "substeps": 10, "iterations": 10, "cgiterations": 20, "nonlinear": 1, "airdamping": 2.0}}
 MAXP = 4096                                                 # seam point pairs; more are not sewn (garment_shape warns)
 HDR, CTL, SEW = 16, 8 + MAXG, 4 + 2 * MAXP
 
@@ -149,7 +167,7 @@ def write_generation(ctl, gen):
     ctl[0] += 1
 
 
-def solve(prefix, idle, ke, eps, until_rest=False, trace=False):
+def solve(prefix, idle, ke, eps, until_rest=False, trace=False, frames=0, every=300):
     import gc
     import warp as wp
     import newton
@@ -157,14 +175,15 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False):
 
     wp.config.quiet = True
     wp.init()
-    FPS, SUB = 60, 10
-    DT = 1.0 / FPS / SUB
+    import garment_contact as gc_
+    FPS = 60                                                # frames a second shown; each simulates Time Step seconds
     MAXSTEP = 0.015                                         # metres a grabbed point may move per frame
     SPRING, CLOSE = 1.0e4, 4.0                              # seam spring N/m; m/s its rest length shrinks (zn_sew_*.out)
     PULL = 1.0e4                                            # N/m: the spring of a pinched point of weight 1 that is not kinematic (as a seam's)
     CLOSED, GATE = 0.02, 30                                 # gravity waits until the seams are within CLOSED m, GATE frames at most
-    REST, RESTFRAMES = 2.0e-5, 30                           # the cloth rests when no point moved REST m in a frame (1.2 mm/s) for RESTFRAMES frames
+    REST_SPEED, RESTFRAMES = 1.2e-3, 30                     # the cloth rests when no point moved faster than 1.2 mm/s (simulated) for RESTFRAMES frames
     ACTIVE = int(newton.ParticleFlags.ACTIVE)
+    FRAMES, EVERY = frames, every
 
     @wp.kernel
     def seam_force(q: wp.array(dtype=wp.vec3), flags: wp.array(dtype=wp.int32), pa: wp.array(dtype=wp.int32), pb: wp.array(dtype=wp.int32),
@@ -236,69 +255,141 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False):
 
         b = newton.ModelBuilder(up_axis=newton.Axis.Y)
         newton.solvers.SolverStyle3D.register_custom_attributes(b)
-        # fabric values of Newton's Style3D example, not fitted to a real cloth (garment_performance.md 9.1)
+        # Default_Fabric (Garment Sim's fabric parameters; the defaults are Newton's Style3D example, not fitted to a
+        # real cloth: garment_performance.md 9.1).  Density g/m^2 -> kg/m^2; bending (weft, warp, bias) with the bias
+        # a sixth of weft + warp, as the example's (2e-5, 1e-5, 5e-6)
         style3d.add_cloth_mesh(
             b, pos=wp.vec3(0, 0, 0), rot=wp.quat_identity(), vel=wp.vec3(0, 0, 0),
             panel_verts=uv.tolist(), panel_indices=uvidx.reshape(-1).tolist(),
             vertices=d["vertices"].tolist(), indices=tris.reshape(-1).tolist(),
-            density=0.3, scale=1.0, particle_radius=max(cfg["skinoffset"], 1.0e-4),   # Style3D uses it for the body contact only
-            tri_aniso_ke=wp.vec3(1.0e2, 1.0e2, 1.0e1), edge_aniso_ke=wp.vec3(2.0e-5, 1.0e-5, 5.0e-6))
+            density=cfg["density"] / 1000.0, scale=1.0, particle_radius=max(cfg["skinoffset"], 1.0e-4),   # the body contact's distance
+            tri_aniso_ke=wp.vec3(cfg["stretchweft"], cfg["stretchwarp"], cfg["shear"]),
+            edge_aniso_ke=wp.vec3(cfg["bendweft"], cfg["bendwarp"], (cfg["bendweft"] + cfg["bendwarp"]) / 6.0))
         # Houdini winds polygons clockwise seen from outside, Warp counter-clockwise.  On a closed body Newton tells
         # inside from outside by ray parity and the order does not matter; on an open one (an avatar's skin: neck,
         # wrists) it uses the face normals, and in Houdini order every point outside read as inside and the cloth
         # was pushed into the body (za_avatar.out)
-        b.add_shape_mesh(body=b.add_body(), xform=wp.transform(p=wp.vec3(0, 0, 0), q=wp.quat_identity()),
-                         mesh=newton.Mesh(d["body_vertices"], d["body_indices"][:, [0, 2, 1]].reshape(-1)))
+        if cfg["avatarcollide"]:
+            b.add_shape_mesh(body=b.add_body(), xform=wp.transform(p=wp.vec3(0, 0, 0), q=wp.quat_identity()),
+                             mesh=newton.Mesh(d["body_vertices"], d["body_indices"][:, [0, 2, 1]].reshape(-1)))
         if cfg["ground"]:
             b.add_ground_plane(height=cfg["groundheight"])
         model = b.finalize()
-        model.soft_contact_ke, model.soft_contact_kd, model.soft_contact_mu = ke, 1.0e-5, cfg["friction"]
-        model.shape_material_mu.fill_(cfg["friction"])      # Newton mixes sqrt(mu * shape mu): this keeps it mu
+        model.soft_contact_ke, model.soft_contact_kd = ke, 1.0e-5
         model.set_gravity((0.0, cfg["gravity"], 0.0))
-        solver = newton.solvers.SolverStyle3D(model=model, config=newton.solvers.SolverStyle3D.Config(iterations=4))
+        n = model.particle_count
+        SUB = max(1, int(round(cfg["substeps"])))
+        DT = cfg["timestep"] / SUB
+        REST = REST_SPEED * cfg["timestep"]
+        solver = newton.solvers.SolverStyle3D(model=model, config=newton.solvers.SolverStyle3D.Config(
+            iterations=max(1, int(round(cfg["iterations"]))) if cfg["nonlinear"] else 1, linear_iterations=max(1, int(round(cfg["cgiterations"])))))
         col = solver.collision
-        col.radius = cfg["thickness"]                       # a side: two layers keep twice this apart
+        # collision thickness a side per point (Garment Pattern's per panel value, else Garment Sim's): Newton's broad
+        # phase looks as far as the thickest
+        rad = np.asarray(d["thickness_points"], dtype=np.float32) if "thickness_points" in d and len(d["thickness_points"]) == n else np.full(n, cfg["thickness"], dtype=np.float32)
+        col.radius = float(max(rad.max(), 1.0e-5)) * (1.0 + gc_.MARGIN)
         col.friction_epsilon = eps
-        if not cfg["selfcollide"]:                # cloth against cloth off, the body contact stays
+        if not cfg["selfcollide"]:                          # cloth against cloth off: no candidates are gathered
             col.stiff_vf = col.stiff_ee = col.stiff_ef = 0.0
+        radius = wp.array(rad, dtype=float)
+        weld = wp.array(np.arange(n, dtype=np.int32), dtype=wp.int32)
+        tangled = wp.zeros(n, dtype=wp.int32)              # points of an edge through a face, or of that face (ef_untangle)
+        # pattern neighbourhoods for ef_untangle: the panel (connected piece) of each point, its pattern position and the
+        # longest pattern edge at it
+        cr = np.arange(n)
+
+        def _find(i):
+            while cr[i] != i:
+                cr[i] = cr[cr[i]]; i = cr[i]
+            return i
+        for x, y in np.concatenate([tris[:, [0, 1]], tris[:, [1, 2]]]):
+            rx, ry = _find(x), _find(y)
+            if rx != ry:
+                cr[max(rx, ry)] = min(rx, ry)
+        comp = wp.array(np.array([_find(i) for i in range(n)], dtype=np.int32), dtype=wp.int32)
+        rl = np.zeros(n, dtype=np.float32)
+        for k in range(3):
+            np.maximum.at(rl, uvidx[:, k], rest[:, k].astype(np.float32))
+            np.maximum.at(rl, np.roll(uvidx, 1, axis=1)[:, k], rest[:, k].astype(np.float32))
+        reach = wp.array(rl * 1.01, dtype=float)
+        uvp = wp.array(np.concatenate([uv, np.zeros((len(uv), 1))], axis=1).astype(np.float32), dtype=wp.vec3)
+        MAXC = 16 * n                                       # contacts whose off-diagonal blocks are kept
+        ccount, cidx = wp.zeros(1, dtype=wp.int32), wp.zeros((MAXC, 5), dtype=wp.int32)
+        cw, ca = wp.zeros((MAXC, 5), dtype=float), wp.zeros(MAXC, dtype=wp.mat33)
+        fab = max(cfg["fabricfriction"], 0.0)
+        mu_s, mu_k = (float(np.sqrt(fab * max(cfg[k], 0.0))) for k in ("staticfriction", "kineticfriction"))   # mixed as Newton mixes
         pa, pb = wp.zeros(MAXP, dtype=wp.int32), wp.zeros(MAXP, dtype=wp.int32)
         count, length = wp.zeros(1, dtype=wp.int32), wp.full(MAXP, 1.0e9, dtype=float)
         sidx, sanchor, sk, scount = wp.zeros(MAXG, dtype=wp.int32), wp.zeros(MAXG, dtype=wp.vec3), wp.zeros(MAXG, dtype=float), wp.zeros(1, dtype=wp.int32)
-        # The seams have to be part of the solve: pairs put together after each step stretched the cloth beside
-        # them 2 to 3 times (zn_stitch_*.out).  SolverStyle3D has no place for extra terms, so they ride on the two
-        # collision calls it makes once per iteration (newton 1.8.0: solver_style3d.py step()).
-        acc, mul = col.accumulate_contact_force, col.hessian_multiply
+        # The contacts are garment_contact's kernels (see there why).  The seams have to be part of the solve: pairs
+        # put together after each step stretched the cloth beside them 2 to 3 times (zn_stitch_*.out).  SolverStyle3D
+        # has no place for extra terms, so contacts, seams and pinches ride on the two collision calls it makes once per
+        # nonlinear iteration and once per PCG iteration (newton 1.8.0: solver_style3d.py step()).
+        mul = col.hessian_multiply                          # Newton's: the contacts' diagonal blocks times x
+        shapes = model.shape_count > 0
+        pull = wp.zeros(n, dtype=wp.vec3)
+        friction = wp.ones(1, dtype=float)                  # 0 while new seams close (no gravity then either)
 
         def accumulate(dt, it, s_in, s_out, contacts, rhs, x_prev, diags=None):
-            acc(dt, it, s_in, s_out, contacts, rhs, x_prev, diags)
-            wp.launch(seam_force, dim=MAXP, inputs=[s_in.particle_q, solver._particle_flags, pa, pb, count, length,
+            hd = col.contact_hessian_diags
+            hd.zero_()
+            ccount.zero_()
+            q = s_in.particle_q
+            wp.launch(seam_force, dim=MAXP, inputs=[q, solver._particle_flags, pa, pb, count, length,
                                                     SPRING, CLOSE * dt, int(it == 0), ACTIVE], outputs=[rhs, diags])
-            wp.launch(pull_force, dim=MAXG, inputs=[s_in.particle_q, solver._particle_flags, sidx, sanchor, sk, scount,
+            wp.launch(pull_force, dim=MAXG, inputs=[q, solver._particle_flags, sidx, sanchor, sk, scount,
                                                     int(it == 0), ACTIVE], outputs=[rhs, diags])
+            if shapes:
+                # what static friction has to hold: inertia, stretch, bending, the seams and the pinch (a seam closing
+                # over the body pulls the cloth along it; held back, it was pulled through: test_drape's ellipsoid)
+                wp.copy(pull, rhs)
+                wp.launch(gc_.body_contact, dim=contacts.soft_contact_max, inputs=[
+                    dt, x_prev, q, model.soft_contact_ke, model.soft_contact_kd, mu_s, mu_k, eps, model.particle_radius,
+                    contacts.soft_contact_particle, contacts.soft_contact_count, contacts.soft_contact_max, contacts.soft_contact_shape,
+                    contacts.soft_contact_body_pos, contacts.soft_contact_body_vel, contacts.soft_contact_normal,
+                    model.shape_margin, model.shape_body, s_in.body_q, pull, s_in.particle_qd, friction], outputs=[rhs, hd])
+            if cfg["selfcollide"]:
+                tangled.zero_()
+                wp.launch(gc_.ef_untangle, dim=model.edge_count, inputs=[q, model.tri_indices, model.edge_indices, col.broad_phase_ef, weld, radius,
+                                                                       diags, col.stiff_ef, ccount, MAXC, cidx, cw, ca, uvp, comp, reach], outputs=[tangled, rhs, hd])
+                wp.launch(gc_.vf_contact, dim=n, inputs=[q, x_prev, model.tri_indices, col.broad_phase_vf, weld, radius, diags, col.stiff_vf,
+                                                       tangled, ccount, MAXC, cidx, cw, ca, uvp, comp], outputs=[rhs, hd])
+                wp.launch(gc_.ee_contact, dim=model.edge_count, inputs=[q, x_prev, model.edge_indices, col.broad_phase_ee, weld, radius, diags,
+                                                                      col.stiff_ee, tangled, ccount, MAXC, cidx, cw, ca, uvp, comp], outputs=[rhs, hd])
 
         def multiply(x):
             hx = mul(x)
+            if cfg["selfcollide"]:
+                wp.launch(gc_.contact_mul, dim=MAXC, inputs=[x, ccount, MAXC, cidx, cw, ca], outputs=[hx])
             wp.launch(seam_mul, dim=MAXP, inputs=[x, pa, pb, count, SPRING], outputs=[hx])
             return hx
         col.accumulate_contact_force, col.hessian_multiply = accumulate, multiply
 
         s0, s1 = model.state(), model.state()
         control_ = model.control()
-        pipe = newton.CollisionPipeline(model)
-        contacts = pipe.contacts()
+        pipe = newton.CollisionPipeline(model) if shapes else None
+        contacts = pipe.contacts() if shapes else None
+        damp = float(np.exp(-max(cfg["airdamping"], 0.0) * DT))   # Air Damping: velocity lost per second, as e^-c
         with wp.ScopedCapture() as cap:                     # one frame = SUB substeps, replayed as a CUDA graph
-            pipe.collide(s0, contacts)
+            if shapes:
+                pipe.collide(s0, contacts)
             for _ in range(SUB):
                 s0.clear_forces()
                 solver.step(s0, s1, control_, contacts, DT)
+                if damp < 1.0:
+                    wp.launch(gc_.air_damping, dim=n, inputs=[s1.particle_qd, solver._particle_flags, ACTIVE, damp])
                 (s0, s1) = (s1, s0)
         flags0 = model.particle_flags.numpy().copy()
-        n = model.particle_count
 
         hdr = np.memmap("%s_%d.hdr" % (prefix, gen), dtype=np.int32, mode="w+", shape=(HDR,))
         pos = np.memmap("%s_%d.pos" % (prefix, gen), dtype=np.float32, mode="w+", shape=(n, 3))
         hdr[4] = n
-        print("solver ready: generation %d, %d points, device %s" % (gen, n, wp.get_device()), flush=True)
+        print("solver ready: generation %d, %d points, device %s; %d substeps of %.5f s, %d nonlinear x %d CG iterations, air damping %g, "
+              "avatar %s, ground %s, cloth against cloth %s (thickness %.4f - %.4f m), friction static %.3f kinetic %.3f, density %g g/m2, "
+              "stretch %g / %g, shear %g, bending %g / %g" % (
+                  gen, n, wp.get_device(), SUB, DT, solver.config.iterations, solver.config.linear_iterations, cfg["airdamping"],
+                  "on" if cfg["avatarcollide"] else "off", "on" if cfg["ground"] else "off", "on" if cfg["selfcollide"] else "off",
+                  rad.min(), rad.max(), mu_s, mu_k, cfg["density"], cfg["stretchweft"], cfg["stretchwarp"], cfg["shear"], cfg["bendweft"], cfg["bendwarp"]), flush=True)
 
         P = s0.particle_q.numpy()
         before = P.copy()                                   # positions one frame earlier
@@ -367,6 +458,17 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False):
                     a = np.zeros(MAXP, dtype=np.int32); bb = np.zeros(MAXP, dtype=np.int32)
                     a[:len(pairs)], bb[:len(pairs)] = pairs[:, 0], pairs[:, 1]
                     pa.assign(a); pb.assign(bb); count.assign(np.array([len(pairs)], dtype=np.int32))
+                    root = np.arange(n)
+                    for x, y in pairs:                      # points sewn together are one point of the welded garment
+                        rx, ry = x, y
+                        while root[rx] != rx: rx = root[rx]
+                        while root[ry] != ry: ry = root[ry]
+                        root[max(rx, ry)] = min(rx, ry)
+                    for i in range(n):
+                        r = i
+                        while root[r] != r: r = root[r]
+                        root[i] = r
+                    weld.assign(root.astype(np.int32))
                     length.fill_(1.0e9)
                     gate, woke = GATE, True
             if woke or len(grab):
@@ -397,6 +499,7 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False):
             if (gate == 0) != gravity:
                 gravity = gate == 0
                 model.set_gravity((0.0, cfg["gravity"] if gravity else 0.0, 0.0))
+                friction.fill_(1.0 if gravity else 0.0)     # and no friction: the closing seams slide the cloth over the body
             wp.capture_launch(cap.graph)
             Q = s0.particle_q.numpy()
             ms = (time.perf_counter() - t0) * 1000
@@ -419,7 +522,9 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False):
                 reset = None
             state["frames"] += 1
             state["times"].append(ms)
-            if frame % 300 == 0:
+            if FRAMES and frame >= FRAMES:
+                why = "frame limit"
+            if frame % EVERY == 0:
                 print("generation %d frame %d, last 300 frames %.1f ms median, %d grabbed, %d seam pairs (widest %.4f m), edge max %.2f, y %.3f..%.3f, moved %.1e m" % (
                     gen, frame, float(np.median(state["times"][-300:])), len(grab), len(pairs), widest, edge.max(), P[:, 1].min(), P[:, 1].max(), motion), flush=True)
             spare = 1.0 / FPS - (time.perf_counter() - t0)   # no faster than the display: the GPU is shared with Houdini
@@ -454,6 +559,8 @@ if __name__ == "__main__":
     # Newton's 1e-2 cloth on the ground crept on at 0.1 mm a frame and never came to rest (zc_ground*.out)
     ap.add_argument("--until-rest", action="store_true")
     ap.add_argument("--trace", action="store_true")
+    ap.add_argument("--frames", type=int, default=0)       # end after this many frames of a generation (0: no limit)
+    ap.add_argument("--every", type=int, default=300)      # a progress line every this many frames
     a = ap.parse_args()
-    solve(a.prefix, a.idle, a.ke, a.eps, a.until_rest, a.trace)
+    solve(a.prefix, a.idle, a.ke, a.eps, a.until_rest, a.trace, a.frames, a.every)
     os._exit(0)                                             # skip the interpreter's teardown of Warp and CUDA (2 to 10 s)
