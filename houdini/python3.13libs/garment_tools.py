@@ -335,6 +335,10 @@ def _build_arrange(geo):
     py = sub.createNode("python", "arrange"); py.setInput(0, ins[0]); py.setInput(1, ins[1])
     py.parm("python").set("import garment_arrange\ngarment_arrange.cook_arrange(hou.pwd())\n")
     ptg = hou.ParmTemplateGroup()
+    ptg.append(hou.ButtonParmTemplate(
+        "pick", "Arrange in Viewport", script_callback="import garment_tools; garment_tools.arrange_in_viewport(kwargs['node'])",
+        script_callback_language=hou.scriptLanguage.Python,
+        help="Enters the arrangement tool: click a panel, then an arrangement point. A panel of the other side by name goes on the point of the other side. F flips the wrap direction."))
     arr = hou.FolderParmTemplate("arrangements", "Arrangements", folder_type=hou.folderType.MultiparmBlock)
     arr.addParmTemplate(hou.StringParmTemplate("panel#", "Panel", 1, menu_type=hou.menuType.StringReplace,
                                                item_generator_script=_py_menu("menu_panels"), item_generator_script_language=hou.scriptLanguage.Python))
@@ -346,7 +350,7 @@ def _build_arrange(geo):
     arr.addParmTemplate(hou.FloatParmTemplate("shift#", "Shift", 2, default_value=(0.0, 0.0), min=-0.5, max=0.5,
                                               help="Moves the panel along the surface from the point (m): pattern x around the volume, pattern y along it."))
     ptg.append(arr)
-    _finish(sub, py, "garment_arrange", "Garment Arrange", ptg, messages="arrange", inputs=2, min_inputs=2)
+    _finish(sub, py, "garment_arrange", "Garment Arrange", ptg, state="garment_arrange_pick", messages="arrange", inputs=2, min_inputs=2)   # houdini/viewer_states/garment_arrange_pick.py
 
 
 def build_hdas():
@@ -543,6 +547,20 @@ def pick_seams(node, tool=None):
     hou.session._garment_sew_node = node.path()            # the state reads this: a pinned viewer's current node is the display node
     hou.session._garment_sew_tool = (tool, time.monotonic())   # Houdini enters the state twice (by name, then for the selected node)
     viewer.setCurrentState("garment_sew_pick")
+    return viewer.currentState()
+
+
+@_main
+def arrange_in_viewport(node):
+    """Button on Garment Arrange: enter the arrangement state for this node (houdini/viewer_states/garment_arrange_pick.py)."""
+    viewers = [p for p in hou.ui.paneTabs() if p.type() == hou.paneTabType.SceneViewer]
+    inside = [p for p in viewers if p.pwd() == node.parent()]
+    viewer = (inside or viewers)[0]
+    node.setCurrent(True, clear_all_selected=True)
+    if viewer.pwd() != node.parent():
+        viewer.setPwd(node.parent())
+    hou.session._garment_arrange_node = node.path()        # the state reads this: a pinned viewer's current node is the display node
+    viewer.setCurrentState("garment_arrange_pick")
     return viewer.currentState()
 
 

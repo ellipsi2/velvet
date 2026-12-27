@@ -38,6 +38,7 @@ HOUDINI_PACKAGE_DIR=J:/Dev/velvet hython tests/test_chain.py
 
 ```
 HOUDINI_PACKAGE_DIR=J:/Dev/velvet hython tests/test_drape.py
+HOUDINI_PACKAGE_DIR=J:/Dev/velvet hython tests/test_arrange.py
 ```
 
-`test_chain.py`는 Garment Chain이 만드는 체인을 솔버 없이 검사한다: 노드 종류, 노드 오류, 솔버에 넘기는 패널·재봉 점 쌍(`research/garment_probes/zn_panels_1k.npz`와 비교), Simulate와 Stop. `test_drape.py`는 같은 옷을 타원체에, 1단계 티셔츠를 기준 아바타 피부(Garment Avatar, Garment Arrange; 아바타는 `tests/drape_util.py`의 `AVATAR` 또는 `VELVET_AVATAR`, 파일이 없으면 건너뜀)에 솔버(`garment_link.py --until-rest`)로 멈출 때까지 드레이핑하고(몸을 치운 바닥, Skin Offset 12 mm 티셔츠도) 재봉 간격(2 mm 이하), 변 길이 비(1.6 이하), 몸 안의 점 수(0)를 검사한다. 솔버 스텝 시간은 출력만 한다. 둘 다 실패하면 종료 코드 1이다. 에셋 파일은 `hython -c "import garment_tools; garment_tools.build_hdas()"`로 다시 만든다.
+`test_chain.py`는 Garment Chain이 만드는 체인을 솔버 없이 검사한다: 노드 종류, 노드 오류, 솔버에 넘기는 패널·재봉 점 쌍(`research/garment_probes/zn_panels_1k.npz`와 비교), Simulate와 Stop. `test_drape.py`는 같은 옷을 타원체에, 1단계 티셔츠를 기준 아바타 피부(Garment Avatar, Garment Arrange; 아바타는 `tests/drape_util.py`의 `AVATAR` 또는 `VELVET_AVATAR`, 파일이 없으면 건너뜀)에 솔버(`garment_link.py --until-rest`)로 멈출 때까지 드레이핑하고(몸을 치운 바닥, Skin Offset 12 mm 티셔츠도) 재봉 간격(2 mm 이하), 변 길이 비(1.6 이하), 몸 안의 점 수(0)를 검사한다. 솔버 스텝 시간은 출력만 한다. `test_arrange.py`는 Garment Arrange의 배치 논리(반대쪽 이름, 대칭 배치, Flip Wrap Direction, 미리보기가 노드 결과와 같은지)를 아바타 위 티셔츠로 검사한다. 셋 다 실패하면 종료 코드 1이다. 에셋 파일은 `hython -c "import garment_tools; garment_tools.build_hdas()"`로 다시 만든다.

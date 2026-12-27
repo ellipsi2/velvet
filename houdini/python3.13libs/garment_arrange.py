@@ -356,18 +356,73 @@ def arrangement_rows(node):
     return _rows(node, "arrangements", ARR_PARMS)
 
 
-def arrange(node, panel, point, flip=False, flat=False):
-    """Put `panel` on arrangement point `point` (the row of that panel, added when it has none)."""
-    rows = arrangement_rows(node)
-    i = next((k for k, r in enumerate(rows, 1) if r["panel"] == panel), None)
+def row_of(node, panel):
+    """Index (from 1) of the arrangement row of `panel`, None when it has none."""
+    return next((k for k, r in enumerate(arrangement_rows(node), 1) if r["panel"] == panel), None)
+
+
+def arrange(node, panel, point, flip=None, flat=None):
+    """Put `panel` on arrangement point `point` (the row of that panel, added when it has none).  flip and flat None:
+    as the row has them (off for a new row)."""
+    i = row_of(node, panel)
     if i is None:
-        i = len(rows) + 1
+        i = node.parm("arrangements").eval() + 1
         node.parm("arrangements").set(i)
         node.parm("panel%d" % i).set(panel)
     node.parm("point%d" % i).set(point)
-    node.parm("flip%d" % i).set(int(flip))
-    node.parm("flat%d" % i).set(int(flat))
+    if flip is not None:
+        node.parm("flip%d" % i).set(int(flip))
+    if flat is not None:
+        node.parm("flat%d" % i).set(int(flat))
     return i
+
+
+_SIDE = re.compile(r"(^|[_.])(L|R|l|r|Left|Right|left|right)(?=$|[_.])")
+_OTHER = {"L": "R", "R": "L", "l": "r", "r": "l", "Left": "Right", "Right": "Left", "left": "right", "right": "left"}
+
+
+def mirror(name):
+    """The name of the other side, by a side word between _ or . ('sleeve_l' -> 'sleeve_r', 'Arm_L_Top' ->
+    'Arm_R_Top'); None when the name has none."""
+    m = _SIDE.search(name)
+    return None if m is None else name[:m.start(2)] + _OTHER[m.group(2)] + name[m.end(2):]
+
+
+def arrange_symmetric(node, panel, point):
+    """MD's symmetric arrangement: `panel` goes on `point`, and the panel of the other side (by name) on the point of
+    the other side when both exist.  -> [(panel, point), ...] as arranged."""
+    panels, points = set(menu_panels(node)[::2]), set(menu_points(node)[::2])
+    with hou.undos.group("Garment Arrange: %s on %s" % (panel, point)):
+        arrange(node, panel, point)
+        done = [(panel, point)]
+        other, at = mirror(panel), mirror(point)
+        if other and at and other != panel and other in panels and at in points:
+            arrange(node, other, at)
+            done.append((other, at))
+    return done
+
+
+def flip_wrap(node, panel):
+    """Flip Wrap Direction of `panel`'s row.  -> the new value, None when the panel has no row."""
+    i = row_of(node, panel)
+    if i is None:
+        return None
+    value = 1 - node.parm("flip%d" % i).eval()
+    with hou.undos.group("Garment Arrange: flip %s" % panel):
+        node.parm("flip%d" % i).set(value)
+    return bool(value)
+
+
+def preview(geo, panel, point, flip=False, flat=False, shift=(0.0, 0.0)):
+    """The prims of `panel` in `geo` (Garment Arrange's output: 'pattern' on the points) placed on `point` (a dict of
+    the guide's point attributes), as a new hou.Geometry."""
+    g = hou.Geometry()
+    g.merge(geo)
+    g.deletePrims([p for p in g.prims() if p.attribValue("panel") != panel])
+    if g.intrinsicValue("pointcount"):
+        pattern = np.array(g.pointFloatAttribValues("pattern"), dtype=float).reshape(-1, 3)
+        g.setPointFloatAttribValuesFromString("P", place(pattern, point, flip, flat, shift).astype(np.float32).tobytes(), hou.numericData.Float32)
+    return g
 
 
 def menu_panels(node):

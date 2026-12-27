@@ -25,6 +25,8 @@ Houdini 22 안에서 Marvelous Designer처럼 옷을 만드는 도구의 현재 
 | Garment Cut | 패널을 선으로 자른다(선은 숫자로 입력) |
 | Garment Sew | 재봉 목록. 스테이트 `garment_sew_pick`(Segment Sewing N, Edit Sewing B) |
 | Garment Mesh | 패널을 삼각형 메시로 만들고 재봉 점 쌍을 정한다. Edge Length가 해상도 |
+| Garment Avatar | FBX 아바타를 읽어 피부(출력 1)와 바운딩 볼륨·배치 포인트(출력 2)를 낸다. Fit to Avatar가 관절 이름으로 기본 볼륨과 포인트를 만들고 피부에 맞춘다 |
+| Garment Arrange | 패널을 배치 포인트에 놓고 볼륨을 따라 감는다. 뷰포트 상태 `garment_arrange_pick`: 패널 클릭, 포인트 클릭, 대칭 배치, F 뒤집기 |
 | Garment Sim | Newton Style3D 솔버 프로세스를 띄워 재봉 당기기, 드레이핑, 끌기를 실시간으로 한다(기본 경로). Skin Offset, Avatar Friction, Collision Thickness, Ground, Gravity를 파라미터로 받는다 |
 
 셸프 **Garment Chain**(`garment_tools.make_chain()`)이 패턴 오브젝트와 옷 오브젝트, 두 화면 작업 공간을 한 번에 만든다.
