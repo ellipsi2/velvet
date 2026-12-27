@@ -11,6 +11,7 @@ import numpy as np
 import garment_arrange as ga
 
 NAME = "garment_avatar_edit"
+DOT = 7.0                                          # pixels: an arrangement point's dot at Arrangement Point Size 1
 MENU = NAME + "_menu"
 ICON = "SOP_planarpatchfromcurves"
 PICK = 10.0                                        # pixels: how near the pointer has to be to a volume's lines
@@ -36,7 +37,7 @@ class State(object):
             d.setParams({"color1": hou.Vector4(color + (1.0,)), "line_width": width})
             self.draw[key] = d
         self.dots = hou.GeometryDrawable(scene_viewer, hou.drawableGeometryType.Point, state_name + "_points", hou.Geometry())
-        self.dots.setParams({"color1": hou.Vector4((0.3, 0.6, 1.0, 1.0)), "radius": 7.0, "style": hou.drawableGeometryPointStyle.SmoothCircle})
+        self.dots.setParams({"color1": hou.Vector4((0.3, 0.6, 1.0, 1.0)), "radius": DOT, "style": hou.drawableGeometryPointStyle.SmoothCircle})
         self.label = hou.TextDrawable(scene_viewer, state_name + "_label")
 
     def _say(self, short, detail=None):
@@ -88,6 +89,7 @@ class State(object):
 
     def _refresh(self):
         guide = self._guide()
+        self.dots.setParams({"radius": DOT * ga.point_size(self.node)})   # Arrangement Point Size
         names = {v["name"] for v in ga.volumes_of(self.node)} if self.node is not None else set()
         if self.selected not in names:
             self.selected = None

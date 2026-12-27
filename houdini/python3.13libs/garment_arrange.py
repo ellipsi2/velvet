@@ -42,12 +42,20 @@ PARTS = {"hips": ("hips", "pelvis"), "spine": ("spine",), "chest": ("upperchest"
          "upperarm": ("upperarm",), "lowerarm": ("lowerarm", "forearm"), "hand": ("hand", "wrist"),
          "upperleg": ("upperleg", "thigh"), "lowerleg": ("lowerleg", "calf", "shin", "knee"), "foot": ("foot", "ankle")}
 # default volumes: name, start joint, end joint, start and end extensions (m)
+# (MD's default volumes include hands and feet, for gloves and socks: Hand from the fingertips' last joint (fingers.l:
+# the middle finger's joint farthest from the hand) to the wrist, Foot from the toe joint to the ankle, lengthened past
+# the toe tip and back to the heel)
 VOLUMES = (("Body", "upperleg*", "neck", 0.0, 0.0), ("Neck", "neck", "head", 0.0, 0.03),
            ("Arm_L", "hand.l", "upperarm.l", 0.0, 0.0), ("Arm_R", "hand.r", "upperarm.r", 0.0, 0.0),
-           ("Leg_L", "foot.l", "upperleg.l", 0.0, 0.0), ("Leg_R", "foot.r", "upperleg.r", 0.0, 0.0))
+           ("Leg_L", "foot.l", "upperleg.l", 0.0, 0.0), ("Leg_R", "foot.r", "upperleg.r", 0.0, 0.0),
+           ("Hand_L", "fingers.l", "hand.l", 0.03, 0.02), ("Hand_R", "fingers.r", "hand.r", 0.03, 0.02),
+           ("Foot_L", "toe.l", "foot.l", 0.06, 0.08), ("Foot_R", "toe.r", "foot.r", 0.06, 0.08))
+HAND_FOOT = ("Hand_L", "Hand_R", "Foot_L", "Foot_R")
 # default arrangement points: volume, heights (name suffix, 0..1); one point per height at front, back, left, right
 ROWS = {"Body": (("Hip", 0.2), ("Waist", 0.5), ("Chest", 0.75)), "Neck": (("", 0.5),),
-        "Arm_L": (("", 0.6),), "Arm_R": (("", 0.6),), "Leg_L": (("Thigh", 0.75), ("Shin", 0.3)), "Leg_R": (("Thigh", 0.75), ("Shin", 0.3))}
+        "Arm_L": (("", 0.6),), "Arm_R": (("", 0.6),), "Leg_L": (("Thigh", 0.75), ("Shin", 0.3)), "Leg_R": (("Thigh", 0.75), ("Shin", 0.3)),
+        "Hand_L": (("", 0.5),), "Hand_R": (("", 0.5),), "Foot_L": (("", 0.5),), "Foot_R": (("", 0.5),)}
+POINT_RADIUS = 0.012   # m: an arrangement point's sphere in the garment view at Arrangement Point Size 1
 OFFSET = 0.03          # default distance of a point from its volume (m); MD's default is not known [unverified]
 FRONT = np.array([0.0, 0.0, 1.0])
 
@@ -70,13 +78,41 @@ def joint_key(name):
     return None
 
 
+def tip_key(name):
+    """'Middle Distal.L', 'LeftMiddleDistal', 'J_Bip_L_Middle3' -> 'middle.l'; 'Toe.L', 'LeftToeBase', 'toes_r' ->
+    'toe.l'; None for other joints.  The ends of the hand and foot volumes."""
+    low = name.lower()
+    m = re.search(r"(^|[^a-z])(l|r)([^a-z]|$)|^(left|right)|(left|right)", low)
+    if not m:
+        return None
+    side = (m.group(2) or m.group(4) or m.group(5))[0]
+    flat = re.sub(r"[^a-z]", "", low)
+    if "middle" in flat:
+        return "middle." + side
+    if "toe" in flat:
+        return "toe." + side
+    return None
+
+
 def joints(skel):
-    """{key: position} of a KineFX skeleton geometry (point string `name`)."""
-    out = {}
+    """{key: position} of a KineFX skeleton geometry (point string `name`).  fingers.l / .r: the middle finger's joint
+    farthest from the hand; toe.l / .r: the toe joint farthest from the foot."""
+    out, tips = {}, {}
     for pt in skel.points():
-        key = joint_key(pt.attribValue("name"))
+        name = pt.attribValue("name")
+        key = joint_key(name)
         if key and key not in out:
             out[key] = np.array(pt.position(), dtype=float)
+        elif key is None:
+            t = tip_key(name)
+            if t:
+                tips.setdefault(t, []).append(np.array(pt.position(), dtype=float))
+    for side in ("l", "r"):
+        for tip, base, key in (("middle", "hand", "fingers"), ("toe", "foot", "toe")):
+            cands = tips.get("%s.%s" % (tip, side))
+            if cands and "%s.%s" % (base, side) in out:
+                b = out["%s.%s" % (base, side)]
+                out["%s.%s" % (key, side)] = max(cands, key=lambda q: float(np.linalg.norm(q - b)))
     return out
 
 
@@ -135,9 +171,10 @@ def side_name(vol, ang, js):
     return (("Left", "Right"), ("Top", "Bottom"), ("Front", "Back"))[k][0 if n[k] > 0 else 1]
 
 
-# body ends that carry no volume, so their skin is not counted into the volume beside them: (from, direction from, length)
-ENDS = (("hand.l", "lowerarm.l", 0.2), ("hand.r", "lowerarm.r", 0.2), ("head", "neck", 0.35),
-        ("foot.l", "lowerleg.l", 0.2), ("foot.r", "lowerleg.r", 0.2))
+# body ends that carry no volume, so their skin is not counted into the volume beside them: (from, direction from,
+# length, the joint of the volume that covers it when there is one: a Hand / Foot volume takes its skin itself)
+ENDS = (("hand.l", "lowerarm.l", 0.2, "fingers.l"), ("hand.r", "lowerarm.r", 0.2, "fingers.r"), ("head", "neck", 0.35, None),
+        ("foot.l", "lowerleg.l", 0.2, "toe.l"), ("foot.r", "lowerleg.r", 0.2, "toe.r"))
 
 
 def fit(js, vols, skin):
@@ -146,8 +183,9 @@ def fit(js, vols, skin):
     centre is the middle of those points' spread across the axis (0.5 - 99.5 %), and the ellipse is grown until it
     holds 99.5 % of them, so arranged panels start outside the body."""
     segs = [axis(js, v) for v in vols]
-    for a, ref, length in ENDS:
-        if a in js and ref in js:
+    covered = {v["start"] for v in vols} | {v["end"] for v in vols}
+    for a, ref, length, cover in ENDS:
+        if a in js and ref in js and cover not in covered:
             u = (js[a] - js[ref]) / np.linalg.norm(js[a] - js[ref])
             segs.append((js[a], js[a] + length * u))
     d = np.full((len(skin), len(segs)), np.inf)
@@ -259,20 +297,22 @@ def ring(shape, rs, rf, rc, n=96):
     return section(shape, rs, rf, rc, phi)[:2]
 
 
-def guide(js, vols, pts):
+def guide(js, vols, pts, size=1.0):
     """Arrangement data for Garment Arrange and the viewport: one hou.Geometry point per arrangement point (P on the
-    offset surface, N outward, up along the volume, and the volume's frame and size), and per volume three rings
-    (start, middle, end) and four lines along it (prim group volumes)."""
+    offset surface, N outward, up along the volume, and the volume's frame and size; pscale the radius of its sphere
+    in the garment view, POINT_RADIUS x `size`: Arrangement Point Size), and per volume three rings (start, middle,
+    end) and four lines along it (prim group volumes; their points have pscale 0)."""
     geo = hou.Geometry()
     for name, default in (("name", ""), ("volume", "")):
         geo.addAttrib(hou.attribType.Point, name, default)
-    for name, size in (("N", 3), ("up", 3), ("axis_a", 3), ("axis_s", 3), ("axis_f", 3), ("radii", 2), ("centre", 2)):
-        geo.addAttrib(hou.attribType.Point, name, (0.0,) * size)
+    for name, n in (("N", 3), ("up", 3), ("axis_a", 3), ("axis_s", 3), ("axis_f", 3), ("radii", 2), ("centre", 2)):
+        geo.addAttrib(hou.attribType.Point, name, (0.0,) * n)
     for name in ("angle", "height", "offset", "length", "round"):
         geo.addAttrib(hou.attribType.Point, name, 0.0)
     geo.addAttrib(hou.attribType.Point, "shape", "cylinder")
     geo.addAttrib(hou.attribType.Point, "flat", 0)
     geo.addAttrib(hou.attribType.Point, "flip", 0)
+    geo.addAttrib(hou.attribType.Point, "pscale", 0.0)
     geo.addAttrib(hou.attribType.Prim, "volume", "")
     byname = {}
     for v in vols:
@@ -317,6 +357,7 @@ def guide(js, vols, pts):
         pt.setAttribValue("offset", p["offset"]); pt.setAttribValue("length", L)
         pt.setAttribValue("shape", v.get("shape", "cylinder")); pt.setAttribValue("round", float(v.get("round", ROUND)))
         pt.setAttribValue("flat", int(p.get("flat", 0))); pt.setAttribValue("flip", int(p.get("flip", 0)))
+        pt.setAttribValue("pscale", POINT_RADIUS * float(size))
     return geo
 
 
@@ -386,7 +427,13 @@ def cook_guide(py):
     """Python SOP of Garment Avatar's output 1."""
     node = py.parent()
     js = joints(py.inputGeometry(0))
-    py.geometry().merge(guide(js, volumes_of(node), points_of(node)))
+    size = node.evalParm("pointsize") if node.parm("pointsize") is not None else 1.0
+    py.geometry().merge(guide(js, volumes_of(node), points_of(node), size))
+
+
+def point_size(node):
+    """Arrangement Point Size of a Garment Avatar (1 when it has none): the viewport tools multiply their dots by it."""
+    return float(node.evalParm("pointsize")) if node is not None and node.parm("pointsize") is not None else 1.0
 
 
 def fit_to_avatar(node):
@@ -403,6 +450,56 @@ def fit_to_avatar(node):
         if not points_of(node):
             _set_rows(node, "points", PT_PARMS, default_points(js, vols))
     return vols
+
+
+def add_hand_foot_volumes(node):
+    """Button Add Hand and Foot Volumes (MD: Add Bounding Volume for the hands and feet): the volumes Hand_L, Hand_R,
+    Foot_L, Foot_R this node lacks, fitted to the skin (the volumes it has stay as they are), with their default
+    arrangement points.  -> the names added."""
+    js = joints(node.node("skeleton_out").geometry())
+    have = volumes_of(node)
+    names = {v["name"] for v in have}
+    new = [v for v in default_volumes() if v["name"] in HAND_FOOT and v["name"] not in names and _usable(js, v)]
+    if not new:
+        return []
+    skin = np.array(node.node("skin").geometry().pointFloatAttribValues("P"), dtype=float).reshape(-1, 3)
+    others = [dict(v) for v in have if _usable(js, v)]            # they compete for the skin, their fit is not kept
+    fit(js, others + new, skin)
+    pts = points_of(node)
+    taken = {p["name"] for p in pts}
+    with hou.undos.group("Add Hand and Foot Volumes"):
+        _set_rows(node, "volumes", VOL_PARMS, have + new)
+        _set_rows(node, "points", PT_PARMS, pts + [p for p in default_points(js, new) if p["name"] not in taken])
+    return [v["name"] for v in new]
+
+
+# ---- the avatar's place (the 3D tool's avatar menu: Move Avatar to Ground / Center, Reset Avatar Transform)
+
+def avatar_translate(node):
+    return tuple(node.evalParmTuple("avatart")) if node.parmTuple("avatart") is not None else (0.0, 0.0, 0.0)
+
+
+def move_avatar(node, to, ground=0.0):
+    """Garment Avatar's Avatar Translate set so that its skin stands on `ground` (to="ground": its lowest point at that
+    height) or is centred on the world's Y axis (to="center": the middle of its bounding box at x = z = 0).
+    -> the new translate."""
+    bb = node.node("skin").geometry().boundingBox()
+    t = list(avatar_translate(node))
+    if to == "ground":
+        t[1] += ground - bb.minvec()[1]
+    elif to == "center":
+        t[0] -= bb.center()[0]
+        t[2] -= bb.center()[2]
+    else:
+        raise ValueError("move the avatar to 'ground' or 'center', not %r" % to)
+    with hou.undos.group("Move Avatar to %s" % ("Ground" if to == "ground" else "Center")):
+        node.parmTuple("avatart").set(t)
+    return tuple(t)
+
+
+def reset_avatar_transform(node):
+    with hou.undos.group("Reset Avatar Transform"):
+        node.parmTuple("avatart").set((0.0, 0.0, 0.0))
 
 
 def _usable(js, v):

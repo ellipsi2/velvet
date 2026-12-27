@@ -81,6 +81,10 @@ class State(object):
         """The arrangement points and volumes of the guide (input 2)."""
         self.guide = self.node.inputGeometry(1)
         self.points = ga.read_points(self.guide) if self.guide is not None and self.guide.findPointAttrib("axis_a") else {}
+        # Arrangement Point Size (Garment Avatar): the guide's pscale is POINT_RADIUS times it
+        self.size = next((p["pscale"] / ga.POINT_RADIUS for p in self.points.values() if p.get("pscale", 0.0) > 0.0), 1.0)
+        for key, color, radius in POINTS:
+            self.draw[key].setParams({"radius": radius * self.size})
         dots = hou.Geometry()
         dots.createPoints([tuple(p) for p in self._positions()])
         self.draw["points"].setGeometry(dots)
@@ -123,7 +127,7 @@ class State(object):
         for name, attrs in self.points.items():
             s = vp.mapToScreen(hou.Vector3(self._at(name)))
             d = float(np.hypot(s[0] - mouse[0], s[1] - mouse[1]))
-            if d < PICK and (best is None or d < best[0]):
+            if d < PICK * max(1.0, getattr(self, "size", 1.0)) and (best is None or d < best[0]):
                 best = (d, name, (s[0], s[1]))
         return None if best is None else best[1:]
 

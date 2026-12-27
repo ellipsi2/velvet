@@ -1,0 +1,8 @@
+Setting breakpad minidump AppID = 502570
+SteamInternal_SetMinidumpSteamID:  Caching Steam ID:  76561198063657916 [API loaded no]
+== cg20 [cgiterations:20] run 1 (15 s): solver ended (at rest): 609 frames in 12.9 s = 47.3 frames/s, step median 14.6 ms | seam gap 0.0001, inside 9, stretch 1.26
+== cg20 [cgiterations:20] run 2 (15 s): solver ended (at rest): 616 frames in 12.9 s = 47.6 frames/s, step median 14.6 ms | seam gap 0.0001, inside 9, stretch 1.26
+== it8 [iterations:8] run 1 (9 s): solver ended (at rest): 244 frames in 6.4 s = 38.2 frames/s, step median 15.8 ms | seam gap 0.0001, inside 8, stretch 1.31
+== it8 [iterations:8] run 2 (8 s): solver ended (at rest): 187 frames in 5.4 s = 34.6 frames/s, step median 15.9 ms | seam gap 0.0001, inside 9, stretch 1.32
+== cg15 [cgiterations:15] run 1 (17 s): solver ended (at rest): 750 frames in 14.8 s = 50.7 frames/s, step median 11.5 ms | seam gap 0.0001, inside 9, stretch 1.27
+== cg15 [cgiterations:15] run 2 (17 s): solver ended (at rest): 729 frames in 14.4 s = 50.5 frames/s, step median 11.5 ms | seam gap 0.0001, inside 9, stretch 1.27

@@ -140,13 +140,16 @@ VEX_RESAMPLE = VEX_SPACING + '''
 // panel's spacing (Particle Distance, else Edge Length: the triangle size inside the panel) and collision thickness
 if (!hasprimattrib(0, "panel") || !hasprimattrib(0, "edge")) { error("Garment Mesh: connect the output of Garment Pattern or Garment Sew"); return; }
 int has_segs = hasprimattrib(0, "segs"), has_seam = hasprimattrib(0, "seam"), has_ct = hasprimattrib(0, "cthick");
+int has_fab = hasprimattrib(0, "fabric");
 float edgelen = chf("../edgelen");
-addprimattrib(0, "spacing", 0.0); addprimattrib(0, "cthick", 0.0);
+addprimattrib(0, "spacing", 0.0); addprimattrib(0, "cthick", 0.0); addprimattrib(0, "fabric", "Default_Fabric");
 int np = nprimitives(0);
 for (int p = 0; p < np; p++) {
     string pn = prim(0, "panel", p);
     float sp = spacing(0, pn, edgelen), ct = 0;
     if (has_ct) foreach (int r; findattribval(0, "prim", "panel", pn)) ct = max(ct, prim(0, "cthick", r));
+    string fab = has_fab ? prim(0, "fabric", p) : "";     // the panel's fabric (Fabric List), the same on all its edges
+    if (fab == "") fab = "Default_Fabric";
     int rev = prim(0, "rev", p);
     int vt[] = primvertices(0, p); int M = len(vt) - 1;
     vector pos[]; float cum[]; resize(pos, M + 1); resize(cum, M + 1);
@@ -164,7 +167,7 @@ for (int p = 0; p < np; p++) {
         addvertex(0, q, addpoint(0, lerp(pos[k], pos[k + 1], seg > 0 ? clamp((t - cum[k]) / seg, 0, 1) : 0)));
     }
     setprimattrib(0, "panel", q, pn);
-    setprimattrib(0, "spacing", q, sp); setprimattrib(0, "cthick", q, ct);
+    setprimattrib(0, "spacing", q, sp); setprimattrib(0, "cthick", q, ct); setprimattrib(0, "fabric", q, fab);
     setprimattrib(0, "edge", q, int(prim(0, "edge", p)));
     setprimattrib(0, "seam", q, has_seam ? int(prim(0, "seam", p)) : -1);
     setprimattrib(0, "seamside", q, int(prim(0, "seamside", p)));
@@ -305,10 +308,15 @@ def _build_avatar(geo):
     points (output 2, garment_arrange.py), the Avatar Editor's Arrangement tab of MD."""
     sub = geo.createNode("subnet", "garment_avatar")
     fbx = sub.createNode("file", "avatar_file"); fbx.parm("file").set('`chs("../fbx")`')
-    skin = sub.createNode("blast", "skin"); skin.setInput(0, fbx)
-    skin.parm("group").set('`chs("../skinparts")`'); skin.parm("grouptype").set("prims"); skin.parm("negate").set(1)
+    cut = sub.createNode("blast", "skin_parts"); cut.setInput(0, fbx)
+    cut.parm("group").set('`chs("../skinparts")`'); cut.parm("grouptype").set("prims"); cut.parm("negate").set(1)
+    skin = sub.createNode("xform", "skin"); skin.setInput(0, cut)      # Avatar Translate (Move to Ground / Center)
     skel = sub.createNode("kinefx::fbxcharacterimport", "skeleton"); skel.parm("fbxfile").set('`chs("../fbx")`')
-    sk = sub.createNode("null", "skeleton_out"); sk.setInput(0, skel, 1)
+    skmove = sub.createNode("xform", "skeleton_move"); skmove.setInput(0, skel, 1)
+    for x in (skin, skmove):
+        for k, c in enumerate("xyz"):
+            x.parm("t" + c).setExpression('ch("../avatart%s")' % c)
+    sk = sub.createNode("null", "skeleton_out"); sk.setInput(0, skmove)
     guide = sub.createNode("python", "guide"); guide.setInput(0, sk)
     guide.parm("python").set("import garment_arrange\ngarment_arrange.cook_guide(hou.pwd())\n")
     ptg = hou.ParmTemplateGroup()
@@ -321,10 +329,18 @@ def _build_avatar(geo):
                               "return [x for n in names for x in ('@name=' + n, n)]",
         item_generator_script_language=hou.scriptLanguage.Python,
         help="The parts of the FBX the cloth collides with, as a primitive group (@name=Body_base @name=Body). Leave out the clothes, hair and accessories the avatar wears. Empty: the whole mesh."))
+    ptg.append(hou.FloatParmTemplate("avatart", "Avatar Translate", 3, default_value=(0.0, 0.0, 0.0),
+                                     help="Moves the avatar (skin, skeleton, volumes and arrangement points): Move Avatar to Ground / Center and Reset Avatar Transform of the 3D tool's avatar menu set it."))
     ptg.append(hou.ButtonParmTemplate(
         "fit", "Fit to Avatar", script_callback="import garment_arrange; garment_arrange.fit_to_avatar(kwargs['node'])",
+        script_callback_language=hou.scriptLanguage.Python, join_with_next=True,
+        help="Fits every bounding volume to the skin around its joints (MD: Rearrange Bounding Volume, Fit to Avatar). With no volumes it first adds the default ones (body, neck, arms, legs, hands, feet) and their arrangement points."))
+    ptg.append(hou.ButtonParmTemplate(
+        "addextremities", "Add Hand and Foot Volumes", script_callback="import garment_arrange; garment_arrange.add_hand_foot_volumes(kwargs['node'])",
         script_callback_language=hou.scriptLanguage.Python,
-        help="Fits every bounding volume to the skin around its joints (MD: Rearrange Bounding Volume, Fit to Avatar). With no volumes it first adds the default ones (body, neck, arms, legs) and their arrangement points."))
+        help="Adds the volumes Hand_L, Hand_R, Foot_L and Foot_R (and their arrangement points) that this node lacks, fitted to the skin (MD: Add Bounding Volume for gloves and socks)."))
+    ptg.append(hou.FloatParmTemplate("pointsize", "Arrangement Point Size", 1, default_value=(1.0,), min=0.2, max=5.0,
+                                     help="Size of the arrangement points in the viewport tools and the garment view (1: the default size; MD: Arrangement Point Size)."))
     vols = hou.FolderParmTemplate("volumes", "Bounding Volumes", folder_type=hou.folderType.MultiparmBlock)
     vols.addParmTemplate(hou.StringParmTemplate("vname#", "Name", 1))
     vols.addParmTemplate(hou.StringParmTemplate("vstart#", "Start Joint", 1, help="The lower or outer end (hand, foot; upperleg* = the middle of both hip joints). Joint names are read as body parts: hips, spine, chest, neck, head, upperarm, lowerarm, hand, upperleg, lowerleg, foot, with .l / .r."))
@@ -457,8 +473,8 @@ def build_hdas():
         "proppanel", "Panel", 1, menu_type=hou.menuType.StringReplace,
         item_generator_script="import garment_pattern\nreturn garment_pattern.menu_panel_names(kwargs['node'])",
         item_generator_script_language=hou.scriptLanguage.Python,
-        script_callback="import garment_pattern; garment_pattern.props_to_parms(kwargs['node'])", script_callback_language=hou.scriptLanguage.Python,
-        help="The panel whose simulation properties the two values below show and set (MD: Property Editor of a pattern, Simulation Properties)."))
+        script_callback="import garment_pattern; garment_pattern.props_to_parms(kwargs['node']); garment_pattern.fabric_to_parms(kwargs['node'])", script_callback_language=hou.scriptLanguage.Python,
+        help="The panel whose simulation properties the values below show and set (MD: Property Editor of a pattern, Simulation Properties)."))
     props.addParmTemplate(hou.FloatParmTemplate(
         "ppdist", "Particle Distance", 1, default_value=(0.0,), min=0.0, max=0.7,
         script_callback="import garment_pattern; garment_pattern.props_from_parms(kwargs['node'])", script_callback_language=hou.scriptLanguage.Python,
@@ -467,7 +483,24 @@ def build_hdas():
         "pcthick", "Collision Thickness", 1, default_value=(0.0,), min=0.0, max=0.01,
         script_callback="import garment_pattern; garment_pattern.props_from_parms(kwargs['node'])", script_callback_language=hou.scriptLanguage.Python,
         help="Half the distance (metres) this panel keeps from other layers with Cloth Against Cloth (MD: 1.5 mm a side). 0: Garment Sim's Collision Thickness."))
+    props.addParmTemplate(hou.StringParmTemplate(
+        "pfabric", "Fabric", 1, default_value=("Default_Fabric",), menu_type=hou.menuType.StringReplace,
+        item_generator_script="import garment_shape\nreturn garment_shape.menu_fabrics(kwargs['node'])",
+        item_generator_script_language=hou.scriptLanguage.Python,
+        script_callback="import garment_pattern; garment_pattern.fabric_from_parms(kwargs['node'])", script_callback_language=hou.scriptLanguage.Python,
+        help="The panel's fabric: a name in the Fabric List of the Garment Sim node made from this pattern (MD: Property Editor > Fabric). Default_Fabric: Garment Sim's Default Fabric. The panels of one garment are simulated with their own fabrics at once."))
     ptg.append(props)
+    disp = hou.FolderParmTemplate("display2d", "Display", folder_type=hou.folderType.Simple)
+    for name, label, on, text in (("showseams", "Show Sewing Lines", True, "the sewn edges in the seam's colour, joined by a dashed line"),
+                                  ("showlengths", "Show Line Lengths", True, "the length (mm) of the selected or hovered segments and of what is drawn"),
+                                  ("shownames", "Show Pattern Names", True, "each panel's name at its centre"),
+                                  ("showgrain", "Show Grainline", False, "each panel's grainline: the warp (pattern y) through its centre"),
+                                  ("showlinks", "Show Symmetry / Link Lines", True, "the outlines of linked panels (Linked Editing) in blue")):
+        disp.addParmTemplate(hou.ToggleParmTemplate(name, label, default_value=on, help="The pattern tool draws %s." % text))
+    disp.addParmTemplate(hou.StringParmTemplate("surface2d", "2D Surface", 1, default_value=("solid",), menu_items=("solid", "translucent", "wireframe", "random"),
+                                                menu_labels=("Solid", "Translucent", "Wireframe", "Random Color"),
+                                                help="How the pattern tool fills the panels: one colour, see-through, outlines only, or a colour of its own per panel."))
+    ptg.append(disp)
     ptg.append(hou.DataParmTemplate("pattern", "Pattern", 1, is_hidden=True))
     _finish(sub, poly, "garment_pattern", "Garment Pattern", ptg, state="garment_pattern_edit", inputs=0, min_inputs=0)   # houdini/viewer_states/garment_pattern_edit.py
 
@@ -528,7 +561,11 @@ def build_hdas():
                    '// the panel\'s collision thickness a side (Garment Pattern; 0: Garment Sim\'s) for the solver\n'
                    '// (set by class: the patches carry a primitive cthick, which f@cthick would bind to and not write)\n'
                    'int pr = findattribval(1, "prim", "panel", s@patch);\naddpointattrib(0, "cthick", 0.0);\n'
-                   'setpointattrib(0, "cthick", @ptnum, pr >= 0 ? prim(1, "cthick", pr) : 0.0);', inputs=(rs,))
+                   'setpointattrib(0, "cthick", @ptnum, pr >= 0 ? prim(1, "cthick", pr) : 0.0);\n'
+                   '// and its fabric (Garment Sim\'s Fabric List) for the solver\n'
+                   'addpointattrib(0, "fabric", "Default_Fabric");\n'
+                   'string fab = pr >= 0 ? prim(1, "fabric", pr) : "";\n'
+                   'setpointattrib(0, "fabric", @ptnum, fab == "" ? "Default_Fabric" : fab);', inputs=(rs,))
     flat = _wrangle(sub, "panel_on_prims", tag, "primitive", 's@panel = point(0, "patch", primpoint(0, @primnum, 0));')
     ptg = hou.ParmTemplateGroup()
     ptg.append(hou.FloatParmTemplate(
@@ -665,6 +702,43 @@ def build_hdas():
     fab.addParmTemplate(hou.FloatParmTemplate("thickness", "Collision Thickness", 1, default_value=(D["thickness"],), min=0.0, max=0.01,
                                               help="Half the distance (metres) two layers of cloth keep apart with Cloth Against Cloth, for panels without their own (Garment Pattern). Marvelous Designer's default is 1.5 mm."))
     ptg.append(fab)
+    flist = hou.FolderParmTemplate("fabriclist", "Fabric List", folder_type=hou.folderType.Simple)
+    flist.addParmTemplate(hou.ButtonParmTemplate(
+        "addfabric", "Add Fabric", script_callback="import garment_shape; garment_shape.add_fabric(kwargs['node'])",
+        script_callback_language=hou.scriptLanguage.Python,
+        help="Adds a fabric with Default_Fabric's values (MD: Fabric List, Add). A panel takes a fabric by name: Garment Pattern > Panel Simulation Properties > Fabric, or Properties... in the tools' right mouse button menus."))
+    rows = hou.FolderParmTemplate("fabrics", "Fabrics", folder_type=hou.folderType.MultiparmBlock)
+    rows.addParmTemplate(hou.StringParmTemplate("fname#", "Name", 1, help="The fabric's name, as the panels name it. Default_Fabric is the Default Fabric folder above."))
+    rows.addParmTemplate(hou.ButtonParmTemplate(
+        "freset#", "Reset", join_with_next=True,
+        script_callback="import garment_shape; garment_shape.reset_fabric_entry(kwargs['node'], int(kwargs['script_multiparm_index']))",
+        script_callback_language=hou.scriptLanguage.Python, help="This fabric's values back to the defaults; its name stays (MD: Fabric List, Reset)."))
+    rows.addParmTemplate(hou.ButtonParmTemplate(
+        "fdelete#", "Delete",
+        script_callback="import garment_shape; garment_shape.delete_fabric(kwargs['node'], kwargs['node'].evalParm('fname%s' % kwargs['script_multiparm_index']))",
+        script_callback_language=hou.scriptLanguage.Python, help="Deletes this fabric; the panels that used it go back to Default_Fabric (MD: Fabric List, Delete)."))
+    for key, label, lo, hi in (("density", "Density", 10.0, 1000.0), ("stretchweft", "Stretch-Weft", 1.0, 10000.0), ("stretchwarp", "Stretch-Warp", 1.0, 10000.0),
+                               ("shear", "Shear", 0.1, 10000.0), ("bendweft", "Bending-Weft", 0.0, 0.01), ("bendwarp", "Bending-Warp", 0.0, 0.01),
+                               ("fabricfriction", "Friction", 0.0, 2.0), ("thickness", "Collision Thickness", 0.0, 0.01)):
+        rows.addParmTemplate(hou.FloatParmTemplate("f%s#" % ("friction" if key == "fabricfriction" else key), label, 1, default_value=(D[key],), min=lo, max=hi,
+                                                   help="As the Default Fabric folder's %s, for the panels of this fabric." % label))
+    flist.addParmTemplate(rows)
+    ptg.append(flist)
+    disp = hou.FolderParmTemplate("display3d", "Display", folder_type=hou.folderType.Simple)
+    disp.addParmTemplate(hou.ToggleParmTemplate("showstats", "Show Statistics", default_value=False,
+                                                help="The 3D tool shows the garment's points, edges, triangles, patterns and seams and the solver's frames a second and step time (ms) in the viewport (MD: Show Statistics, Show Simulation Speed)."))
+    disp.addParmTemplate(hou.ToggleParmTemplate("showgarment", "Show Garment", default_value=True,
+                                                help="The garment in the garment view (the object's VIEW node; the output and the render stay the garment)."))
+    disp.addParmTemplate(hou.ToggleParmTemplate("showavatar", "Show Avatar", default_value=True,
+                                                help="The avatar (the second input) in the garment view."))
+    disp.addParmTemplate(hou.ToggleParmTemplate("showpoints", "Show Arrangement Points", default_value=False,
+                                                help="The Garment Avatar's arrangement points as spheres (Arrangement Point Size) in the garment view."))
+    disp.addParmTemplate(hou.ToggleParmTemplate("showsewing", "Show Sewing Lines", default_value=True,
+                                                help="The 3D tool draws a line between the sewn points of each seam."))
+    disp.addParmTemplate(hou.StringParmTemplate("surface3d", "3D Surface", 1, default_value=("solid",), menu_items=("solid", "wireframe", "translucent"),
+                                                menu_labels=("Solid", "Wireframe", "Translucent"),
+                                                help="How the garment is drawn in the garment view: shaded, its triangle edges, or see-through."))
+    ptg.append(disp)
     ptg.append(hou.IntParmTemplate("seq", "Solver Frame", 1, is_hidden=True))
     ptg.append(hou.DataParmTemplate("shape_kept", "Kept Shape", 1, is_hidden=True))
     _finish(sub, py, "garment_sim", "Garment Sim", ptg, state="garment_shape_drag", messages="from_solver", inputs=2)   # houdini/viewer_states/garment_shape_drag.py
@@ -744,8 +818,8 @@ def _others(viewer, mode):
 
 
 def _workspace(pat, sim, sew, simulate):
-    """Leave the user in a place where something can be done at once: the pattern in a front view on one side, the
-    garment on the other, the seam picking tool on, and the garment draping."""
+    """Leave the user in a place where something can be done at once: the pattern in a front view on one side with
+    the seam picking tool on, the garment on the other with the Select/Move tool on, and the garment draping."""
     viewers = [p for p in hou.ui.paneTabs() if p.type() == hou.paneTabType.SceneViewer]
     if not viewers:
         return
@@ -773,6 +847,10 @@ def _workspace(pat, sim, sew, simulate):
     for ne in (p for p in hou.ui.paneTabs() if p.type() == hou.paneTabType.NetworkEditor):
         ne.setPwd(pat)
     pick_seams(sew)                                        # parameters of Garment Sew are shown, edges can be clicked
+    shapes = [c for c in sim.children() if c.type().name() == "garment_sim"]
+    if shapes and sim_view is not pat_view:                # the 3D window's tool, as MD's: Select/Move (its menu: Display,
+        import garment_shape                               # Show Statistics, the avatar's menu, Properties...)
+        garment_shape.shape(shapes[0], select=False, simulate=False)
     if simulate:
         drape(sew)
     hou.ui.setStatusMessage("Garment Chain: pattern view keys: N Segment Sewing, B Edit Sewing, H Polygon, S Rectangle, A Transform Pattern, Z Edit Pattern "
@@ -835,6 +913,58 @@ def drape(node=None, restart=False):
     import garment_shape
     garment_shape.start(sims[0], flat=restart)
     return sims[0].path()
+
+
+def add_view(shape, out, body, avatar=None):
+    """The garment view of a garment object (MD's 3D window display: Show Garment, Show Avatar, Show Arrangement Points,
+    3D Surface): VIEW merges the garment (`out`; drawn shaded, as its triangle edges or see-through after Garment Sim's
+    3D Surface) with the body (`body`'s output 0) and the arrangement points of a Garment Avatar `avatar` as spheres of
+    its Arrangement Point Size, each after Garment Sim's toggle.  VIEW has the display flag, `out` keeps the render flag:
+    what the object outputs and renders stays the garment.  -> the VIEW node."""
+    net = out.parent()
+    rel = "../" + shape.name()
+    empty = net.createNode("add", "view_nothing")
+    wire = net.createNode("convertline", "view_wireframe"); wire.setInput(0, out)
+    clear = net.createNode("attribwrangle", "view_translucent"); clear.setInput(0, out)
+    # a vertex Alpha: the avatar's FBX carries vertex Alpha, and a merge would promote a point one to it; 1 (opaque) on
+    # an avatar without one
+    clear.parm("class").set("vertex")
+    clear.parm("snippet").set('addvertexattrib(0, "Alpha", 1.0);\nsetvertexattrib(0, "Alpha", -1, @vtxnum, 0.35);')
+    style = net.createNode("switch", "view_surface")
+    for i, n in enumerate((out, wire, clear)):
+        style.setInput(i, n)
+    style.parm("input").setExpression('{"wireframe": 1, "translucent": 2}.get(hou.node("%s").evalParm("surface3d"), 0)' % rel, hou.exprLanguage.Python)
+    parts = []
+    for name, src, toggle in (("view_garment", style, "showgarment"), ("view_avatar", body, "showavatar")):
+        sw = net.createNode("switch", name)
+        sw.setInput(0, empty); sw.setInput(1, src, 0)
+        sw.parm("input").setExpression('ch("%s/%s")' % (rel, toggle))
+        parts.append(sw)
+    if avatar is not None:
+        ball = net.createNode("sphere", "view_point_sphere")
+        ball.parm("type").set("polymesh"); ball.parm("rows").set(8); ball.parm("cols").set(12)
+        # the arrangement points alone (the volumes' lines and the skeleton's joints have pscale 0), without the joints'
+        # `transform`, which copytopoints would use instead of pscale
+        targets = net.createNode("blast", "view_point_targets"); targets.setInput(0, avatar, 1)
+        targets.parm("group").set("@pscale>0"); targets.parm("grouptype").set("points"); targets.parm("negate").set(1)
+        bare = net.createNode("attribdelete", "view_point_attribs"); bare.setInput(0, targets)
+        bare.parm("ptdel").set("transform rest_transform")
+        dots = net.createNode("copytopoints::2.0", "view_point_spheres"); dots.setInput(0, ball); dots.setInput(1, bare)
+        sw = net.createNode("switch", "view_points")
+        sw.setInput(0, empty); sw.setInput(1, dots)
+        sw.parm("input").setExpression('ch("%s/showpoints")' % rel)
+        parts.append(sw)
+    view = net.createNode("merge", "VIEW")
+    for i, n in enumerate(parts):
+        view.setInput(i, n)
+    view.setDisplayFlag(True)
+    out.setRenderFlag(True)
+    return view
+
+
+def view_of(shape):
+    """The VIEW node (add_view) of the garment object of Garment Sim `shape`, None when it has none."""
+    return shape.parent().node("VIEW") if shape is not None and shape.parent() is not None else None
 
 
 def _sims_of(node):
@@ -944,9 +1074,10 @@ def make_chain(workspace=True, garment="starter", fbx=None, skin=""):
         shape.setInput(0, placed); shape.setInput(1, body, 0)
         out = sim.createNode("null", "OUT"); out.setInput(0, shape)
         out.setDisplayFlag(True); out.setRenderFlag(True)
+        view = add_view(shape, out, body, body if fbx else None)
         sim.layoutChildren()
         root.layoutChildren((pat, sim))
     if workspace and hou.isUIAvailable():
         _workspace(pat, sim, sew, True)
     return {"pattern": pat.path(), "garment": sim.path(), "sew": sew.path(), "mesh": mesh.path(), "shape": shape.path(), "out": out.path(),
-            "placed": placed.path(), "body": body.path()}
+            "placed": placed.path(), "body": body.path(), "view": view.path()}

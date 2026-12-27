@@ -42,7 +42,8 @@ check("node types", types == TYPES, " ".join(types))
 r = gt.make_chain(workspace=False)
 pat, garment, sim = hou.node(r["pattern"]), hou.node(r["garment"]), hou.node(r["shape"])
 check("chain without node errors", not errors(pat) and not errors(garment), repr(errors(pat) + errors(garment)))
-check("garment nodes", sorted(n.type().name() for n in garment.children()) == ["garment_sim", "null", "object_merge", "sphere", "xform", "xform"],
+check("garment nodes (with the garment view VIEW: Show Garment / Avatar, 3D Surface)", sorted(n.type().name() for n in garment.children()) == sorted(
+      ["garment_sim", "null", "object_merge", "sphere", "xform", "xform", "add", "convertline", "attribwrangle", "switch", "switch", "switch", "merge"]),
       " ".join(n.name() + ":" + n.type().name() for n in garment.children()))
 check("Garment Sim asks to be simulated", any("Not simulated yet" in w for w in sim.warnings()), repr(sim.warnings()))
 

@@ -1,0 +1,78 @@
+{
+ "before": [
+  [
+   "SceneViewer",
+   "panetab1"
+  ],
+  [
+   "Parm",
+   "panetab3"
+  ],
+  [
+   "NetworkEditor",
+   "panetab2"
+  ]
+ ],
+ "chain": {
+  "pattern": "/obj/pattern",
+  "garment": "/obj/garment",
+  "sew": "/obj/pattern/garment_sew",
+  "mesh": "/obj/pattern/garment_mesh",
+  "shape": "/obj/garment/sim",
+  "out": "/obj/garment/OUT",
+  "placed": "/obj/garment/place_back",
+  "body": "/obj/garment/body_placeholder",
+  "view": "/obj/garment/VIEW"
+ },
+ "panes": [
+  {
+   "tab": "panetab1",
+   "type": "SceneViewer",
+   "pwd": "/obj/pattern",
+   "pinned": true,
+   "viewport": "Front",
+   "state": "garment_sew_pick",
+   "ortho": true,
+   "split": 0.5,
+   "size": [
+    597,
+    1221
+   ],
+   "displayed": "/obj/pattern/garment_mesh",
+   "objects": [
+    "/obj/pattern"
+   ],
+   "open_polys": 0
+  },
+  {
+   "tab": "panetab3",
+   "type": "Parm"
+  },
+  {
+   "tab": "panetab2",
+   "type": "NetworkEditor",
+   "pwd": "/obj/pattern"
+  },
+  {
+   "tab": "panetab4",
+   "type": "SceneViewer",
+   "pwd": "/obj/garment",
+   "pinned": true,
+   "viewport": "Perspective",
+   "state": "garment_shape_drag",
+   "ortho": false,
+   "split": 0.5,
+   "size": [
+    588,
+    1169
+   ],
+   "displayed": "/obj/garment/VIEW",
+   "objects": [
+    "/obj/garment"
+   ],
+   "open_polys": 0
+  }
+ ],
+ "solver_frame": 298
+}
+viewport shots: ['J:/Dev/velvet/research/garment_probes\\zl_workspace_gui_0_pattern.png', 'J:/Dev/velvet/research/garment_probes\\zl_workspace_gui_1_garment.png']

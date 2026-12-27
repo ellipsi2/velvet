@@ -19,6 +19,11 @@ with the repo package, the Newton environment and a GPU.
            drape at rest with the seams closed within 2 mm.  Collision thickness per panel reaches the solver per point.
   layers   two cloth squares stacked on the ground with Cloth Against Cloth: they rest the two layers' thickness apart
            (1.5 mm a side by default; 4 mm on the upper one's points).
+  list     Fabric List (MD: Fabric List Window): fabrics added, reset and deleted on Garment Sim (one undo step each), a
+           panel's fabric in Garment Pattern reaching the mesh's points, the solver's per-triangle and per-point values
+           (its "fabrics:" line), two panels of one garment simulated at once with different fabrics (the starter's
+           front stiff and back stretchy, then swapped: each panel stretches as its own fabric says), and two squares
+           on one 20 degree slope with different fabric Friction (the grippy one holds, the slick one slides).
   self     Cloth Against Cloth at rest (the jitter of research/garment_probes/zj_self_jitter.out): the starter dropped
            onto the ground (launched from 30 cm, and gently) and the stage-1 T-shirt on the reference avatar's skin
            (drape_util.SKIN) come to rest, seams closed, none inside the body (edges through faces are counted and
@@ -34,7 +39,7 @@ import garment_shape as gs
 import garment_pattern as gp
 import drape_util as du
 
-SECTIONS = ("parms", "fabric", "friction", "air", "panels", "layers", "self")
+SECTIONS = ("parms", "fabric", "friction", "air", "panels", "layers", "list", "self")
 want = [s for s in sys.argv[1:] if s in SECTIONS] or list(SECTIONS)
 GAP = 0.002
 failed = []
@@ -302,6 +307,116 @@ if "layers" in want:
         check("layers %.1f mm: apart by the two thicknesses" % (top * 1000), abs(gaps[top] - (D["thickness"] + top)) < 0.0008, "%.4f m" % gaps[top])
     check("the thicker side's points keep the layers further apart", abs((gaps[0.004] - gaps[D["thickness"]]) - (0.004 - D["thickness"])) < 0.0008,
           "%.4f m more" % (gaps[0.004] - gaps[D["thickness"]]))
+
+# ==== Fabric List: per-panel fabrics simulated at once
+FABRICS_LINE = re.compile(r"(\S+) (\d+) triangles, density ([\d.e+-]+) g/m2, stretch ([\d.e+-]+) / ([\d.e+-]+), shear ([\d.e+-]+), "
+                          r"bending ([\d.e+-]+) / ([\d.e+-]+), friction ([\d.e+-]+)")
+
+
+def fabrics_line(out):
+    line = next((l for l in out.splitlines() if l.startswith("fabrics: ")), "")
+    return {m.group(1): {"tris": int(m.group(2)), "density": float(m.group(3)), "stretch": (float(m.group(4)), float(m.group(5))),
+                         "shear": float(m.group(6)), "friction": float(m.group(9))} for m in FABRICS_LINE.finditer(line[len("fabrics: "):])}
+
+
+def panel_stretch(info, P, name):
+    """Median and 95th percentile of the edge length / pattern length of the panel's triangles."""
+    t = info["tris"][info["patch"][info["tris"][:, 0]] == name]
+    rest = np.linalg.norm(info["uv"][t] - info["uv"][np.roll(t, 1, axis=1)], axis=2)
+    r = (np.linalg.norm(P[t] - P[np.roll(t, 1, axis=1)], axis=2) / np.maximum(rest, 1e-9)).ravel()
+    return float(np.median(r)), float(np.percentile(r, 95))
+
+
+if "list" in want:
+    print("== list: Fabric List")
+    r = gt.make_chain(workspace=False)
+    sim, pat, mesh = hou.node(r["shape"]), hou.node(r["pattern"] + "/garment_pattern"), hou.node(r["mesh"])
+    check("a new garment has Default_Fabric alone, its panels on it", gs.fabric_names(sim) == [gl.DEFAULT_FABRIC]
+          and gp.panel_fabric(pat, "front") == gp.panel_fabric(pat, "back") == gl.DEFAULT_FABRIC)
+    stiff = {"stretchweft": 3000.0, "stretchwarp": 3000.0, "shear": 300.0, "bendweft": 1.0e-4, "bendwarp": 1.0e-4, "density": 250.0}
+    soft = {"stretchweft": 6.0, "stretchwarp": 6.0, "shear": 0.6, "bendweft": 1.0e-6, "bendwarp": 1.0e-6, "density": 450.0}
+    a = gs.add_fabric(sim, "Stiff", **stiff)
+    b = gs.add_fabric(sim, "Stretchy", **soft)
+    c = gs.add_fabric(sim)
+    check("Add Fabric: named, unique, Default_Fabric's values unless given", (a, b) == ("Stiff", "Stretchy") and c == "Fabric_1"
+          and abs(sim.evalParm("fdensity3") - sim.evalParm("density")) < 1e-9 and abs(sim.evalParm("fstretchweft1") - 3000.0) < 1e-9, str(gs.fabric_names(sim)))
+    sim.parm("fdensity3").set(999.0)
+    sim.parm("freset3").pressButton()
+    check("a row's Reset: its values back to the defaults, its name kept", abs(sim.evalParm("fdensity3") - D["density"]) < 1e-9 and sim.evalParm("fname3") == "Fabric_1")
+    gp.set_panel_fabric(pat, "back", "Fabric_1")
+    moved = gs.delete_fabric(sim, "Fabric_1")
+    check("Delete: the row goes, its panels back to Default_Fabric", gs.fabric_names(sim) == [gl.DEFAULT_FABRIC, "Stiff", "Stretchy"] and moved == ["back"]
+          and gp.panel_fabric(pat, "back") == gl.DEFAULT_FABRIC, "%s %s" % (gs.fabric_names(sim), moved))
+    hou.undos.performUndo()
+    check("Delete is one undo step", "Fabric_1" in gs.fabric_names(sim) and gp.panel_fabric(pat, "back") == "Fabric_1", str(gs.fabric_names(sim)))
+    gs.delete_fabric(sim, "Fabric_1")
+    pat.parm("proppanel").set("front"); pat.parm("proppanel").pressButton()
+    pat.parm("pfabric").set("Stiff"); pat.parm("pfabric").pressButton()
+    gp.set_panel_fabric(pat, "back", "Stretchy")
+    check("Garment Pattern's Fabric parameter sets the chosen panel's fabric; the menu lists the Fabric List",
+          gp.panel_fabric(pat, "front") == "Stiff" and [x for x in pat.parm("pfabric").menuItems()] == [gl.DEFAULT_FABRIC, "Stiff", "Stretchy"],
+          str(pat.parm("pfabric").menuItems()))
+    geo = mesh.geometry()
+    pf = dict(zip(geo.primStringAttribValues("panel"), geo.primStringAttribValues("fabric"))) if geo.findPrimAttrib("fabric") else {}
+    patch = np.array(geo.pointStringAttribValues("patch"))
+    fab = np.array(geo.pointStringAttribValues("fabric"))
+    check("the mesh's points carry their panel's fabric", set(fab[patch == "front"]) == {"Stiff"} and set(fab[patch == "back"]) == {"Stretchy"},
+          "%s / %s" % (set(fab[patch == "front"]), set(fab[patch == "back"])))
+    info = gs._gather(sim.node("start_from_last").geometry(), sim.node("body_triangles").geometry(), sim)
+    names = [f["name"] for f in info["fabrics"]]
+    tri_names = np.array(names)[info["tri_fabric"]]
+    tri_patch = info["patch"][info["tris"][:, 0]]
+    check("each triangle gets its panel's fabric row", set(tri_names[tri_patch == "front"]) == {"Stiff"} and set(tri_names[tri_patch == "back"]) == {"Stretchy"})
+    check("Collision Thickness per point from its fabric", np.allclose(info["thickness"], D["thickness"]))
+
+    def drape(front, back):
+        gp.set_panel_fabric(pat, "front", front); gp.set_panel_fabric(pat, "back", back)
+        info = gs._gather(sim.node("start_from_last").geometry(), sim.node("body_triangles").geometry(), sim)
+        r_ = du.run(info, frames=1500)
+        P = r_["P"].astype(float)
+        m = du.measure(info, P, sim.node("body_triangles").geometry())
+        st = {n: panel_stretch(info, P, n) for n in ("front", "back")}
+        print("front %s, back %s: %s; stretch median / 95%%: front %.3f / %.3f, back %.3f / %.3f; seams %.4f m, %d inside" % (
+            front, back, r_["ended"], st["front"][0], st["front"][1], st["back"][0], st["back"][1], m["gap"], m["inside"]))
+        return r_, st, m
+    r1, st1, m1 = drape("Stiff", "Stretchy")
+    fl = fabrics_line(r1["out"])
+    print("solver: " + str(fl))
+    check("the solver gets both fabrics with their values and triangle counts", set(fl) == {gl.DEFAULT_FABRIC, "Stiff", "Stretchy"}
+          and fl["Stiff"]["stretch"] == (3000.0, 3000.0) and fl["Stretchy"]["stretch"] == (6.0, 6.0) and fl["Stiff"]["density"] == 250.0
+          and fl["Stretchy"]["density"] == 450.0 and fl["Stiff"]["tris"] > 0 and fl["Stretchy"]["tris"] > 0 and fl[gl.DEFAULT_FABRIC]["tris"] == 0, str(fl))
+    r2, st2, m2 = drape("Stretchy", "Stiff")
+    for label, rr, m in (("stiff front, stretchy back", r1, m1), ("stretchy front, stiff back", r2, m2)):
+        check("%s: at rest, seams closed" % label, "(at rest)" in rr["ended"] and m["gap"] <= GAP, "%s; %.4f m" % (rr["ended"], m["gap"]))
+    check("one garment, two fabrics at once: the stiff panel stretches less than the stretchy one in the same drape",
+          st1["front"][1] < st1["back"][1] - 0.02 and st2["back"][1] < st2["front"][1] - 0.02,
+          "front/back 95%%: %.3f/%.3f, swapped %.3f/%.3f" % (st1["front"][1], st1["back"][1], st2["front"][1], st2["back"][1]))
+    check("swapping the fabrics swaps the stretch: each panel follows its own fabric",
+          st2["front"][1] > st1["front"][1] + 0.02 and st1["back"][1] > st2["back"][1] + 0.02)
+
+    print("== list: two squares on one 20 degree slope, fabric Friction 1.0 and 0.05")
+    t = math.radians(20)
+    d, nn, z = np.array([math.cos(t), -math.sin(t), 0.0]), np.array([math.sin(t), math.cos(t), 0.0]), np.array([0.0, 0.0, 1.0])
+    bodyP = np.array([-1.5 * d - 0.5 * z, 1.5 * d - 0.5 * z, 1.5 * d + 0.5 * z, -1.5 * d + 0.5 * z])
+    bodytris = houdini_order(bodyP, [(0, 1, 2), (0, 2, 3)], lambda m: np.tile(nn, (len(m), 1)))
+    sq = [grid(21, 21, 0.01, -0.7 * d + dz * z + (D["skinoffset"] + 0.0005) * nn, d, z) for dz in (-0.3, 0.1)]
+    P = np.r_[sq[0][0], sq[1][0]]
+    tris = np.r_[sq[0][1], sq[1][1] + len(sq[0][0])]
+    uv = np.r_[sq[0][2], sq[1][2] + (0.5, 0.0)]
+    info = model(P, tris, uv, bodyP, bodytris, ground=0, staticfriction=1.0, kineticfriction=1.0)
+    n0 = len(sq[0][0])
+    row = [D[k] for k in gl.FABRIC]
+    table = np.array([row, row, row], dtype=np.float32)
+    table[1, gl.FABRIC.index("fabricfriction")], table[2, gl.FABRIC.index("fabricfriction")] = 1.0, 0.05
+    info.update(fabrics=[{"name": gl.DEFAULT_FABRIC}, {"name": "Grippy"}, {"name": "Slick"}], fabric_table=table,
+                point_fabric=np.r_[np.full(n0, 1), np.full(len(P) - n0, 2)].astype(np.int32),
+                tri_fabric=np.r_[np.full(len(sq[0][1]), 1), np.full(len(sq[1][1]), 2)].astype(np.int32))
+    r_ = du.run(info, frames=90)
+    slid = (r_["P"].astype(float) - P) @ d
+    grip, slick = float(slid[:n0].mean()), float(slid[n0:].mean())
+    print("%s; Grippy slid %.4f m, Slick %.4f m; %s" % (r_["ended"], grip, slick, fabrics_line(r_["out"])))
+    check("one model, two fabric Frictions at once: the grippy square holds, the slick one slides", abs(grip) < 0.001 and slick > 0.1,
+          "%.4f / %.4f m" % (grip, slick))
 
 # ==== Cloth Against Cloth at rest
 if "self" in want:

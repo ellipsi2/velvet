@@ -1,0 +1,54 @@
+Setting breakpad minidump AppID = 502570
+SteamInternal_SetMinidumpSteamID:  Caching Steam ID:  76561198063657916 [API loaded no]
+== final [] run 1 (30 s): solver ended (frame limit): 1500 frames in 27.3 s = 54.9 frames/s, step median 8.3 ms | seam gap 0.0001, inside 8, stretch 1.28
+frames 1261 - 1500 read; 342 points still move faster than the rest speed in the last 60 frames (max 1.75e-04 m a frame)
+  moving points by panel: {np.str_('back'): 55, np.str_('front'): 287}
+  their distance to the body: min 0.0030 median 0.0271 max 0.0890 m (skin offset 0.0030); seam points among them 24
+  pt   850 front  uv (0.294, 0.231) sd +0.0120 m | 1.75e-04 m/frame, swing 1.12e-03 m along [0.1  0.08 0.99], period 20.0 frames
+  pt   851 front  uv (0.302, 0.254) sd +0.0093 m | 1.72e-04 m/frame, swing 1.10e-03 m along [0.09 0.07 0.99], period 20.0 frames
+  pt   849 front  uv (0.276, 0.253) sd +0.0106 m | 1.72e-04 m/frame, swing 1.10e-03 m along [0.1  0.08 0.99], period 20.0 frames
+  pt   859 front  uv (0.318, 0.242) sd +0.0125 m | 1.71e-04 m/frame, swing 1.09e-03 m along [0.09 0.06 0.99], period 20.0 frames
+  pt   836 front  uv (0.310, 0.219) sd +0.0143 m | 1.70e-04 m/frame, swing 1.09e-03 m along [0.09 0.07 0.99], period 20.0 frames
+  pt   847 front  uv (0.273, 0.229) sd +0.0148 m | 1.68e-04 m/frame, swing 1.09e-03 m along [0.1  0.09 0.99], period 20.0 frames
+  pt   857 front  uv (0.337, 0.233) sd +0.0171 m | 1.65e-04 m/frame, swing 1.07e-03 m along [0.09 0.05 0.99], period 20.0 frames
+  pt   844 front  uv (0.329, 0.211) sd +0.0183 m | 1.64e-04 m/frame, swing 1.07e-03 m along [0.09 0.06 0.99], period 20.0 frames
+  pt   856 front  uv (0.290, 0.272) sd +0.0075 m | 1.64e-04 m/frame, swing 1.05e-03 m along [0.09 0.06 0.99], period 20.0 frames
+  pt   848 front  uv (0.255, 0.242) sd +0.0169 m | 1.61e-04 m/frame, swing 1.06e-03 m along [0.1  0.1  0.99], period 20.0 frames
+  pt   837 front  uv (0.300, 0.200) sd +0.0162 m | 1.60e-04 m/frame, swing 1.04e-03 m along [0.1  0.09 0.99], period 20.0 frames
+  pt   858 front  uv (0.335, 0.260) sd +0.0133 m | 1.59e-04 m/frame, swing 1.02e-03 m along [0.09 0.05 0.99], period 20.0 frames
+  coherence: first singular value carries 95 % of the moving points' motion
+== final [] run 2 (30 s): solver ended (frame limit): 1500 frames in 27.4 s = 54.8 frames/s, step median 8.4 ms | seam gap 0.0001, inside 9, stretch 1.28
+frames 1261 - 1500 read; 324 points still move faster than the rest speed in the last 60 frames (max 2.40e-04 m a frame)
+  moving points by panel: {np.str_('back'): 33, np.str_('front'): 291}
+  their distance to the body: min 0.0030 median 0.0256 max 0.0929 m (skin offset 0.0030); seam points among them 10
+  pt   853 front  uv (0.254, 0.267) sd +0.0120 m | 2.40e-04 m/frame, swing 1.45e-03 m along [-0.1  -0.09 -0.99], period 20.0 frames
+  pt   849 front  uv (0.276, 0.253) sd +0.0110 m | 2.36e-04 m/frame, swing 1.43e-03 m along [-0.1  -0.09 -0.99], period 20.0 frames
+  pt   854 front  uv (0.272, 0.282) sd +0.0080 m | 2.35e-04 m/frame, swing 1.40e-03 m along [-0.1  -0.08 -0.99], period 20.0 frames
+  pt   852 front  uv (0.252, 0.293) sd +0.0087 m | 2.32e-04 m/frame, swing 1.38e-03 m along [-0.1  -0.08 -0.99], period 20.0 frames
+  pt   744 front  uv (0.229, 0.274) sd +0.0157 m | 2.26e-04 m/frame, swing 1.38e-03 m along [-0.11 -0.1  -0.99], period 20.0 frames
+  pt   856 front  uv (0.290, 0.272) sd +0.0079 m | 2.26e-04 m/frame, swing 1.35e-03 m along [-0.1  -0.08 -0.99], period 20.0 frames
+  pt   848 front  uv (0.255, 0.242) sd +0.0162 m | 2.25e-04 m/frame, swing 1.38e-03 m along [-0.1  -0.09 -0.99], period 20.0 frames
+  pt   739 front  uv (0.235, 0.252) sd +0.0182 m | 2.22e-04 m/frame, swing 1.36e-03 m along [-0.11 -0.1  -0.99], period 20.0 frames
+  pt   743 front  uv (0.231, 0.295) sd +0.0122 m | 2.19e-04 m/frame, swing 1.32e-03 m along [-0.1  -0.09 -0.99], period 20.0 frames
+  pt   851 front  uv (0.302, 0.254) sd +0.0095 m | 2.17e-04 m/frame, swing 1.31e-03 m along [0.09 0.08 0.99], period 20.0 frames
+  pt   847 front  uv (0.273, 0.229) sd +0.0152 m | 2.13e-04 m/frame, swing 1.31e-03 m along [0.1  0.09 0.99], period 20.0 frames
+  pt   850 front  uv (0.294, 0.231) sd +0.0124 m | 2.12e-04 m/frame, swing 1.31e-03 m along [0.09 0.09 0.99], period 20.0 frames
+  coherence: first singular value carries 94 % of the moving points' motion
+== final [] run 3 (37 s): solver ended (frame limit): 1500 frames in 35.0 s = 42.9 frames/s, step median 8.4 ms | seam gap 0.0001, inside 9, stretch 1.28
+frames 1261 - 1500 read; 338 points still move faster than the rest speed in the last 60 frames (max 2.03e-04 m a frame)
+  moving points by panel: {np.str_('back'): 57, np.str_('front'): 281}
+  their distance to the body: min 0.0031 median 0.0266 max 0.0932 m (skin offset 0.0030); seam points among them 14
+  pt   853 front  uv (0.254, 0.267) sd +0.0129 m | 2.03e-04 m/frame, swing 1.25e-03 m along [0.07 0.09 0.99], period 20.0 frames
+  pt   854 front  uv (0.272, 0.282) sd +0.0087 m | 2.01e-04 m/frame, swing 1.21e-03 m along [0.07 0.08 0.99], period 20.0 frames
+  pt   852 front  uv (0.252, 0.293) sd +0.0097 m | 1.98e-04 m/frame, swing 1.21e-03 m along [0.07 0.08 0.99], period 20.0 frames
+  pt   849 front  uv (0.276, 0.253) sd +0.0117 m | 1.97e-04 m/frame, swing 1.21e-03 m along [0.07 0.08 0.99], period 20.0 frames
+  pt   856 front  uv (0.290, 0.272) sd +0.0086 m | 1.94e-04 m/frame, swing 1.16e-03 m along [0.06 0.07 1.  ], period 20.0 frames
+  pt   744 front  uv (0.229, 0.274) sd +0.0173 m | 1.91e-04 m/frame, swing 1.21e-03 m along [0.07 0.1  0.99], period 20.0 frames
+  pt   739 front  uv (0.235, 0.252) sd +0.0193 m | 1.88e-04 m/frame, swing 1.19e-03 m along [0.07 0.1  0.99], period 20.0 frames
+  pt   848 front  uv (0.255, 0.242) sd +0.0170 m | 1.88e-04 m/frame, swing 1.18e-03 m along [0.07 0.09 0.99], period 20.0 frames
+  pt  1061 front  uv (0.274, 0.306) sd +0.0063 m | 1.87e-04 m/frame, swing 1.09e-03 m along [0.06 0.07 1.  ], period 20.0 frames
+  pt   743 front  uv (0.231, 0.295) sd +0.0140 m | 1.86e-04 m/frame, swing 1.17e-03 m along [-0.07 -0.1  -0.99], period 20.0 frames
+  pt   855 front  uv (0.295, 0.294) sd +0.0064 m | 1.84e-04 m/frame, swing 1.07e-03 m along [0.06 0.06 1.  ], period 20.0 frames
+  pt   851 front  uv (0.302, 0.254) sd +0.0104 m | 1.83e-04 m/frame, swing 1.11e-03 m along [0.06 0.08 1.  ], period 20.0 frames
+  coherence: first singular value carries 92 % of the moving points' motion
+== final [] run 4 (12 s): solver ended (at rest): 498 frames in 10.2 s = 48.8 frames/s, step median 8.4 ms | seam gap 0.0001, inside 9, stretch 1.27

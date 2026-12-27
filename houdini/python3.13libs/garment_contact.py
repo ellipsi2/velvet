@@ -124,7 +124,7 @@ def _record(cnt: wp.array(dtype=wp.int32), cmax: int, cidx: wp.array2d(dtype=wp.
 
 @wp.kernel
 def body_contact(dt: float, q_prev: wp.array(dtype=wp.vec3), q: wp.array(dtype=wp.vec3), ke: float, kd: float,
-                 mu_s: float, mu_k: float, eps: float, radius: wp.array(dtype=float),
+                 mu_sp: wp.array(dtype=float), mu_kp: wp.array(dtype=float), eps: float, radius: wp.array(dtype=float),
                  c_particle: wp.array(dtype=int), c_count: wp.array(dtype=int), c_max: int, c_shape: wp.array(dtype=int),
                  c_body_pos: wp.array(dtype=wp.vec3), c_body_vel: wp.array(dtype=wp.vec3), c_normal: wp.array(dtype=wp.vec3),
                  shape_margin: wp.array(dtype=float), shape_body: wp.array(dtype=int), body_q: wp.array(dtype=wp.transform),
@@ -134,6 +134,8 @@ def body_contact(dt: float, q_prev: wp.array(dtype=wp.vec3), q: wp.array(dtype=w
     if t >= wp.min(c_max, c_count[0]):
         return
     p = c_particle[t]
+    mu_s = mu_sp[p]                                   # the point's fabric Friction mixed with the avatar's (Fabric List)
+    mu_k = mu_kp[p]
     s = c_shape[t]
     b = shape_body[s]
     X = wp.transform_identity()

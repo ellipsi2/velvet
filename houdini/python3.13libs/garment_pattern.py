@@ -26,6 +26,7 @@ SYM, SYM_SEW, INSTANCE = 1, 2, 3                      # Linked Editing: symmetri
 LINK_KINDS = {SYM: "Symmetric Pattern", SYM_SEW: "Symmetric Pattern (with Sewing)", INSTANCE: "Instance Pattern"}
 PANEL_PROPS = ("pdist", "cthick")                     # a panel's own Particle Distance and collision thickness (m)
 PDIST_RANGE = (0.0008, 0.7)                           # MD's Particle Distance: 0.8 - 700 mm
+DEFAULT_FABRIC = "Default_Fabric"                     # a panel's fabric (MD: Fabric List) when it names none
 
 
 def handle(p, side):
@@ -51,13 +52,15 @@ def load(node):
     and, when it is linked (MD's Linked Editing), "link": {"to": partner panel, "kind": SYM | SYM_SEW | INSTANCE,
     "pairs": {point id: partner's point id}}; with its own simulation properties (MD: Property Editor > Simulation
     Properties of a pattern) "pdist": Particle Distance and "cthick": collision thickness a side, metres (not there:
-    Garment Mesh's Edge Length and Garment Sim's thickness)."""
+    Garment Mesh's Edge Length and its fabric's thickness); "fabric": the name of its fabric in Garment Sim's Fabric List
+    (not there: Default_Fabric; stored as the prim string `fabric`)."""
     geo = node.parm("pattern").evalAsGeometry()
     if geo is None:
         return [], 1
     has_h = geo.findPointAttrib("hin") is not None and geo.findPointAttrib("hout") is not None
     has_link = geo.findPointAttrib("link") is not None and geo.findPrimAttrib("linkto") is not None
     has_props = geo.findPrimAttrib("pdist") is not None and geo.findPrimAttrib("cthick") is not None
+    has_fabric = geo.findPrimAttrib("fabric") is not None
     panels = []
     for prim in geo.prims():
         pts, pairs = [], {}
@@ -77,6 +80,8 @@ def load(node):
         for key in PANEL_PROPS if has_props else ():
             if prim.attribValue(key) > 0.0:
                 panel[key] = prim.attribValue(key)
+        if has_fabric and prim.attribValue("fabric") not in ("", DEFAULT_FABRIC):
+            panel["fabric"] = prim.attribValue("fabric")
         panels.append(panel)
     return panels, geo.attribValue("nextid")
 
@@ -93,6 +98,7 @@ def store(node, panels, nextid):
     geo.addAttrib(hou.attribType.Prim, "linkkind", 0)
     for key in PANEL_PROPS:
         geo.addAttrib(hou.attribType.Prim, key, 0.0)
+    geo.addAttrib(hou.attribType.Prim, "fabric", DEFAULT_FABRIC)
     geo.addAttrib(hou.attribType.Global, "nextid", 1)
     for panel in panels:
         poly = geo.createPolygon()
@@ -111,6 +117,7 @@ def store(node, panels, nextid):
             poly.setAttribValue("linkkind", link["kind"])
         for key in PANEL_PROPS:
             poly.setAttribValue(key, float(panel.get(key) or 0.0))
+        poly.setAttribValue("fabric", panel.get("fabric") or DEFAULT_FABRIC)
     geo.setGlobalAttribValue("nextid", nextid)
     node.parm("pattern").set(geo)
 
@@ -444,6 +451,7 @@ def cook(py):
     geo.addAttrib(hou.attribType.Prim, "edgeid", -1)
     for key in PANEL_PROPS:                               # 0: not set (Garment Mesh / Garment Sim give it)
         geo.addAttrib(hou.attribType.Prim, key, 0.0)
+    geo.addAttrib(hou.attribType.Prim, "fabric", DEFAULT_FABRIC)   # the panel's fabric, to Garment Mesh's points
     for panel in panels:
         if len(panel["pts"]) < 3:
             continue
@@ -456,6 +464,7 @@ def cook(py):
             poly.setAttribValue("edgeid", eid)
             for key in PANEL_PROPS:
                 poly.setAttribValue(key, float(panel.get(key) or 0.0))
+            poly.setAttribValue("fabric", panel.get("fabric") or DEFAULT_FABRIC)
 
 
 def _unique_name(panels, name):
@@ -1187,3 +1196,166 @@ def props_from_parms(node):
     if name:
         set_panel_properties(node, name, pdist=node.evalParm("ppdist"), cthick=node.evalParm("pcthick"))
         props_to_parms(node)                               # shows the value as held to the range
+
+
+# ---- a panel's fabric (MD: Property Editor > Fabric of a pattern; the fabrics are Garment Sim's Fabric List)
+def panel_fabric(node, name):
+    """The fabric name of the panel `name` (Default_Fabric when it names none)."""
+    panels, _ = load(node)
+    panel = next((p for p in panels if p["name"] == name), None)
+    if panel is None:
+        raise ValueError("no panel %r" % name)
+    return panel.get("fabric") or DEFAULT_FABRIC
+
+
+def set_panel_fabric(node, names, fabric):
+    """Give the panels `names` (a name or a list) the fabric `fabric` (a name of Garment Sim's Fabric List; "" or
+    Default_Fabric: the default).  One undo step."""
+    names = [names] if isinstance(names, str) else list(names)
+    panels, nextid = load(node)
+    found = [p for p in panels if p["name"] in names]
+    if len(found) != len(set(names)):
+        raise ValueError("no panel %s" % sorted(set(names) - {p["name"] for p in found}))
+    for p in found:
+        if not fabric or fabric == DEFAULT_FABRIC:
+            p.pop("fabric", None)
+        else:
+            p["fabric"] = str(fabric)
+    with hou.undos.group("Panel Fabric"):
+        store(node, panels, nextid)
+    return found
+
+
+def replace_fabric(node, old, new=DEFAULT_FABRIC):
+    """Panels of fabric `old` get `new` (a fabric deleted from or renamed in the Fabric List).  -> their names."""
+    panels, nextid = load(node)
+    hit = [p for p in panels if (p.get("fabric") or DEFAULT_FABRIC) == old]
+    if hit:
+        for p in hit:
+            if not new or new == DEFAULT_FABRIC:
+                p.pop("fabric", None)
+            else:
+                p["fabric"] = new
+        with hou.undos.group("Replace Fabric %s" % old):
+            store(node, panels, nextid)
+    return [p["name"] for p in hit]
+
+
+def fabric_to_parms(node):
+    """Panel menu callback (with props_to_parms): show the chosen panel's fabric."""
+    name = node.evalParm("proppanel")
+    if node.parm("pfabric") is None:
+        return
+    try:
+        node.parm("pfabric").set(panel_fabric(node, name))
+    except ValueError:
+        return
+
+
+def fabric_from_parms(node):
+    """Fabric callback: store it on the chosen panel."""
+    name = node.evalParm("proppanel")
+    if name:
+        set_panel_fabric(node, name, node.evalParm("pfabric"))
+
+
+# ---- Property Editor (MD: the properties of the selected patterns) and Select All with Same Property
+SAME_KEYS = ("fabric", "pdist", "cthick")
+
+
+def panel_value(panel, key):
+    """A panel's value of a Property Editor key: its fabric (Default_Fabric when none) or its own pdist / cthick
+    (None: inherited)."""
+    if key == "fabric":
+        return panel.get("fabric") or DEFAULT_FABRIC
+    if key in PANEL_PROPS:
+        v = panel.get(key)
+        return round(float(v), 7) if v else None
+    raise ValueError("unknown panel property %r" % key)
+
+
+def same_property(panels, names, key):
+    """Names of all panels whose value of `key` (fabric, pdist, cthick) is one of the values of the panels `names`
+    (MD: Select All with Same Property)."""
+    names = [names] if isinstance(names, str) else list(names)
+    want = {panel_value(p, key) for p in panels if p["name"] in names}
+    return [p["name"] for p in panels if panel_value(p, key) in want] if want else []
+
+
+def panel_sheet(panels, names, arrange=None):
+    """Rows of the Property Editor for the panels `names`: name, Particle Distance and Collision Thickness (own value or
+    "inherited"), Fabric, Flip and Flat (from the Garment Arrange node when given: the row's own or its point's) and the
+    Linked Editing state."""
+    import garment_arrange as ga
+    rows = []
+    points = {}
+    if arrange is not None:
+        g = arrange.inputGeometry(1)                       # Garment Avatar's arrangement points
+        points = ga.read_points(g) if g is not None and g.findPointAttrib("name") is not None else {}
+    by = {p["name"]: p for p in panels}
+    for name in names:
+        p = by.get(name)
+        if p is None:
+            continue
+        row = {"name": name, "pdist": p.get("pdist"), "cthick": p.get("cthick"), "fabric": p.get("fabric") or DEFAULT_FABRIC,
+               "linked": "%s with %s" % (LINK_KINDS.get(p["link"]["kind"], "linked"), p["link"]["to"]) if p.get("link") else "not linked"}
+        if arrange is not None:
+            r = ga.panel_row(arrange, name)
+            row["flip"], row["flat"] = ga.resolved(r, points.get(r["point"], {}))
+            row["point"] = r["point"]
+        rows.append(row)
+    return rows
+
+
+def sheet_text(rows):
+    """The Property Editor's rows as text (one panel a line)."""
+    def mm(v):
+        return "inherited" if not v else "%.1f mm" % (v * 1000.0)
+    out = []
+    for r in rows:
+        s = "%s: Fabric %s, Particle Distance %s, Collision Thickness %s, %s" % (r["name"], r["fabric"], mm(r["pdist"]), mm(r["cthick"]), r["linked"])
+        if "flip" in r:
+            s += ", Flip %s, Flat %s (point %s)" % ("on" if r["flip"] else "off", "on" if r["flat"] else "off", r["point"] or "none")
+        out.append(s)
+    return "\n".join(out)
+
+
+def edit_properties(node, names, fabrics=None, arrange=None, ui=None):
+    """Property Editor of the panels `names`: one dialog with Fabric, Particle Distance (mm) and Collision Thickness
+    (mm) prefilled with the first panel's (blank: mixed, kept); what is typed is set on all of them.  `fabrics`: the
+    Fabric List's names (a typed name not in it is refused).  -> the values set ({} when cancelled)."""
+    ui = ui or hou.ui
+    panels, _ = load(node)
+    rows = panel_sheet(panels, names, arrange)
+    if not rows:
+        return {}
+
+    def common(key):
+        vals = {r[key] for r in rows}
+        return vals.pop() if len(vals) == 1 else None
+    fab, pd, ct = common("fabric"), common("pdist"), common("cthick")
+    labels = ("Fabric", "Particle Distance (mm, 0: inherited)", "Collision Thickness (mm, 0: inherited)")
+    def mm(key, v):                                         # blank when the panels differ
+        return "" if len({r[key] for r in rows}) > 1 else "%g" % ((v or 0.0) * 1000.0)
+    initial = (fab or "", mm("pdist", pd), mm("cthick", ct))
+    button, typed = ui.readMultiInput(sheet_text(rows), labels, buttons=("Apply", "Cancel"), default_choice=0, close_choice=1,
+                                      title="Pattern Properties", initial_contents=initial)
+    if button != 0:
+        return {}
+    done = {}
+    t_fab = typed[0].strip()
+    if t_fab and t_fab != fab:
+        if fabrics is not None and t_fab not in fabrics:
+            raise ValueError("no fabric %r in the Fabric List (%s)" % (t_fab, ", ".join(fabrics)))
+        done["fabric"] = t_fab
+    vals = {}
+    for key, text, was in (("pdist", typed[1], initial[1]), ("cthick", typed[2], initial[2])):
+        if text.strip() and text.strip() != was:
+            vals[key] = number(text, 0.0) / 1000.0
+    with hou.undos.group("Pattern Properties"):
+        if "fabric" in done:
+            set_panel_fabric(node, names, done["fabric"])
+        if vals:
+            set_panel_properties(node, names, **vals)
+            done.update(vals)
+    return done

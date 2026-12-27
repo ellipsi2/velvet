@@ -23,6 +23,9 @@ The two sewing tools of Marvelous Designer's 2D window, as its manual describes 
     - Del removes the selected seams, Ctrl+B reverses them (the notch of the second half moves to its other end).
   Right mouse button: the same commands as a menu (a right click on a sewn edge selects that seam first), plus
   Check Sewing Length (seams whose halves differ by more than 5 mm are drawn thick red), Simulate and Snap to Pattern.
+  Properties... (MD's Property Editor of the selected seams): each seam's panels, the two halves' lengths and their
+    difference, and its direction (Reverse); typing on / off for Reverse sets it on all of them.  Select All with Same
+    Property: Same Direction (reversed or not) / Same Length Check (the halves within 5 mm of each other, or not).
   Snap to Pattern (MD's 2D Environment setting; the toggle of the Garment Pattern node that feeds this one, else of
     this tool): the pointer lands on the nearest end or middle of an edge (of any panel) within a few pixels, else on
     the nearest place of a line; a pink diamond marks it.  On an end the notch goes to exactly that end of that edge;
@@ -42,6 +45,7 @@ import numpy as np
 
 NAME = "garment_sew_pick"
 MENU = "garment_sew_menu"
+SAME = (("samereverse", "reverse", "Same Direction"), ("samelength", "match", "Same Length Check"))
 INCH, CHECK = 0.0254, 0.005                   # length difference shown in red while sewing / flagged by Check Sewing Length
 SEAM_COLORS = ((1.0, 0.45, 0.45), (1.0, 0.55, 0.1), (0.45, 0.9, 0.3), (0.95, 0.4, 0.85),
                (0.3, 0.5, 1.0), (1.0, 0.9, 0.2), (0.2, 0.9, 0.75), (0.75, 0.5, 1.0))
@@ -561,9 +565,9 @@ class State(object):
                 if seam >= 0 and seam not in self._chosen():   # a right click on a sewn edge is about that seam
                     self.tool, self.first, self.selected, self.multi = "edit", None, seam, {seam}
                     self._dynamic()
-                for item in ("reverse", "delete"):
+                for item in ("reverse", "delete", "properties"):
                     kwargs["menu_item_states"][item]["enable"] = bool(self._chosen())
-                kwargs["menu_item_states"]["check"]["value"] = self.check
+                kwargs["menu_item_states"]["checklength"]["value"] = self.check
                 kwargs["menu_item_states"]["snappattern"]["value"] = self._snap_on()
             elif kwargs["menu"] == "tool":
                 kwargs["menu_states"]["value"] = self.tool
@@ -582,8 +586,12 @@ class State(object):
             self._delete()
         elif item == "overlap":
             self._overlap_menu()
-        elif item == "check":
-            self.check = bool(kwargs.get("check", not self.check))
+        elif item == "properties" and self._chosen():
+            self.properties()
+        elif item in dict((k, v) for k, v, _ in SAME) and self._chosen():
+            self.select_same(dict((k, v) for k, v, _ in SAME)[item])
+        elif item == "checklength":
+            self.check = bool(kwargs.get("checklength", not self.check))
             self._refresh()
             flagged = sum(1 for s in self.seams if abs(s["len"][0] - s["len"][1]) > CHECK)
             self._say(("%d seams differ" % flagged) if self.check else "Check off",
@@ -641,10 +649,10 @@ class State(object):
         what = "Seam %d" % (chosen[0] + 1) if len(chosen) == 1 else "%d seams" % len(chosen)
         self._say("%s deleted" % what, "%s deleted%s.  %s" % (what, " with %d mirror seams" % (len(gone) - len(chosen)) if len(gone) > len(chosen) else "", _hint()))
 
-    def _reverse(self):
-        """The second half's notch goes to its other end, for every selected seam: store its position a quarter from
-        that end."""
-        chosen = sorted(self._chosen())
+    def _reverse(self, which=None):
+        """The second half's notch goes to its other end, for every selected seam (or the seams `which`): store its
+        position a quarter from that end."""
+        chosen = sorted(self._chosen() if which is None else which)
         with hou.undos.group("Garment Sew: reverse seam"):
             for i in chosen:
                 s, n = self.seams[i], i + 1
@@ -655,6 +663,61 @@ class State(object):
         self._refresh()
         what = "Seam %d" % (chosen[0] + 1) if len(chosen) == 1 else "%d seams" % len(chosen)
         self._say("%s reversed" % what, "%s reversed.  %s" % (what, _hint()))
+
+    # ---- Property Editor of seams, Select All with Same Property
+    def _reversed(self, i):
+        """A seam runs reversed when the notches of its halves are at different ends."""
+        s = self.seams[i]
+        return s["ends"][0] != s["ends"][1]
+
+    def seam_sheet(self, chosen=None):
+        """Rows of the Property Editor for the selected seams: number, panels, lengths (m), difference, Reverse, and
+        whether the halves match within Check Sewing Length's 5 mm."""
+        rows = []
+        for i in sorted(self._chosen() if chosen is None else chosen):
+            s = self.seams[i]
+            if s is None:
+                continue
+            rows.append({"seam": i + 1, "panels": s["panels"], "len": s["len"], "diff": s["len"][0] - s["len"][1],
+                         "reverse": self._reversed(i), "match": abs(s["len"][0] - s["len"][1]) <= CHECK})
+        return rows
+
+    def properties(self, ui=None):
+        """MD's Property Editor of the selected seams: their lengths compared, Reverse to set.  -> the seams reversed."""
+        rows = self.seam_sheet()
+        if not rows:
+            self._say("Nothing selected", "select seams first (Edit Sewing, B)")
+            return []
+        text = "\n".join("seam %d: %s %.1f mm <-> %s %.1f mm, difference %+.1f mm (%s), %s" % (
+            r["seam"], r["panels"][0], r["len"][0] * 1000, r["panels"][1], r["len"][1] * 1000, r["diff"] * 1000,
+            "match" if r["match"] else "differ by more than %.0f mm" % (CHECK * 1000), "reversed" if r["reverse"] else "same direction") for r in rows)
+        rev = {r["reverse"] for r in rows}
+        initial = ("on" if rev == {True} else "off" if rev == {False} else "",)
+        button, typed = (ui or hou.ui).readMultiInput(text, ("Reverse (on / off)",), buttons=("Apply", "Cancel"), default_choice=0, close_choice=1,
+                                                      title="Sewing Properties", initial_contents=initial)
+        want = typed[0].strip().lower() if button == 0 else ""
+        if want not in ("on", "off") or want == initial[0]:
+            self._say("Sewing Properties", text.splitlines()[0] if len(rows) == 1 else "%d seams" % len(rows))
+            return []
+        flip = [r["seam"] - 1 for r in rows if r["reverse"] != (want == "on")]
+        if flip:
+            self._reverse(flip)
+        return flip
+
+    def select_same(self, key):
+        """Select All with Same Property: the seams with the selected seams' direction ("reverse") or length check
+        ("match").  -> their indices."""
+        want = {r[key] for r in self.seam_sheet()}
+        if not want:
+            self._say("Nothing selected", "select seams first (Edit Sewing, B)")
+            return []
+        made = [i for i, s in enumerate(self.seams) if s is not None]
+        same = {r["seam"] - 1 for r in self.seam_sheet(made) if r[key] in want}
+        self.tool, self.first, self.multi = "edit", None, set(same)
+        self.selected = max(same) if same else None
+        self._dynamic()
+        self._say("%d seams selected" % len(same), "the seams with the same %s" % {"reverse": "direction", "match": "length check"}[key])
+        return sorted(same)
 
     def _simulate(self, restart=False):
         """Simulate the garment with the current seams (continuing from its present shape where the chain allows it).
@@ -938,8 +1001,14 @@ def createViewerStateTemplate():
     menu.addActionItem("reverse", "Reverse Sewing (Ctrl+B)")
     menu.addActionItem("delete", "Delete Sewing (Del)")
     menu.addActionItem("overlap", "Select Overlapping Sewing...")
+    menu.addActionItem("properties", "Properties...")
+    same = hou.ViewerStateMenu(MENU + "_same", "Select All with Same Property")
+    for item, _, label in SAME:
+        same.addActionItem(item, label)
+    menu.addMenu(same)
     menu.addSeparator()
-    menu.addToggleItem("check", "Check Sewing Length", False)
+    # not "check": a keyword of the menu script the template is compiled to (the whole menu fails to parse)
+    menu.addToggleItem("checklength", "Check Sewing Length", False)
     menu.addToggleItem("snappattern", "Snap to Pattern", False)
     menu.addActionItem("drape", "Simulate (Enter)")
     menu.addActionItem("restart", "Simulate from Flat Panels")

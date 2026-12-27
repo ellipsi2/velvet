@@ -19,14 +19,21 @@ Garment Sim (Direct Positioning of each panel) and made on the kept (draped) sha
   - Unified Gizmo shows arrows, squares and rings together; Divided Gizmo (Q Select, W Move, E Rotate) one kind.
   - Gizmo Axis: Local (the panel's own pattern x, y and outer side), World, or Screen (the view's right, up, depth).
   - Gizmo Scale: + bigger, - smaller, = back to 1.
-Right mouse button: the same as a menu, Quick / Advanced Pinch and Simulate.  The settings are Garment Sim's
-parameters (Pinch and Gizmo)."""
+Right mouse button: the same as a menu, Quick / Advanced Pinch and Simulate, Display (Show Garment, Show Avatar, Show
+Arrangement Points, Show Sewing Lines, Show Statistics, 3D Surface: Garment Sim's Display parameters), Properties...
+of the selected panels (MD's Property Editor: Fabric, Particle Distance, Collision Thickness, with Flip, Flat and
+Linked state shown) and Select All with Same Property (fabric, Particle Distance, Collision Thickness).  On the avatar
+(the pointer over the body, nearer than the cloth) the menu is the avatar's: Show Avatar, Avatar Collision, Move
+Avatar to Ground / Center, Reset Avatar Transform.  Show Statistics puts the garment's points, edges, triangles,
+patterns and seams and the solver's frames a second and step time in the viewport's info panel.  The settings are
+Garment Sim's parameters (Pinch, Gizmo, Display)."""
 import time
 
 import numpy as np
 import hou
 import garment_gizmo as gz
 import garment_link, garment_shape
+import garment_pattern as gp
 
 NAME = garment_shape.STATE
 MENU = NAME + "_menu"
@@ -34,6 +41,14 @@ ICON = garment_shape.ICON
 LINES = (("selected", (1.0, 0.95, 0.2), 2.0), ("moving", (0.2, 1.0, 1.0), 1.5), ("g0", gz.COLORS["0"], 3.0), ("g1", gz.COLORS["1"], 3.0),
          ("g2", gz.COLORS["2"], 3.0), ("gp", gz.COLORS["p"], 3.0), ("gactive", gz.COLORS["active"], 5.0))
 KEYS = {"q": "select", "w": "move", "e": "rotate"}
+DISPLAY = (("showgarment", "Show Garment"), ("showavatar", "Show Avatar"), ("showpoints", "Show Arrangement Points"),
+           ("showsewing", "Show Sewing Lines"), ("showstats", "Show Statistics"))
+SURFACES = ("solid", "wireframe", "translucent")
+AVATAR = (("avatarshow", "Show Avatar"), ("avatarcollide", "Avatar Collision"), ("avatarground", "Move Avatar to Ground"),
+          ("avatarcenter", "Move Avatar to Center"), ("avatarreset", "Reset Avatar Transform"))
+SAME = (("samefabric", "fabric", "Same Fabric"), ("samepdist", "pdist", "Same Particle Distance"), ("samecthick", "cthick", "Same Collision Thickness"))
+CLOTH_ITEMS = ("gizmobigger", "gizmosmaller", "gizmoreset", "pinchsym", "simulate", "properties") + tuple(k for k, _, _ in SAME) + tuple(k for k, _ in DISPLAY)
+HUD = {"title": "Garment Statistics", "icon": ICON, "rows": [{"id": k, "label": label} for k, label in garment_shape.STAT_ROWS]}
 BIGGER, SMALLER, RESET = ("+", "shift+=", "shift++", "plus", "numpad+", "kp+"), ("-", "minus", "numpad-", "kp-"), ("=", "equal")
 
 
@@ -59,6 +74,10 @@ class State(object):
         d = hou.GeometryDrawable(scene_viewer, hou.drawableGeometryType.Point, state_name + "_pinch", hou.Geometry())
         d.setParams({"color1": hou.Vector4(1.0, 0.55, 0.1, 1.0), "radius": 4.0})
         self.draw["pinch"] = d
+        d = hou.GeometryDrawable(scene_viewer, hou.drawableGeometryType.Line, state_name + "_sewing", hou.Geometry())
+        d.setParams({"color1": hou.Vector4(1.0, 0.35, 0.25, 1.0), "line_width": 1.5})
+        self.draw["sewing"] = d                            # Show Sewing Lines: a line between the sewn points
+        self.ray, self.hud_at, self.hud_on, self.on_avatar = None, 0.0, False, False
 
     def _say(self, short, detail=None):
         self.scene_viewer.flashMessage(ICON, short, 4.0)
@@ -92,14 +111,40 @@ class State(object):
     def onExit(self, kwargs):
         for d in self.draw.values():
             d.show(False)
+        self._hud(False)
 
     def onDraw(self, kwargs):
         handle = kwargs["draw_handle"]
+        S = garment_shape.session(self.node) if self.node is not None else None
+        if S is not None and S.log and S.log[-1][1] != getattr(self, "sew_frame", None) and self._parm("showsewing"):
+            self.sew_frame = S.log[-1][1]                  # Show Sewing Lines follows the simulated cloth, a frame at a time
+            self.draw["sewing"].setGeometry(_lines(garment_shape.sewing_lines(self.node)))
         for d in self.draw.values():
             d.draw(handle)
-        S = garment_shape.session(self.node) if self.node is not None else None
         if S is not None:
             S.draws += 1
+        if self.node is not None and time.monotonic() - self.hud_at > 0.25:   # the solver's speed, 4 times a second
+            self._hud()
+
+    def _hud(self, on=None):
+        """Show Statistics: the garment's statistics and the solver's speed in the viewport's info panel."""
+        on = bool(self.node is not None and self._parm("showstats")) if on is None else on
+        self.hud_at = time.monotonic()
+        try:
+            if not on:
+                if self.hud_on:
+                    self.scene_viewer.hudInfo(show=False)
+                self.hud_on = False
+                return None
+            values = garment_shape.statistics_text(garment_shape.statistics(self.node))
+            if not self.hud_on:
+                self.scene_viewer.hudInfo(template=HUD, values=values, show=True)
+            else:
+                self.scene_viewer.hudInfo(values=values)
+            self.hud_on = True
+            return values
+        except hou.Error:
+            return None
 
     def _simulating(self):
         return self.node is not None and garment_shape.session(self.node) is not None
@@ -117,6 +162,7 @@ class State(object):
         ev = kwargs["ui_event"]
         if self.node is None:
             return False
+        self.ray = ev.ray()                                 # where the right mouse button menu opens
         if self._simulating():
             return self._pinch_event(ev, ev.reason())
         return self._select_event(ev, ev.reason())
@@ -383,6 +429,7 @@ class State(object):
                 shown["gp"] = _lines([parts[n] for n in parts if n[0] == "p"])
                 if self.hot in parts:
                     shown["gactive"] = _lines([parts[self.hot]])
+        shown["sewing"] = _lines(garment_shape.sewing_lines(self.node)) if self._parm("showsewing") else hou.Geometry()
         for k, geo in shown.items():
             self.draw[k].setGeometry(geo)
         self.scene_viewer.curViewport().draw()
@@ -437,15 +484,63 @@ class State(object):
             garment_shape.start(self.node)
         self._update()
 
+    def _hits(self):
+        """(distance to the cloth, distance to the body) along the pointer's last ray (None: missed)."""
+        if self.ray is None:
+            return None, None
+        origin, direction = self.ray
+        out = []
+        for geo in (self.node.geometry(), self.node.node("body_triangles").geometry() if self.node.node("body_triangles") else None):
+            p, n, uvw = hou.Vector3(), hou.Vector3(), hou.Vector3()
+            prim = geo.intersect(origin, direction, p, n, uvw) if geo is not None else -1
+            out.append((p - origin).length() if prim >= 0 else None)
+        return out[0], out[1]
+
+    def _avatar_under(self):
+        """MD: a right click on the avatar opens the avatar's menu: the body is under the pointer, nearer than the cloth."""
+        cloth, body = self._hits()
+        return body is not None and (cloth is None or body < cloth)
+
+    def _panels_here(self):
+        """The selected panels, or the panel under the pointer."""
+        if self.selected:
+            return list(self.selected)
+        if self.ray is None:
+            return []
+        origin, direction = self.ray
+        geo = self.node.geometry()
+        p, n, uvw = hou.Vector3(), hou.Vector3(), hou.Vector3()
+        prim = geo.intersect(origin, direction, p, n, uvw) if geo is not None else -1
+        return [geo.prim(prim).attribValue("panel")] if prim >= 0 and geo.findPrimAttrib("panel") else []
+
     def onMenuPreOpen(self, kwargs):
         if self.node is None:
             return
         menu = kwargs.get("menu")
-        if menu in ("gizmomode", "gizmotool", "gizmoaxis", "pinchmode"):
+        if menu in ("gizmomode", "gizmotool", "gizmoaxis", "pinchmode", "surface3d"):
             kwargs["menu_states"]["value"] = self._parm(menu)
-        elif menu == MENU:
-            kwargs["menu_item_states"]["simulate"]["value"] = self._simulating()
-            kwargs["menu_item_states"]["pinchsym"]["value"] = bool(self._parm("pinchsym"))
+        states = kwargs.get("menu_item_states") or {}
+
+        def put(item, key, value):                          # an item of another (sub)menu is not in this call's states
+            try:
+                states[item][key] = value
+            except (KeyError, TypeError):
+                pass
+        if menu == MENU:
+            self.on_avatar = self._avatar_under()
+        put("simulate", "value", self._simulating())
+        put("pinchsym", "value", bool(self._parm("pinchsym")))
+        for item, _ in DISPLAY:
+            put(item, "value", bool(self._parm(item)))
+        put("avatarshow", "value", bool(self._parm("showavatar")))
+        put("avatarcollide", "value", bool(self._parm("avatarcollide")))
+        if menu == MENU:
+            for item, _ in AVATAR:                          # on the avatar: its menu alone
+                put(item, "visible", self.on_avatar)
+            for item in CLOTH_ITEMS:
+                put(item, "visible", not self.on_avatar)
+            for item in ("avatarground", "avatarcenter", "avatarreset"):
+                put(item, "enable", garment_shape.avatar_of(self.node) is not None)
 
     def onMenuAction(self, kwargs):
         item = kwargs["menu_item"]
@@ -466,7 +561,59 @@ class State(object):
             self._toggle_sim()
         elif item == "pinchsym":
             self._symmetric(not self._parm("pinchsym"))
+        elif item == "surface3d":
+            v = kwargs.get(item)
+            self._set(item, SURFACES[v] if isinstance(v, int) else v)
+            self._say("3D Surface: %s" % self._parm(item).title())
+        elif item in dict(DISPLAY):
+            on = not self._parm(item)
+            self._set(item, int(on))
+            self._say("%s %s" % (dict(DISPLAY)[item], "on" if on else "off"))
+            if item == "showstats":
+                self._hud()
+        elif item in dict(AVATAR):
+            try:
+                self._say(dict(AVATAR)[item], garment_shape.avatar_action(self.node, item))
+            except ValueError as e:
+                short, _, detail = str(e).partition("|")
+                self._say(short, detail)
+        elif item == "properties":
+            self.properties()
+        elif item in [k for k, _, _ in SAME]:
+            self.select_same(dict((k, key) for k, key, _ in SAME)[item])
         self._update()
+
+    def properties(self, ui=None):
+        """MD's Property Editor for the selected panels (or the one under the pointer): Fabric, Particle Distance and
+        Collision Thickness to edit, Flip, Flat and Linked Editing shown.  -> what was set ({} when nothing)."""
+        names = self._panels_here()
+        pat = garment_shape.pattern_of(self.node)
+        if not names or pat is None:
+            self._say("Nothing selected", "click a panel first (simulation off), or open the menu over a panel")
+            return {}
+        try:
+            done = gp.edit_properties(pat, names, fabrics=garment_shape.fabric_names(self.node), arrange=garment_shape.arrange_of(self.node), ui=ui)
+        except ValueError as e:
+            self._say("Not set", str(e))
+            return {}
+        self._say("Properties set" if done else "Properties", "%s: %s" % (", ".join(names), ", ".join("%s %s" % kv for kv in done.items()) or "unchanged"))
+        return done
+
+    def select_same(self, key):
+        """Select All with Same Property: every panel whose fabric / Particle Distance / Collision Thickness is that of
+        the selected panels (or the one under the pointer)."""
+        names = self._panels_here()
+        pat = garment_shape.pattern_of(self.node)
+        if not names or pat is None:
+            self._say("Nothing selected", "click a panel first")
+            return []
+        panels, _ = gp.load(pat)
+        self.selected = gp.same_property(panels, names, key)
+        self.cache = None
+        self._say("%d selected" % len(self.selected), "the panels with the same %s: %s" % (
+            {"fabric": "fabric", "pdist": "Particle Distance", "cthick": "Collision Thickness"}[key], ", ".join(self.selected)))
+        self._update()
+        return self.selected
 
 
 def createViewerStateTemplate():
@@ -496,5 +643,23 @@ def createViewerStateTemplate():
     menu.addRadioStripItem("pinchmode", "advanced", "Advanced Pinch")
     menu.addToggleItem("pinchsym", "Symmetric Pinch (Ctrl+Q)", False)
     menu.addToggleItem("simulate", "Simulate (Space)", False)
+    menu.addSeparator()
+    menu.addActionItem("properties", "Properties...")
+    same = hou.ViewerStateMenu(NAME + "_same", "Select All with Same Property")
+    for item, _, label in SAME:
+        same.addActionItem(item, label)
+    menu.addMenu(same)
+    disp = hou.ViewerStateMenu(NAME + "_display", "Display")
+    for item, label in DISPLAY:
+        disp.addToggleItem(item, label, item not in ("showpoints", "showstats"))
+    disp.addRadioStrip("surface3d", "3D Surface", "solid")
+    for v in SURFACES:
+        disp.addRadioStripItem("surface3d", v, v.title())
+    menu.addMenu(disp)
+    for item, label in AVATAR:                              # the avatar's menu (a right click on the avatar)
+        if item in ("avatarshow", "avatarcollide"):
+            menu.addToggleItem(item, label, True)
+        else:
+            menu.addActionItem(item, label)
     template.bindMenu(menu)
     return template

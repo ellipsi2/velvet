@@ -81,7 +81,7 @@ def cook(py):
             raise hou.NodeWarning("The panels changed after the last simulation: this is the new mesh on the old shape. Press Simulate.")
         return
     n = geo.intrinsicValue("pointcount")
-    if S.dirty or settings != S.settings:
+    if S.dirty or settings != S.settings or fabric_list(asset) != S.fabrics:
         S.dirty = False
         try:
             info = _gather(geo, py.inputs()[1].geometry(), asset)
@@ -151,23 +151,120 @@ def _gather(geo, body, node):
             pairs.append((p.number(), q.number())); seam_of.append(i)
     pairs = np.array(pairs, dtype=np.int32).reshape(-1, 2)
     settings = solver_settings(node)
+    # the fabric of each point (Garment Pattern's panel fabric, the point attribute `fabric` of Garment Mesh), as a row
+    # of Garment Sim's fabrics (row 0 Default_Fabric); a name the Fabric List does not have is simulated as
+    # Default_Fabric and named in `unknown`
+    fabrics = fabric_list(node)
+    row = {f["name"]: k for k, f in reversed(list(enumerate(fabrics)))}
+    names = np.array(geo.pointStringAttribValues("fabric")) if geo.findPointAttrib("fabric") is not None else np.full(len(P), garment_link.DEFAULT_FABRIC)
+    point_fabric = np.array([row.get(x or garment_link.DEFAULT_FABRIC, 0) for x in names], dtype=np.int32)
+    unknown = sorted({x for x in set(names.tolist()) if x and x not in row})
+    table = np.array([[f[k] for k in garment_link.FABRIC] for f in fabrics], dtype=np.float32)
     # collision thickness a side of each point: its panel's (Garment Pattern, the point attribute cthick of Garment
-    # Mesh; 0 or less: not set), else Garment Sim's (Default Fabric)
-    thick = np.full(len(P), settings["thickness"], dtype=np.float32)
+    # Mesh; 0 or less: not set), else its fabric's Collision Thickness (Default_Fabric: Garment Sim's Default Fabric)
+    thick = table[point_fabric, garment_link.FABRIC.index("thickness")].astype(np.float32)
     if geo.findPointAttrib("cthick") is not None:
         own = np.frombuffer(geo.pointFloatAttribValuesAsString("cthick"), dtype=np.float32)
         thick = np.where(own > 0.0, own, thick).astype(np.float32)
+    tri_fabric = point_fabric[tris[:, 0]] if len(tris) else np.zeros(0, dtype=np.int32)
     return {"P": P.copy(), "tris": tris, "uv": uv.copy(), "bodyP": bodyP, "bodytris": bodytris, "pairs": pairs,
             "patch": np.array(geo.pointStringAttribValues("patch")), "thickness": thick,
+            "fabrics": fabrics, "fabric_table": table, "point_fabric": point_fabric, "tri_fabric": tri_fabric.astype(np.int32), "unknown_fabrics": unknown,
             "seam_of": np.array(seam_of, dtype=np.int32), "settings": settings, "seamkey": zlib.crc32(pairs.tobytes()),
-            "key": "%d %08x %08x %d %08x %08x %s" % (len(P), zlib.crc32(uv.tobytes()), zlib.crc32(tris.tobytes()), len(bodyP), zlib.crc32(bodyP.tobytes()),
-                                                    zlib.crc32(thick.tobytes()), sorted(settings.items()))}
+            "key": "%d %08x %08x %d %08x %08x %08x %08x %s" % (len(P), zlib.crc32(uv.tobytes()), zlib.crc32(tris.tobytes()), len(bodyP), zlib.crc32(bodyP.tobytes()),
+                                                              zlib.crc32(thick.tobytes()), zlib.crc32(table.tobytes()), zlib.crc32(point_fabric.tobytes()),
+                                                              sorted(settings.items()))}
 
 
 def write_model(path, info):
     """The npz of one generation for the solver process (garment_link.solve run())."""
+    extra = {}
+    if "fabric_table" in info:                             # Fabric List (garment_link.DEFAULT_FABRIC's comment)
+        extra = {"fabric_table": info["fabric_table"], "tri_fabric": info["tri_fabric"], "point_fabric": info["point_fabric"],
+                 "fabric_names": np.array([f["name"] for f in info["fabrics"]])}
     np.savez(path, vertices=info["P"], indices=info["tris"], panel_verts=info["uv"], panel_indices=info["tris"],
-             body_vertices=info["bodyP"], body_indices=info["bodytris"], thickness_points=info["thickness"], **info["settings"])
+             body_vertices=info["bodyP"], body_indices=info["bodytris"], thickness_points=info["thickness"], **extra, **info["settings"])
+
+
+# ---- Fabric List (MD: Fabric List Window): Default_Fabric (the Default Fabric folder) and the fabrics of the Fabric
+# List multiparm; a panel names its fabric in Garment Pattern
+FABRIC_PARMS = {"name": "fname%d", "density": "fdensity%d", "stretchweft": "fstretchweft%d", "stretchwarp": "fstretchwarp%d", "shear": "fshear%d",
+                "bendweft": "fbendweft%d", "bendwarp": "fbendwarp%d", "fabricfriction": "ffriction%d", "thickness": "fthickness%d"}
+
+
+def fabric_list(node):
+    """[{"name", and the values of garment_link.FABRIC}, ...] of Garment Sim: Default_Fabric first (the Default Fabric
+    folder), then the Fabric List's rows (a row without a name, or with a name used before, is left out)."""
+    out = [dict({k: float(node.evalParm(k)) for k in garment_link.FABRIC}, name=garment_link.DEFAULT_FABRIC)]
+    if node.parm("fabrics") is None:
+        return out
+    seen = {garment_link.DEFAULT_FABRIC}
+    for i in range(1, node.evalParm("fabrics") + 1):
+        name = node.evalParm("fname%d" % i).strip()
+        if not name or name in seen:
+            continue
+        seen.add(name)
+        out.append(dict({k: float(node.evalParm(FABRIC_PARMS[k] % i)) for k in garment_link.FABRIC}, name=name))
+    return out
+
+
+def fabric_names(node):
+    return [f["name"] for f in fabric_list(node)]
+
+
+def menu_fabrics(node):
+    """Menu of fabric names (Default_Fabric first) of the Garment Sim fed by `node` (a Garment Pattern or Garment Sim)."""
+    import garment_tools
+    sims = [node] if node.type().name() == SIM else garment_tools._sims_of(node)
+    names = fabric_names(sims[0]) if sims else [garment_link.DEFAULT_FABRIC]
+    return [x for n in names for x in (n, n)]
+
+
+def _fabric_row(node, name):
+    return next((i for i in range(1, node.evalParm("fabrics") + 1) if node.evalParm("fname%d" % i).strip() == name), None)
+
+
+def add_fabric(node, name=None, **values):
+    """Add a fabric to the Fabric List (MD: Fabric List, Add): Default_Fabric's values unless given.  -> its name
+    (a unique one: Fabric_1, Fabric_2, ... when none is given or the name is taken)."""
+    used = set(fabric_names(node))
+    if not name or name in used:
+        base = name or "Fabric"
+        name = next("%s_%d" % (base, k) for k in range(1, len(used) + 2) if "%s_%d" % (base, k) not in used)
+    bad = set(values) - set(garment_link.FABRIC)
+    if bad:
+        raise ValueError("unknown fabric values %s" % sorted(bad))
+    with hou.undos.group("Garment Sim: add fabric %s" % name):
+        i = node.evalParm("fabrics") + 1
+        node.parm("fabrics").set(i)
+        node.parm("fname%d" % i).set(name)
+        for k in garment_link.FABRIC:
+            node.parm(FABRIC_PARMS[k] % i).set(float(values.get(k, node.evalParm(k))))
+    return name
+
+
+def delete_fabric(node, name):
+    """Delete a fabric of the Fabric List (MD: Fabric List, Delete); the panels that used it go back to
+    Default_Fabric (in the Garment Pattern upstream).  One undo step.  -> the panels given back."""
+    if name == garment_link.DEFAULT_FABRIC:
+        raise ValueError("Default_Fabric cannot be deleted")
+    i = _fabric_row(node, name)
+    if i is None:
+        raise ValueError("no fabric %r" % name)
+    import garment_pattern
+    pat = pattern_of(node)
+    with hou.undos.group("Garment Sim: delete fabric %s" % name):
+        node.parm("fabrics").removeMultiParmInstance(i - 1)
+        moved = garment_pattern.replace_fabric(pat, name, garment_link.DEFAULT_FABRIC) if pat is not None else []
+    return moved
+
+
+def reset_fabric_entry(node, index):
+    """A row's Reset (MD: Fabric List, Reset): the fabric's values back to the defaults (garment_link.SETTINGS); its
+    name stays."""
+    with hou.undos.group("Garment Sim: reset fabric %d" % index):
+        for k in garment_link.FABRIC:
+            node.parm(FABRIC_PARMS[k] % index).set(float(garment_link.SETTINGS[k]))
 
 
 def apply_preset(node):
@@ -207,6 +304,9 @@ def _generation(S, info, geo, first=False):
     S.mesh = hou.Geometry()
     S.mesh.merge(geo)
     S.key, S.settings, S.P, S.client, S.seen, S.ngrab = info["key"], info["settings"], info["P"], None, -1, 0
+    S.fabrics = info.get("fabrics")
+    if info.get("unknown_fabrics"):
+        _say(S.node, "Unknown fabric", "panels name fabrics the Fabric List does not have (simulated as Default_Fabric): %s" % ", ".join(info["unknown_fabrics"]), warn=True)
     S.tris, S.patch, S.uv = info["tris"], info["patch"], info["uv"]   # for the pinch: the mesh's triangles, panel and pattern position of each point
     _sew(S, info)
     garment_link.write_generation(S.ctl, S.gen)
@@ -217,7 +317,7 @@ def _generation(S, info, geo, first=False):
 class _Session(object):
     def __init__(self):
         self.client = self.error = self.ready = self.timer = self.mesh = self.key = self.seamkey = self.asked = self.waiting = None
-        self.tris = self.patch = self.uv = None
+        self.tris = self.patch = self.uv = self.fabrics = None
         self.events = collections.deque(maxlen=400)        # (time, what): what was sent to the solver and when it showed (for measuring)
         self.cooks = self.draws = self.ngrab = self.gen = self.dropped = self.sews = 0
         self.seen, self.dirty, self.resting, self.settings = -1, False, False, None
@@ -532,6 +632,106 @@ def arrange_of(node):
             return n
         todo.extend(n.inputs())
     return None
+
+
+def avatar_of(node):
+    """The Garment Avatar node upstream of Garment Sim's second input (the body), or None."""
+    todo, seen = list(node.inputs()[1:2]), set()
+    while todo:
+        n = todo.pop()
+        if n is None or n.path() in seen:
+            continue
+        seen.add(n.path())
+        if n.type().name() == "garment_avatar":
+            return n
+        todo.extend(n.inputs())
+    return None
+
+
+# ---- Show Statistics / Show Simulation Speed (MD: the 3D window's statistics and simulation speed)
+STAT_ROWS = (("points", "Points"), ("edges", "Edges"), ("triangles", "Triangles"), ("patterns", "Patterns"), ("seams", "Seams"),
+             ("fps", "Simulation Speed"), ("step", "Step Time"), ("state", "Solver"))
+
+
+def statistics(node, window=2.0):
+    """The garment's statistics as Garment Sim shows it: points, edges (each once), triangles, patterns (panels) and
+    seams; with a running session the solver's frames a second over the last `window` seconds (from the frames the
+    timer saw: S.log) and its last step time in ms (the solver's header), and whether it is simulating or resting."""
+    geo = node.geometry()
+    out = {"points": 0, "edges": 0, "triangles": 0, "patterns": 0, "seams": 0, "fps": None, "step": None, "state": "off"}
+    if geo is not None and geo.intrinsicValue("pointcount"):
+        out["points"] = geo.intrinsicValue("pointcount")
+        try:
+            P, tris = _triangles(geo, "garment")
+            e = np.sort(np.concatenate([tris[:, [0, 1]], tris[:, [1, 2]], tris[:, [2, 0]]]), axis=1)
+            out["edges"], out["triangles"] = int(len(np.unique(e, axis=0))), int(len(tris))
+        except ValueError:
+            out["triangles"] = geo.intrinsicValue("primitivecount")
+        if geo.findPrimAttrib("panel") is not None:
+            out["patterns"] = len(set(geo.primStringAttribValues("panel")))
+        elif geo.findPointAttrib("patch") is not None:
+            out["patterns"] = len(set(geo.pointStringAttribValues("patch")))
+        if geo.findGlobalAttrib("numseams") is not None:
+            out["seams"] = int(geo.attribValue("numseams"))
+    S = session(node)
+    if S is not None:
+        out["state"] = "starting" if S.client is None else "resting" if S.resting else "simulating"
+        rows = [r for r in S.log if r[0] >= (S.log[-1][0] if S.log else 0.0) - window]
+        if len(rows) >= 2 and rows[-1][0] - rows[0][0] > 0.1:
+            out["fps"] = (rows[-1][1] - rows[0][1]) / (rows[-1][0] - rows[0][0])
+        if S.client is not None:
+            out["step"] = int(S.client.hdr[2]) / 1000.0
+    return out
+
+
+def statistics_text(st):
+    """{row id: text} of statistics() for the viewport's info panel (scene_viewer.hudInfo)."""
+    return {"points": "%d" % st["points"], "edges": "%d" % st["edges"], "triangles": "%d" % st["triangles"], "patterns": "%d" % st["patterns"],
+            "seams": "%d" % st["seams"], "fps": "-" if st["fps"] is None else "%.1f frames/s" % st["fps"],
+            "step": "-" if st["step"] is None else "%.2f ms" % st["step"], "state": st["state"]}
+
+
+def sewing_lines(node):
+    """[(a, b), ...] positions of the sewn point pairs of the garment as Garment Sim shows it (Show Sewing Lines)."""
+    geo = node.geometry()
+    if geo is None or geo.findGlobalAttrib("numseams") is None:
+        return []
+    P = np.frombuffer(geo.pointFloatAttribValuesAsString("P"), dtype=np.float32).reshape(-1, 3)
+    out = []
+    for i in range(geo.attribValue("numseams")):
+        a, b = (geo.findPointGroup(geo.attribValue("seam%d_%s" % (i, s))) if geo.findGlobalAttrib("seam%d_%s" % (i, s)) is not None else None for s in "ab")
+        if a is not None and b is not None:
+            out.extend((P[p.number()], P[q.number()]) for p, q in zip(a.points(), b.points()))
+    return out
+
+
+# ---- the avatar menu of the 3D tool (MD: right mouse button on the avatar)
+AVATAR_ACTIONS = ("avatarshow", "avatarcollide", "avatarground", "avatarcenter", "avatarreset")
+
+
+def avatar_action(node, action):
+    """Hide / Show Avatar (Garment Sim's Show Avatar), Deactivate / Activate Avatar Collision (its Avatar-Cloth
+    Collision), Move Avatar to Ground / Center and Reset Avatar Transform (the Garment Avatar's Avatar Translate).
+    One undo step.  -> a sentence saying what was done."""
+    if action == "avatarshow":
+        on = not node.evalParm("showavatar")
+        with hou.undos.group("Garment Sim: %s Avatar" % ("Show" if on else "Hide")):
+            node.parm("showavatar").set(int(on))
+        return "avatar %s" % ("shown" if on else "hidden")
+    if action == "avatarcollide":
+        on = not node.evalParm("avatarcollide")
+        with hou.undos.group("Garment Sim: %s Avatar Collision" % ("Activate" if on else "Deactivate")):
+            node.parm("avatarcollide").set(int(on))
+        return "avatar collision %s" % ("on" if on else "off: the cloth falls through the avatar")
+    import garment_arrange as ga
+    av = avatar_of(node)
+    if av is None:
+        raise ValueError("No Garment Avatar|the body of %s is not a Garment Avatar node" % node.path())
+    if action == "avatarreset":
+        ga.reset_avatar_transform(av)
+        return "avatar transform reset"
+    t = ga.move_avatar(av, "ground" if action == "avatarground" else "center", node.evalParm("groundheight") if node.evalParm("ground") else 0.0)
+    return "avatar moved to the %s (translate %.3f %.3f %.3f m)" % ("ground" if action == "avatarground" else "center", t[0], t[1], t[2])
 
 
 def rigid(P, R, t, pivot):

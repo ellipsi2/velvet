@@ -716,8 +716,12 @@ else:
     d_own = (sent[1][k_own] - P2[sent[0][k_own]]) / w[k_own, None]
     d_mate = (sent[1][k_mate] - P2[sent[0][k_mate]]) / w[k_mate, None]
     check("dragging: the left sleeve follows the pointer, the right one the pointer mirrored",
-          np.allclose(d_own, drag, atol=1e-5) and np.allclose(d_mate, gs.mirrored(drag, normal), atol=1e-5) and d_mate[:, 0].mean() < -0.025 and abs(d_mate[:, 1].mean() - 0.02) < 0.002,
-          "left %s, right %s" % (np.round(d_own.mean(axis=0), 4), np.round(d_mate.mean(axis=0), 4)))
+          # the sent targets within 10 um of P + weight x (the drag | the drag mirrored); not (target - P) / weight,
+          # which divides the float32 rounding of the targets by the smallest falloff weights
+          np.abs(sent[1][k_own] - P2[sent[0][k_own]] - w[k_own, None] * drag).max() < 1e-5
+          and np.abs(sent[1][k_mate] - P2[sent[0][k_mate]] - w[k_mate, None] * gs.mirrored(drag, normal)).max() < 1e-5
+          and d_mate[:, 0].mean() < -0.025 and abs(d_mate[:, 1].mean() - 0.02) < 0.002,
+          "left %s, right %s, weights %.3f - %.3f" % (np.round(d_own.mean(axis=0), 4), np.round(d_mate.mean(axis=0), 4), w.min(), w.max()))
     sm.ev(R_.Changed, press[0] + drag[0], press[1] + drag[1])
     sst.onKeyEvent({"ui_event": Event(scam, R_.Located, key="ctrl+q")})
     check("Ctrl+Q turns Symmetric Pinch off", tsim.evalParm("pinchsym") == 0)

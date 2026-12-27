@@ -43,6 +43,15 @@ describes them (plan 5.1, section "MD").  One tool is active at a time; its key 
                         line of the other panels.
     Smart Guide         a point drawn or dragged, or a panel moved, lines up with the X or Y of a nearby point or panel
                         centre; a dashed guide line shows it.
+  Display             (menu, and the node's Display parameters) Show Sewing Lines (each seam's edges in its colour,
+                        joined by a dashed line), Show Line Lengths, Show Pattern Names, Show Grainline (the warp,
+                        pattern y, through each panel's centre), Show Symmetry / Link Lines (linked panels' outlines in
+                        blue); 2D Surface: Solid, Translucent, Wireframe (outlines only) or Random Color (one colour a
+                        panel).
+  Properties...         (menu) MD's Property Editor of the selected panels (A) or the panel under the pointer: Fabric
+                        (Garment Sim's Fabric List), Particle Distance, Collision Thickness; Flip, Flat and Linked
+                        Editing shown.  Select All with Same Property: Same Fabric / Particle Distance / Collision
+                        Thickness selects every panel that has the selected panels' value.
   Delete All Curve Points  (menu) the selected segments (Z) become straight (curve points and Bezier handles go).
   Change Length         (menu) the one selected segment (Z) gets the length typed (mm), keeping its start, middle
                         or end in place.
@@ -79,11 +88,19 @@ KEYS = {t[2]: t[0] for t in TOOLS}
 ARROWS = {"uparrow": (0, 1), "downarrow": (0, -1), "leftarrow": (-1, 0), "rightarrow": (1, 0)}
 SEW_KEYS = {"n": "sew", "b": "edit"}
 ENV = (("fixgrid", "Fix Grid Display"), ("snapgrid", "Snap to Grid"), ("snappattern", "Snap to Pattern"), ("smartguide", "Smart Guide"))
+# Display (menu and the node's Display folder): parameter, label, default when the node has none
+DISPLAY = (("showseams", "Show Sewing Lines", True), ("showlengths", "Show Line Lengths", True), ("shownames", "Show Pattern Names", True),
+           ("showgrain", "Show Grainline", False), ("showlinks", "Show Symmetry / Link Lines", True))
+SURFACES = ("solid", "translucent", "wireframe", "random")
+FILL = {"solid": (0.36, 0.4, 0.46, 1.0), "translucent": (0.36, 0.4, 0.46, 0.35)}   # the panels' fill (behind the lines)
+SEAM_COLORS = ((1.0, 0.45, 0.45), (1.0, 0.55, 0.1), (0.45, 0.9, 0.3), (0.95, 0.4, 0.85), (0.3, 0.75, 1.0), (1.0, 0.9, 0.3))
+SAME = (("samefabric", "fabric", "Same Fabric"), ("samepdist", "pdist", "Same Particle Distance"), ("samecthick", "cthick", "Same Collision Thickness"))
 CLONES = (("clonesymsew", gp.SYM_SEW), ("clonesym", gp.SYM), ("cloneinst", gp.INSTANCE))
 LINKS = (("linksymsew", gp.SYM_SEW), ("linksym", gp.SYM), ("linkinst", gp.INSTANCE))
 SIZERS = {"sw": "ne", "s": "n", "se": "nw", "e": "w", "ne": "sw", "n": "s", "nw": "se", "w": "e"}   # size handle: the one opposite
 LINES = (("grid", (0.3, 0.3, 0.3), 1.0, False), ("gridmajor", (0.42, 0.42, 0.42), 1.0, False),   # drawn in this order
-         ("linkline", (0.45, 0.8, 1.0), 4.0, False), ("outline", (0.95, 0.95, 0.95), 2.0, False), ("selline", (1.0, 0.95, 0.2), 5.0, False),
+         ("grain", (0.55, 0.95, 0.55), 1.5, True), ("linkline", (0.45, 0.8, 1.0), 4.0, False), ("outline", (0.95, 0.95, 0.95), 2.0, False),
+         ("seamline", (1.0, 1.0, 1.0), 4.0, False), ("seamlink", (1.0, 1.0, 1.0), 1.0, True), ("selline", (1.0, 0.95, 0.2), 5.0, False),
          ("hoverline", (1.0, 1.0, 1.0), 6.0, False), ("draft", (1.0, 0.75, 0.1), 3.0, False), ("preview", (0.3, 1.0, 0.45), 2.0, True),
          ("handles", (0.3, 0.9, 1.0), 1.5, False), ("smart", (1.0, 0.3, 0.85), 1.5, True), ("xbox", (1.0, 0.6, 0.1), 1.0, False),
          ("marquee", (1.0, 1.0, 1.0), 1.0, True))
@@ -110,6 +127,22 @@ def _geo(polys, points=False):
         for p in g.createPoints([(q[0], q[1], 0.0) for q in pts]):
             poly.addVertex(p)
     return g
+
+
+def _add_line(g, line, color):
+    poly = g.createPolygon(is_closed=False)
+    for p in g.createPoints([(q[0], q[1], 0.0) for q in line]):
+        p.setAttribValue("Cd", tuple(color))
+        poly.addVertex(p)
+
+
+def random_color(name):
+    """Random Color (2D Surface): a colour of the panel's own, the same each time (from its name)."""
+    import zlib
+    h = (zlib.crc32(name.encode("utf-8")) % 360) / 360.0
+    import colorsys
+    r, g, b = colorsys.hsv_to_rgb(h, 0.55, 0.8)
+    return (r, g, b, 0.75)
 
 
 def _path_lines(path):
@@ -162,6 +195,9 @@ class State(object):
             self.guides[key] = d
         self.label = hou.TextDrawable(scene_viewer, state_name + "_label")
         self.label.show(True)
+        self.fill = hou.GeometryDrawable(scene_viewer, hou.drawableGeometryType.Face, state_name + "_fill", hou.Geometry())
+        self.fill.setParams({"color1": hou.Vector4(1.0, 1.0, 1.0, 1.0), "use_cd": True, "backface_culling": False})
+        self.names = []                                    # (name, centre) of the panels (Show Pattern Names)
 
     # ---- lifecycle
     def onEnter(self, kwargs):
@@ -196,6 +232,7 @@ class State(object):
         self._end_drag()
         for d in self.guides.values():
             d.show(False)
+        self.fill.show(False)
         self.label.show(False)
         self._ortho_grid(False)
         if self.view_type is not None:
@@ -205,7 +242,7 @@ class State(object):
 
     def onParmChangeEvent(self, kwargs):
         """The node's 2D Environment parameters changed in the parameter pane."""
-        if kwargs.get("parm_name") in dict(ENV) or kwargs.get("parm_name") == "gridsize":
+        if kwargs.get("parm_name") in dict(ENV) or kwargs.get("parm_name") in [d[0] for d in DISPLAY] or kwargs.get("parm_name") in ("gridsize", "surface2d"):
             self._redraw()
 
     def _others(self, mode):
@@ -222,6 +259,7 @@ class State(object):
 
     def onDraw(self, kwargs):
         handle = kwargs["draw_handle"]
+        self.fill.draw(handle)
         for d in self.guides.values():
             d.draw(handle)
         vp = self.scene_viewer.curViewport()
@@ -229,6 +267,10 @@ class State(object):
             s = vp.mapToScreen(hou.Vector3(at[0], at[1], 0))
             self.label.draw(handle, {"text": "<font size=4><b>%s</b></font>" % text, "color1": hou.Color((0.35, 0.65, 1.0)),
                                      "translate": hou.Vector3(s[0] + 6, s[1] + 6, 0)})
+        for text, at in self.names:                        # Show Pattern Names: at the panel's centre
+            s = vp.mapToScreen(hou.Vector3(at[0], at[1], 0))
+            self.label.draw(handle, {"text": "<font size=5><b>%s</b></font>" % text, "color1": hou.Color((0.95, 0.95, 0.85)),
+                                     "translate": hou.Vector3(s[0] - 4 * len(text), s[1], 0)})
 
     # ---- model
     def _load(self):
@@ -379,6 +421,15 @@ class State(object):
     # ---- where a point drawn or dragged lands: 2D Environment
     def _env(self, name):
         return bool(self.node is not None and self.node.evalParm(name))
+
+    def _disp(self, name):
+        """A Display toggle of the node (its default when the node has no such parameter)."""
+        if self.node is None or self.node.parm(name) is None:
+            return dict((k, on) for k, _, on in DISPLAY).get(name, False)
+        return bool(self.node.evalParm(name))
+
+    def _surface(self):
+        return self.node.evalParm("surface2d") if self.node is not None and self.node.parm("surface2d") is not None else "solid"
 
     def _grid(self, pos):
         """Snap to Grid when the node has it on."""
@@ -940,10 +991,17 @@ class State(object):
                 self._menu_pick()
         except Exception:
             pass
+        if kwargs.get("menu") == "surface2d":
+            kwargs["menu_states"]["value"] = self._surface()
         states = kwargs.get("menu_item_states") or {}
         for item, label in ENV:                            # the 2D Environment submenu shows the node's toggles
             try:
                 states[item]["value"] = self._env(item)
+            except Exception:
+                pass
+        for item, label, _ in DISPLAY:                     # and the Display submenu its Display toggles
+            try:
+                states[item]["value"] = self._disp(item)
             except Exception:
                 pass
 
@@ -975,6 +1033,15 @@ class State(object):
             self._tool(TOOLS[v][0] if isinstance(v, int) else v)
         elif item in dict(ENV):
             self._set_env(item, bool(kwargs.get(item, not self._env(item))))
+        elif item in [d[0] for d in DISPLAY]:
+            self._set_display(item, bool(kwargs.get(item, not self._disp(item))))
+        elif item == "surface2d":
+            v = kwargs.get(item)
+            self._set_display(item, SURFACES[v] if isinstance(v, int) else v)
+        elif item == "properties":
+            self.properties()
+        elif item in [k for k, _, _ in SAME]:
+            self.select_same(dict((k, key) for k, key, _ in SAME)[item])
         elif item == "delete":
             self._delete()
         elif item == "length":
@@ -1003,6 +1070,68 @@ class State(object):
         elif item == "drape":
             import garment_tools
             garment_tools.drape(gp.downstream(self.node))
+
+    def _set_display(self, name, value):
+        """A Display toggle or the 2D Surface of the menu: written to the node's parameter (tool display: no undo step)."""
+        if self.node is None or self.node.parm(name) is None:
+            return
+        with hou.undos.disabler():
+            self.node.parm(name).set(value if isinstance(value, str) else int(value))
+        self._redraw()
+        label = dict((k, l) for k, l, _ in DISPLAY).get(name, "2D Surface")
+        self._say("%s %s" % (label, value if isinstance(value, str) else "on" if value else "off"))
+
+    # ---- Property Editor and Select All with Same Property
+    def _chosen_panels(self):
+        """Names of the selected panels (A), of the panels of the selected points (Z, V), or of the panel under the pointer."""
+        idx = set(self.sel_panels)
+        if not idx and self.sel_pts:
+            idx = {i for i, p in enumerate(self.panels) if any(q[3] in self.sel_pts for q in p["pts"])}
+        if not idx and self.hover is not None and self.hover[0] in ("pt", "edge", "panel") and self.hover[1] < len(self.panels):
+            idx = {self.hover[1]}
+        return [self.panels[i]["name"] for i in sorted(idx)]
+
+    def _sim(self):
+        import garment_tools
+        sims = garment_tools._sims_of(self.node) if self.node is not None else []
+        return sims[0] if sims else None
+
+    def properties(self, ui=None):
+        """MD's Property Editor of the chosen panels.  -> what was set ({} when nothing)."""
+        names = self._chosen_panels()
+        if not names:
+            self._say("Nothing selected", "select panels (A) or points (Z) first")
+            return {}
+        import garment_shape
+        sim = self._sim()
+        try:
+            done = gp.edit_properties(self.node, names, fabrics=garment_shape.fabric_names(sim) if sim is not None else None,
+                                      arrange=garment_shape.arrange_of(sim) if sim is not None else None, ui=ui)
+        except ValueError as e:
+            self._say("Not set", str(e))
+            return {}
+        self._load()
+        self._redraw()
+        self._say("Properties set" if done else "Properties", "%s: %s" % (", ".join(names), ", ".join("%s %s" % kv for kv in done.items()) or "unchanged"))
+        return done
+
+    def select_same(self, key):
+        """Select All with Same Property: the panels whose fabric / Particle Distance / Collision Thickness is that of
+        the chosen panels become the selection (Transform Pattern).  -> their names."""
+        names = self._chosen_panels()
+        if not names:
+            self._say("Nothing selected", "select panels (A) or points (Z) first")
+            return []
+        same = gp.same_property(self.panels, names, key)
+        if self.tool != "move":
+            self._tool("move")
+        self.sel_panels = {i for i, p in enumerate(self.panels) if p["name"] in same}
+        self.sel_pts = {q[3] for i in self.sel_panels for q in self.panels[i]["pts"]}
+        self.sel_edges, self.pivot = set(), None
+        self._redraw()
+        self._say("%d selected" % len(same), "the panels with the same %s: %s" % (
+            {"fabric": "fabric", "pdist": "Particle Distance", "cthick": "Collision Thickness"}[key], ", ".join(same)))
+        return same
 
     def _set_env(self, name, on):
         """A 2D Environment toggle of the menu: written to the node's parameter of that name (one undo step)."""
@@ -1416,7 +1545,7 @@ class State(object):
         # lengths in mm at the middle of the lines: what is being drawn, and the hovered or selected segments
         measured = draft if self.tool == "polygon" else [self.cursor[:2], self.cursor[1:3]] if draft else [] if self.tool == "move" else hover_line if self.sel_panels else full + hover_line
         self.labels = []
-        for line in measured:
+        for line in measured if self._disp("showlengths") else []:
             steps = [math.hypot(line[j + 1][0] - line[j][0], line[j + 1][1] - line[j][1]) for j in range(len(line) - 1)]
             if sum(steps) <= 0:
                 continue
@@ -1437,16 +1566,75 @@ class State(object):
                  "hoverpt": _geo(hover_pt, True), "draftpts": _geo(draft_pts, True),
                  "handletips": _geo([tip for pid, side, anchor, tip in handles], True),
                  "snappt": _geo([self.snapped] if self.snapped else [], True),
-                 "linkline": _geo([line for pi, lines in enumerate(self.lines) if self.panels[pi].get("link") for k, run, eid, line in lines]),
+                 "linkline": _geo([line for pi, lines in enumerate(self.lines) if self.panels[pi].get("link") for k, run, eid, line in lines]
+                                  if self._disp("showlinks") else []),
                  "preview": _geo(preview), "marquee": _geo([self._ring(self.box)] if self.box else []),
                  "xbox": _geo([self._ring(xbox["box"]), (xbox["n"], xbox["rot"])] if xbox else []),
                  "xhandles": _geo([xbox[n] for n in list(SIZERS) + ["rot"]] if xbox else [], True),
                  "pivot": _geo([xbox["pivot"]] if xbox and self.pivot is None else [], True),
                  "pivoton": _geo([self.pivot] if xbox and self.pivot is not None else [], True)}
+        shown.update(self._display_geos())
         for key, g in shown.items():
             self.guides[key].setGeometry(g)
             self.guides[key].show(len(g.points()) > 0)
         self.scene_viewer.curViewport().draw()
+
+    def _display_geos(self):
+        """The Display drawables: the panels' fill (2D Surface), sewing lines, grainlines; the names' places."""
+        out = {"seamline": hou.Geometry(), "seamlink": hou.Geometry(), "grain": hou.Geometry()}
+        outlines = []
+        for pi, lines in enumerate(self.lines):
+            pts = []
+            for k, run, eid, line in lines:
+                pts.extend(tuple(q[:2]) for q in (line if not pts else line[1:]))
+            outlines.append(pts)
+        boxes = [gp.bbox(pts) if len(pts) >= 2 else None for pts in outlines]
+        self.names = [(p["name"], ((b[0] + b[2]) / 2, (b[1] + b[3]) / 2)) for p, b in zip(self.panels, boxes) if b] if self._disp("shownames") else []
+        # 2D Surface: a fill behind the lines (Wireframe: none)
+        mode, fill = self._surface(), hou.Geometry()
+        if mode != "wireframe":
+            raw = hou.Geometry()
+            cd = raw.addAttrib(hou.attribType.Prim, "Cd", (1.0, 1.0, 1.0))
+            al = raw.addAttrib(hou.attribType.Prim, "Alpha", 1.0)
+            for pi, pts in enumerate(outlines):
+                if len(pts) < 3:
+                    continue
+                poly = raw.createPolygon()
+                for q in raw.createPoints([(x, y, -0.0005) for x, y in (pts[:-1] if pts[0] == pts[-1] else pts)]):
+                    poly.addVertex(q)
+                c = FILL.get(mode) or random_color(self.panels[pi]["name"])
+                poly.setAttribValue("Cd", tuple(c[:3])); poly.setAttribValue("Alpha", float(c[3]))
+            if raw.prims():
+                hou.sopNodeTypeCategory().nodeVerb("divide").execute(fill, [raw])   # triangles (concave panels too)
+        self.fill.setGeometry(fill)
+        self.fill.show(len(fill.prims()) > 0)
+        # Show Sewing Lines: the seams' edges in their colours, a dashed line between their middles
+        sew = gp.downstream(self.node) if self.node is not None and self._disp("showseams") else None
+        if sew is not None:
+            where = {eid: line for lines in self.lines for k, run, eid, line in lines}
+            seg, link = hou.Geometry(), hou.Geometry()
+            for g in (seg, link):
+                g.addAttrib(hou.attribType.Point, "Cd", (1.0, 1.0, 1.0))
+            for i, row in enumerate(gp.seam_rows(sew)):
+                ends = [where.get(row["a"]), where.get(row["b"])]
+                c = SEAM_COLORS[i % len(SEAM_COLORS)]
+                for line in [e for e in ends if e]:
+                    _add_line(seg, line, c)
+                if all(ends):
+                    _add_line(link, [gp.along(ends[0], 0.5), gp.along(ends[1], 0.5)], c)
+            out["seamline"], out["seamlink"] = seg, link
+        # Show Grainline: the warp (pattern y) through the centre, 60 % of the panel's height, with an arrow head
+        if self._disp("showgrain"):
+            lines = []
+            for b in boxes:
+                if not b:
+                    continue
+                cx, cy, h = (b[0] + b[2]) / 2, (b[1] + b[3]) / 2, (b[3] - b[1]) * 0.3
+                a = min(h * 0.15, (b[2] - b[0]) * 0.2)
+                lines += [[(cx, cy - h), (cx, cy + h)], [(cx - a, cy + h - a), (cx, cy + h), (cx + a, cy + h - a)],
+                          [(cx - a, cy - h + a), (cx, cy - h), (cx + a, cy - h + a)]]
+            out["grain"] = _geo(lines)
+        return out
 
     @staticmethod
     def _ring(box):
@@ -1487,6 +1675,19 @@ def createViewerStateTemplate():
     for item, label in ENV:
         env.addToggleItem(item, label, False)
     menu.addMenu(env)
+    disp = hou.ViewerStateMenu("garment_pattern_display", "Display")
+    for item, label, on in DISPLAY:
+        disp.addToggleItem(item, label, on)
+    disp.addRadioStrip("surface2d", "2D Surface", "solid")
+    for v, label in zip(SURFACES, ("Solid", "Translucent", "Wireframe", "Random Color")):
+        disp.addRadioStripItem("surface2d", v, label)
+    menu.addMenu(disp)
+    menu.addSeparator()
+    menu.addActionItem("properties", "Properties...")
+    same = hou.ViewerStateMenu("garment_pattern_same", "Select All with Same Property")
+    for item, _, label in SAME:
+        same.addActionItem(item, label)
+    menu.addMenu(same)
     menu.addSeparator()
     menu.addActionItem("sew", "Segment Sewing (N)")
     menu.addActionItem("editsew", "Edit Sewing (B)")

@@ -529,7 +529,7 @@ for x, y in ((0.196, 0.002), (0.495, 0.198)):        # a's bottom edge at its en
     ss.onMouseEvent({"ui_event": Event(R.Picked, x, y)})
 check("sewing with snapped ends makes the seam", sew.evalParm("seams") == 1 and sew.evalParm("edgea1") == 1 and sew.evalParm("edgeb1") == 7 and sew.evalParm("flip1") == 1
       and not sew.errors(), "seams %d, edges %d %d, flip %d" % (sew.evalParm("seams"), sew.evalParm("edgea1"), sew.evalParm("edgeb1"), sew.evalParm("flip1")))
-states = {"reverse": {}, "delete": {}, "check": {}, "snappattern": {}}
+states = {"reverse": {}, "delete": {}, "properties": {}, "checklength": {}, "snappattern": {}}
 ss.onMenuPreOpen({"menu": garment_sew_pick.MENU, "menu_item_states": states})
 ss.onMenuAction({"menu_item": "snappattern", "snappattern": False})
 check("the sewing menu toggles the pattern's Snap to Pattern", states["snappattern"]["value"] is True and pat.evalParm("snappattern") == 0)

@@ -43,6 +43,11 @@ MAXG = 4096                                                 # grabbed points at 
 #   Simulation Properties (484): Time Step (simulated seconds a frame), Simulations Per Frame (substeps), solver
 #     (nonlinear) iterations and CG iterations a substep, Nonlinear Simulation (off: one linear solve a substep), Air
 #     Damping (velocity lost per second, e^-c), Avatar-Cloth Collision Detection, Self-Collision Detection.
+#   CG Iterations 15 (Newton's example: 10): with 10 a resting garment could keep swinging for ever, a limit cycle of
+#     the under-converged solve (the starter on a flat body: 3 of 4 runs still moved after 1,500 frames, one front-panel
+#     mode of period 20 frames, 1 - 1.5 mm, not in contact; Air Damping 0.5 made it worse, while CG 15 or 20, 8 nonlinear
+#     iterations or 20 substeps all rested, CG 15 in 7 of 7 runs within 750 frames at 11.5 ms a frame instead of
+#     8.4: research/garment_probes/zl_flat_rest*.out, garment_performance.md).
 #   Avatar Static / Kinetic Friction (334): garment_contact.body_contact, each mixed with the fabric's Friction as
 #     sqrt(fabric * avatar) like Newton's own mixing; the defaults keep Newton's example coefficient 0.45 (MD's
 #     defaults not checked).
@@ -50,14 +55,21 @@ MAXG = 4096                                                 # grabbed points at 
 #     Warp (edge_aniso_ke), Friction, and Collision Thickness above: Newton's Style3D example values.
 SETTINGS = {"selfcollide": 0, "skinoffset": 0.003, "thickness": 0.0015, "ground": 1, "groundheight": 0.0, "gravity": -9.81,
             "avatarcollide": 1, "staticfriction": 0.45, "kineticfriction": 0.45,
-            "timestep": 1.0 / 60.0, "substeps": 10, "iterations": 4, "cgiterations": 10, "nonlinear": 1, "airdamping": 0.0,
+            "timestep": 1.0 / 60.0, "substeps": 10, "iterations": 4, "cgiterations": 15, "nonlinear": 1, "airdamping": 0.0,
             "density": 300.0, "stretchweft": 100.0, "stretchwarp": 100.0, "shear": 10.0, "bendweft": 2.0e-5, "bendwarp": 1.0e-5,
             "fabricfriction": 0.45}
 FABRIC = ("density", "stretchweft", "stretchwarp", "shear", "bendweft", "bendwarp", "fabricfriction", "thickness")   # Default_Fabric
+DEFAULT_FABRIC = "Default_Fabric"
+# Fabric List (575): more fabrics than Default_Fabric, each with the values of FABRIC; a panel names its fabric (Garment
+# Pattern), so the panels of one garment are simulated with different fabrics at once.  A generation's npz carries
+# fabric_table (F, len(FABRIC)) in FABRIC's order (row 0 Default_Fabric), fabric_names (F,), tri_fabric (T,) and
+# point_fabric (N,), the row of each triangle / point: stretch, shear and bending per triangle and edge (Style3D's own
+# per-element stiffness), mass per point from each triangle's density, body friction per point mixed with its fabric's
+# Friction; Collision Thickness reaches the solver through thickness_points (garment_shape._gather).
 # Simulation Properties > Preset (MD: Normal, Animation (Stable), Fitting (accurate fabric)).  Normal is the default
 # above; Animation doubles the substeps (stabler contacts for moving avatars) and damps a little; Fitting solves each
 # substep more exactly (more nonlinear and CG iterations) and damps the motion so the garment settles on the body.
-PRESETS = {"normal": {"timestep": 1.0 / 60.0, "substeps": 10, "iterations": 4, "cgiterations": 10, "nonlinear": 1, "airdamping": 0.0},
+PRESETS = {"normal": {"timestep": 1.0 / 60.0, "substeps": 10, "iterations": 4, "cgiterations": 15, "nonlinear": 1, "airdamping": 0.0},
            "animation": {"timestep": 1.0 / 60.0, "substeps": 20, "iterations": 4, "cgiterations": 10, "nonlinear": 1, "airdamping": 0.5},
            "fitting": {"timestep": 1.0 / 60.0, "substeps": 10, "iterations": 10, "cgiterations": 20, "nonlinear": 1, "airdamping": 2.0}}
 MAXP = 4096                                                 # seam point pairs; more are not sewn (garment_shape warns)
@@ -252,19 +264,48 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False, frames=0, every=
         neg = ((t[:, 1, 0] - t[:, 0, 0]) * (t[:, 2, 1] - t[:, 0, 1]) - (t[:, 2, 0] - t[:, 0, 0]) * (t[:, 1, 1] - t[:, 0, 1])) < 0
         tris[neg] = tris[neg][:, [0, 2, 1]]; uvidx[neg] = uvidx[neg][:, [0, 2, 1]]   # counter-clockwise in pattern space
         rest = np.linalg.norm(uv[uvidx] - uv[np.roll(uvidx, 1, axis=1)], axis=2)
+        nv = len(d["vertices"])
+        # the fabric of each triangle and point (Fabric List): row 0 is Default_Fabric (Garment Sim's Default Fabric)
+        table = np.array([[cfg[k] for k in FABRIC]], dtype=float)
+        tf, pf, fnames = np.zeros(len(tris), dtype=np.int64), np.zeros(nv, dtype=np.int64), [DEFAULT_FABRIC]
+        if "fabric_table" in d and len(d["tri_fabric"]) == len(tris) and len(d["point_fabric"]) == nv:
+            table = np.asarray(d["fabric_table"], dtype=float).reshape(-1, len(FABRIC))
+            tf = np.clip(np.asarray(d["tri_fabric"], dtype=np.int64), 0, len(table) - 1)
+            pf = np.clip(np.asarray(d["point_fabric"], dtype=np.int64), 0, len(table) - 1)
+            fnames = [str(x) for x in d["fabric_names"]] if "fabric_names" in d else ["fabric %d" % k for k in range(len(table))]
+        F = {k: table[:, i] for i, k in enumerate(FABRIC)}
+        t2 = uv[uvidx]
+        area = ((t2[:, 1, 0] - t2[:, 0, 0]) * (t2[:, 2, 1] - t2[:, 0, 1]) - (t2[:, 2, 0] - t2[:, 0, 0]) * (t2[:, 1, 1] - t2[:, 0, 1])) / 2.0
+        valid = area > 0.0                                  # as add_cloth_mesh keeps them (degenerate triangles dropped)
+        try:
+            from newton._src.utils.mesh import MeshAdjacency
+            edge_pts = MeshAdjacency(tris[valid]).edge_indices[:, 2]   # an edge's first point: its panel, so its fabric
+        except Exception:
+            edge_pts = None
 
         b = newton.ModelBuilder(up_axis=newton.Axis.Y)
         newton.solvers.SolverStyle3D.register_custom_attributes(b)
-        # Default_Fabric (Garment Sim's fabric parameters; the defaults are Newton's Style3D example, not fitted to a
-        # real cloth: garment_performance.md 9.1).  Density g/m^2 -> kg/m^2; bending (weft, warp, bias) with the bias
-        # a sixth of weft + warp, as the example's (2e-5, 1e-5, 5e-6)
+        # Fabrics (Garment Sim's Default Fabric and Fabric List; the defaults are Newton's Style3D example, not fitted
+        # to a real cloth: garment_performance.md 9.1).  Stretch-Weft / Warp and Shear per triangle, Bending (weft, warp,
+        # bias) per edge with the bias a sixth of weft + warp, as the example's (2e-5, 1e-5, 5e-6), each of its fabric
+        bend = np.c_[F["bendweft"], F["bendwarp"], (F["bendweft"] + F["bendwarp"]) / 6.0]
+        if len(table) > 1 and edge_pts is not None:
+            tri_ke = [wp.vec3(*(float(x) for x in row)) for row in np.c_[F["stretchweft"], F["stretchwarp"], F["shear"]][tf]]
+            edge_ke = [wp.vec3(*(float(x) for x in row)) for row in bend[pf[edge_pts]]]
+        else:
+            tri_ke = wp.vec3(cfg["stretchweft"], cfg["stretchwarp"], cfg["shear"])
+            edge_ke = wp.vec3(cfg["bendweft"], cfg["bendwarp"], (cfg["bendweft"] + cfg["bendwarp"]) / 6.0)
         style3d.add_cloth_mesh(
             b, pos=wp.vec3(0, 0, 0), rot=wp.quat_identity(), vel=wp.vec3(0, 0, 0),
             panel_verts=uv.tolist(), panel_indices=uvidx.reshape(-1).tolist(),
             vertices=d["vertices"].tolist(), indices=tris.reshape(-1).tolist(),
             density=cfg["density"] / 1000.0, scale=1.0, particle_radius=max(cfg["skinoffset"], 1.0e-4),   # the body contact's distance
-            tri_aniso_ke=wp.vec3(cfg["stretchweft"], cfg["stretchwarp"], cfg["shear"]),
-            edge_aniso_ke=wp.vec3(cfg["bendweft"], cfg["bendwarp"], (cfg["bendweft"] + cfg["bendwarp"]) / 6.0))
+            tri_aniso_ke=tri_ke, edge_aniso_ke=edge_ke)
+        if len(table) > 1:                                  # mass per point from the density (g/m^2 -> kg/m^2) of each triangle
+            mass = np.zeros(nv)
+            for k in range(3):
+                np.add.at(mass, tris[valid][:, k], F["density"][tf[valid]] / 1000.0 * area[valid] / 3.0)
+            b.particle_mass[:nv] = mass.tolist()
         # Houdini winds polygons clockwise seen from outside, Warp counter-clockwise.  On a closed body Newton tells
         # inside from outside by ray parity and the order does not matter; on an open one (an avatar's skin: neck,
         # wrists) it uses the face normals, and in Houdini order every point outside read as inside and the cloth
@@ -318,6 +359,10 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False, frames=0, every=
         cw, ca = wp.zeros((MAXC, 5), dtype=float), wp.zeros(MAXC, dtype=wp.mat33)
         fab = max(cfg["fabricfriction"], 0.0)
         mu_s, mu_k = (float(np.sqrt(fab * max(cfg[k], 0.0))) for k in ("staticfriction", "kineticfriction"))   # mixed as Newton mixes
+        # per point: its fabric's Friction mixed with the avatar's (Default_Fabric's points: mu_s, mu_k above)
+        pfric = np.maximum(F["fabricfriction"][pf], 0.0)
+        mu_sp = wp.array(np.sqrt(pfric * max(cfg["staticfriction"], 0.0)).astype(np.float32), dtype=float)
+        mu_kp = wp.array(np.sqrt(pfric * max(cfg["kineticfriction"], 0.0)).astype(np.float32), dtype=float)
         pa, pb = wp.zeros(MAXP, dtype=wp.int32), wp.zeros(MAXP, dtype=wp.int32)
         count, length = wp.zeros(1, dtype=wp.int32), wp.full(MAXP, 1.0e9, dtype=float)
         sidx, sanchor, sk, scount = wp.zeros(MAXG, dtype=wp.int32), wp.zeros(MAXG, dtype=wp.vec3), wp.zeros(MAXG, dtype=float), wp.zeros(1, dtype=wp.int32)
@@ -344,7 +389,7 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False, frames=0, every=
                 # over the body pulls the cloth along it; held back, it was pulled through: test_drape's ellipsoid)
                 wp.copy(pull, rhs)
                 wp.launch(gc_.body_contact, dim=contacts.soft_contact_max, inputs=[
-                    dt, x_prev, q, model.soft_contact_ke, model.soft_contact_kd, mu_s, mu_k, eps, model.particle_radius,
+                    dt, x_prev, q, model.soft_contact_ke, model.soft_contact_kd, mu_sp, mu_kp, eps, model.particle_radius,
                     contacts.soft_contact_particle, contacts.soft_contact_count, contacts.soft_contact_max, contacts.soft_contact_shape,
                     contacts.soft_contact_body_pos, contacts.soft_contact_body_vel, contacts.soft_contact_normal,
                     model.shape_margin, model.shape_body, s_in.body_q, pull, s_in.particle_qd, friction], outputs=[rhs, hd])
@@ -390,6 +435,11 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False, frames=0, every=
                   gen, n, wp.get_device(), SUB, DT, solver.config.iterations, solver.config.linear_iterations, cfg["airdamping"],
                   "on" if cfg["avatarcollide"] else "off", "on" if cfg["ground"] else "off", "on" if cfg["selfcollide"] else "off",
                   rad.min(), rad.max(), mu_s, mu_k, cfg["density"], cfg["stretchweft"], cfg["stretchwarp"], cfg["shear"], cfg["bendweft"], cfg["bendwarp"]), flush=True)
+        used = np.bincount(tf, minlength=len(table))
+        print("fabrics: " + "; ".join("%s %d triangles, density %g g/m2, stretch %g / %g, shear %g, bending %g / %g, friction %g (static %.3f kinetic %.3f), thickness %.4f m" % (
+            fnames[k], used[k], F["density"][k], F["stretchweft"][k], F["stretchwarp"][k], F["shear"][k], F["bendweft"][k], F["bendwarp"][k], F["fabricfriction"][k],
+            np.sqrt(max(F["fabricfriction"][k], 0.0) * max(cfg["staticfriction"], 0.0)), np.sqrt(max(F["fabricfriction"][k], 0.0) * max(cfg["kineticfriction"], 0.0)),
+            F["thickness"][k]) for k in range(len(table)) if used[k] or k == 0), flush=True)
 
         P = s0.particle_q.numpy()
         before = P.copy()                                   # positions one frame earlier
