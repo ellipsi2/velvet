@@ -1,14 +1,14 @@
 """Shared-file link between Houdini and the cloth solver process of Garment Sim, and that process.
 
 Houdini imports this module for the file layout (numpy only).  The Python of the Newton environment runs it:
-    <newton_env>/Scripts/python.exe garment_link.py <prefix> [--idle 25] [--mu 0.45] [--ke 100]
+    <newton_env>/Scripts/python.exe garment_link.py <prefix> [--idle 25] [--mu 0.45] [--ke 100] [--until-rest]
 The solver reads <prefix>_<generation>.npz (written by garment_shape: the garment and the body), simulates it with
 Newton's Style3D solver and shares every frame.  Points named in the control file become kinematic and follow their
 targets, at most MAXSTEP per frame.  The seam file names pairs of points that are sewn: each pair is a spring inside
 the solve whose rest length shrinks to zero, so seams can be added and removed while the simulation runs.  A new
 generation number in the control file makes the solver drop its model and build the one of that generation (a changed
 mesh) without leaving the process.  It ends by itself on a quit request or when Houdini's heartbeat stops for --idle
-seconds.  Evidence: research/garment_performance.md 9 (probes u_link.py, u_newton_server.py), research/garment_probes/
+seconds; with --until-rest (headless tests, tests/test_drape.py) also when the cloth first comes to rest.  Evidence: research/garment_performance.md 9 (probes u_link.py, u_newton_server.py), research/garment_probes/
 zn_sew.py (seams, model replacement).
 
 Files of the whole session, made by Houdini before the solver starts:
@@ -117,7 +117,7 @@ def write_generation(ctl, gen):
     ctl[0] += 1
 
 
-def solve(prefix, idle, mu, ke):
+def solve(prefix, idle, mu, ke, until_rest=False):
     import gc
     import warp as wp
     import newton
@@ -279,6 +279,8 @@ def solve(prefix, idle, mu, ke):
             if woke or len(grab):
                 still = 0
             if still >= RESTFRAMES:                         # nothing moves and nothing changed: leave the GPU alone
+                if until_rest:
+                    why = "at rest"; break
                 if not hdr[8]:
                     hdr[0] += 1; hdr[8] = 1; hdr[0] += 1
                 time.sleep(0.01)
@@ -341,6 +343,7 @@ if __name__ == "__main__":
     ap.add_argument("--idle", type=float, default=25.0)
     ap.add_argument("--mu", type=float, default=0.45)
     ap.add_argument("--ke", type=float, default=100.0)   # contact stiffness: at 10 (Newton's example) the cloth sank up to 15 mm into the body (zs_contact.out)
+    ap.add_argument("--until-rest", action="store_true")
     a = ap.parse_args()
-    solve(a.prefix, a.idle, a.mu, a.ke)
+    solve(a.prefix, a.idle, a.mu, a.ke, a.until_rest)
     os._exit(0)                                             # skip the interpreter's teardown of Warp and CUDA (2 to 10 s)

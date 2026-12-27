@@ -36,4 +36,8 @@ Houdini 22 안에서 2D 패턴을 그리고, 재봉하고, 실시간 천 솔버�
 HOUDINI_PACKAGE_DIR=J:/Dev/velvet hython tests/test_chain.py
 ```
 
-Garment Chain이 만드는 체인을 솔버 없이 검사한다: 노드 종류, 노드 오류, 솔버에 넘기는 패널·재봉 점 쌍(`research/garment_probes/zn_panels_1k.npz`와 비교), Simulate와 Stop. 실패하면 종료 코드 1이다. 에셋 파일은 `hython -c "import garment_tools; garment_tools.build_hdas()"`로 다시 만든다.
+```
+HOUDINI_PACKAGE_DIR=J:/Dev/velvet hython tests/test_drape.py
+```
+
+`test_chain.py`는 Garment Chain이 만드는 체인을 솔버 없이 검사한다: 노드 종류, 노드 오류, 솔버에 넘기는 패널·재봉 점 쌍(`research/garment_probes/zn_panels_1k.npz`와 비교), Simulate와 Stop. `test_drape.py`는 같은 옷을 솔버(`garment_link.py --until-rest`)로 멈출 때까지 드레이핑하고 재봉 간격(2 mm 이하), 변 길이 비(1.6 이하), 몸 안의 점 수(0)를 검사한다. 솔버 스텝 시간은 출력만 한다. 둘 다 실패하면 종료 코드 1이다. 에셋 파일은 `hython -c "import garment_tools; garment_tools.build_hdas()"`로 다시 만든다.
