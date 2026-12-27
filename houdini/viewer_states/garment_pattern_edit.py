@@ -10,6 +10,9 @@ describes them (plan 5.1, section "MD").  One tool is active at a time; its key 
   X  Add Point          click on a segment: it is split there by a new point.
   V  Edit Curve Point   click on a segment to add a curve point, drag a curve point to move it.
   C  Edit Curvature     press on a segment and drag: the line bends to follow the pointer.
+  Arrow keys            move the selected panels (A) or points (Z, V) by the node's Arrow Key Step; Shift: ten times.
+  Snap to Grid          (node parameter) points drawn or dragged land on the grid of Grid Spacing.
+  Delete All Curve Points  (menu) the selected segments (Z) become straight.
   N / B                 Segment Sewing / Edit Sewing of the Garment Sew node this pattern feeds.
   Right mouse button    the same as a menu.
 
@@ -35,6 +38,7 @@ TOOLS = (("polygon", "Polygon", "h", "Polygon: click the points, click the first
          ("curve", "Edit Curve Point", "v", "Edit Curve Point: click on a segment to add a curve point, drag a curve point to move it"),
          ("bend", "Edit Curvature", "c", "Edit Curvature: press on a segment and drag to bend it"))
 KEYS = {t[2]: t[0] for t in TOOLS}
+ARROWS = {"uparrow": (0, 1), "downarrow": (0, -1), "leftarrow": (-1, 0), "rightarrow": (1, 0)}
 SEW_KEYS = {"n": "sew", "b": "edit"}
 LINES = (("outline", (0.95, 0.95, 0.95), 2.0), ("selline", (1.0, 0.95, 0.2), 5.0), ("hoverline", (1.0, 1.0, 1.0), 6.0), ("draft", (1.0, 0.75, 0.1), 3.0))
 POINTS = (("corners", (0.95, 0.95, 0.95), 5.0, "LinearSquare"), ("curves", (0.3, 0.9, 1.0), 4.0, "LinearCircle"),
@@ -236,14 +240,18 @@ class State(object):
         self.acted = now
         return True
 
+    def _grid(self, pos):
+        """Snap to Grid when the node has it on."""
+        return gp.snap_grid(pos, self.node.evalParm("gridsize")) if self.node.evalParm("snapgrid") else pos
+
     def _snap(self, pos, origin, shift):
-        """With Shift: on the horizontal, vertical or 45 degree line through origin."""
+        """With Shift: on the horizontal, vertical or 45 degree line through origin.  Then Snap to Grid."""
         if not shift or origin is None:
-            return pos
+            return self._grid(pos)
         dx, dy = pos[0] - origin[0], pos[1] - origin[1]
         ang = round(math.atan2(dy, dx) / (math.pi / 4)) * (math.pi / 4)
         L = dx * math.cos(ang) + dy * math.sin(ang)
-        return (origin[0] + L * math.cos(ang), origin[1] + L * math.sin(ang))
+        return self._grid((origin[0] + L * math.cos(ang), origin[1] + L * math.sin(ang)))
 
     def _m_polygon(self, reason, pos, shift, ctrl, screen):
         p = self._snap(pos, self.draft[-1] if self.draft else None, shift)
@@ -280,6 +288,7 @@ class State(object):
         return [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
 
     def _m_rect(self, reason, pos, shift, ctrl, screen):
+        pos = self._grid(pos)
         if reason == hou.uiEventReason.Start:
             self.drag, self.sel_panels = {"rect": pos}, set()
         elif reason == hou.uiEventReason.Active and self.drag is not None:
@@ -315,8 +324,12 @@ class State(object):
             self.scene_viewer.beginStateUndo("Garment Pattern: " + label)
             self.drag = {"start": pos, "orig": {pid: tuple(self._point(pid)[:2]) for pid in self.sel_pts}}
         elif reason == hou.uiEventReason.Active and self.drag is not None and "orig" in self.drag:
-            p = self._snap(pos, self.drag["start"], shift)
+            p = self._snap(pos, self.drag["start"], shift) if not self.node.evalParm("snapgrid") else pos
             dx, dy = p[0] - self.drag["start"][0], p[1] - self.drag["start"][1]
+            if self.node.evalParm("snapgrid"):             # the first selected point lands on the grid, the rest keep their places to it
+                x, y = self.drag["orig"][min(self.drag["orig"])]
+                q = self._grid((x + dx, y + dy))
+                dx, dy = q[0] - x, q[1] - y
             for pid, (x, y) in self.drag["orig"].items():
                 pt = self._point(pid)
                 pt[0], pt[1] = x + dx, y + dy
@@ -442,6 +455,11 @@ class State(object):
             self._sew(SEW_KEYS[key])
         elif key in ("del", "delete", "backspace"):
             self._delete()
+        elif key.split("+")[-1] in ARROWS and self.sel_pts and self.tool != "polygon":
+            dx, dy = ARROWS[key.split("+")[-1]]
+            step = self.node.evalParm("arrowstep") * (10 if key.startswith("shift+") else 1)
+            gp.move_points(self.panels, self.sel_pts, dx * step, dy * step)
+            self._commit("arrow keys")
         elif key in ("esc", "escape") and (self.draft or self.sel_pts or self.sel_panels):
             self.draft, self.sel_pts, self.sel_panels, self.text = [], set(), set(), None
             self._redraw()
@@ -463,6 +481,12 @@ class State(object):
             self._tool(TOOLS[v][0] if isinstance(v, int) else v)
         elif item == "delete":
             self._delete()
+        elif item == "flatten":
+            n = gp.drop_curve_points(self.panels, self.sel_pts)
+            self.sel_pts &= {p[3] for panel in self.panels for p in panel["pts"]}
+            if n:
+                self._commit("delete all curve points")
+            self._say("Straight" if n else "No curve points", "%d curve points deleted" % n if n else "select a curved segment (Z) first")
         elif item in ("sew", "editsew"):
             self._sew("sew" if item == "sew" else "edit")
         elif item == "drape":
@@ -579,6 +603,7 @@ def createViewerStateTemplate():
         menu.addRadioStripItem("tool", tool, "%s (%s)" % (label, key.upper()))
     menu.addSeparator()
     menu.addActionItem("delete", "Delete (Del)")
+    menu.addActionItem("flatten", "Delete All Curve Points")
     menu.addSeparator()
     menu.addActionItem("sew", "Segment Sewing (N)")
     menu.addActionItem("editsew", "Edit Sewing (B)")

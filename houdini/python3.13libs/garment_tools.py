@@ -378,6 +378,12 @@ def build_hdas():
         script_callback_language=hou.scriptLanguage.Python,
         help="Enters the pattern tool. Keys: H Polygon, S Rectangle, A Transform Pattern, Z Edit Pattern, X Add Point, V Edit Curve Point, C Edit Curvature; N and B go to the sewing tools. Right mouse button: the same as a menu."))
     ptg.append(_drape_button())
+    ptg.append(hou.ToggleParmTemplate("snapgrid", "Snap to Grid", default_value=False, join_with_next=True,
+                                      help="Points drawn or moved in the pattern tool land on the grid crossings."))
+    ptg.append(hou.FloatParmTemplate("gridsize", "Grid Spacing", 1, default_value=(0.01,), min=0.001, max=0.1,
+                                     disable_when="{ snapgrid == 0 }", help="Distance between grid lines (metres)."))
+    ptg.append(hou.FloatParmTemplate("arrowstep", "Arrow Key Step", 1, default_value=(0.001,), min=0.0001, max=0.05,
+                                     help="How far (metres) the arrow keys move the selected panels or points in the pattern tool. Shift: ten times as far."))
     ptg.append(hou.DataParmTemplate("pattern", "Pattern", 1, is_hidden=True))
     _finish(sub, poly, "garment_pattern", "Garment Pattern", ptg, state="garment_pattern_edit", inputs=0, min_inputs=0)   # houdini/viewer_states/garment_pattern_edit.py
 

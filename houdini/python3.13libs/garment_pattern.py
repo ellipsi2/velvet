@@ -51,6 +51,38 @@ def store(node, panels, nextid):
     node.parm("pattern").set(geo)
 
 
+def snap_grid(pos, size):
+    """Snap to Grid: pos (x, y) on the nearest grid crossing of spacing `size` (m); size 0 leaves it."""
+    if size <= 0:
+        return tuple(pos)
+    return tuple(round(c / size) * size for c in pos[:2])
+
+
+def move_points(panels, ids, dx, dy):
+    """Move the points of these ids by (dx, dy) (MD: Move with Arrow Keys).  -> how many moved."""
+    n = 0
+    for panel in panels:
+        for p in panel["pts"]:
+            if p[3] in ids:
+                p[0] += dx; p[1] += dy; n += 1
+    return n
+
+
+def drop_curve_points(panels, ids):
+    """MD's Delete All Curve Points: the curve points of every segment whose two ends are among `ids`, and the curve
+    points that are themselves among them, go; the segment becomes straight.  -> how many went."""
+    n = 0
+    for panel in panels:
+        pts = panel["pts"]
+        gone = {pts[i][3] for run, eid in edges(panel) if pts[run[0]][3] in ids and pts[run[-1]][3] in ids for i in run[1:-1]}
+        gone |= {p[3] for p in pts if p[2] == CURVE and p[3] in ids}
+        keep = [p for p in pts if p[3] not in gone]
+        if len(keep) >= 3:
+            n += len(pts) - len(keep)
+            panel["pts"] = keep
+    return n
+
+
 def edges(panel):
     """[(indices of the control points from corner to corner, edge id)] in outline order.  A panel without a corner
     is one closed edge that starts at its first point."""
