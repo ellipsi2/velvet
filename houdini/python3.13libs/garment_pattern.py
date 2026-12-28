@@ -105,9 +105,12 @@ def load(node):
         if has_int and prim.attribValue("locked"):
             panel["locked"] = True
         if has_int and prim.attribValue("info"):
-            darts = json.loads(prim.attribValue("info")).get("darts")
-            if darts:
-                panel["darts"] = darts
+            info = json.loads(prim.attribValue("info"))
+            if info.get("darts"):
+                panel["darts"] = info["darts"]
+            if info.get("unfold"):                        # Unfold Symmetric Editing: the mirror point of each point
+                u = info["unfold"]
+                panel["unfold"] = {"pairs": {int(k): int(v) for k, v in u.get("pairs", {}).items()}, "sew": bool(u.get("sew", True))}
         panels.append(panel)
     named = {p["name"]: p for p in panels}
     for prim in inner:
@@ -176,8 +179,13 @@ def store(node, panels, nextid, locks=None):
             poly.setAttribValue(key, float(panel.get(key) or 0.0))
         poly.setAttribValue("fabric", panel.get("fabric") or DEFAULT_FABRIC)
         poly.setAttribValue("locked", int(bool(panel.get("locked"))))
+        info = {}
         if panel.get("darts"):
-            poly.setAttribValue("info", json.dumps({"darts": panel["darts"]}))
+            info["darts"] = panel["darts"]
+        if panel.get("unfold"):
+            info["unfold"] = {"pairs": {str(k): v for k, v in panel["unfold"]["pairs"].items()}, "sew": bool(panel["unfold"].get("sew", True))}
+        if info:
+            poly.setAttribValue("info", json.dumps(info))
     for panel in panels:
         for s in panel.get("internals") or ():
             poly = geo.createPolygon(is_closed=bool(s["closed"]))
@@ -1057,7 +1065,10 @@ def follow(lead, lead_before, fol, nextid):
 def sync_links(panels, before, nextid):
     """After an edit: the partner of every linked panel whose shape changed (not only moved or turned) follows it
     (MD: Linked Editing edits both).  A panel whose partner is gone loses its link; when both partners changed,
-    neither follows.  `before`: the panels before the edit.  -> nextid."""
+    neither follows.  `before`: the panels before the edit.  An unfolded panel (Unfold Symmetric Editing) mirrors an
+    edit of one half on the other.  -> nextid."""
+    import garment_edit
+    garment_edit.sync_unfold(panels, before)
     named = {p["name"]: p for p in panels}
     old = {p["name"]: p for p in before}
     done = set()
@@ -1178,6 +1189,9 @@ def unlink(panels, names):
     """Remove Linked Editing from these panels and their partners.  -> the names unlinked."""
     gone = set()
     for p in panels:
+        if p["name"] in names and p.get("unfold"):        # Unfold Symmetric Editing is released too
+            p.pop("unfold")
+            gone.add(p["name"])
         if p["name"] in names and p.get("link"):
             gone |= {p["name"], p["link"]["to"]}
     for p in panels:
@@ -1187,14 +1201,56 @@ def unlink(panels, names):
 
 
 # ---- the seams of Garment Sew with a symmetric link with sewing
+# Seamline Property of a seam (MD's Property Editor of a sewing line): Garment Sew's multiparm parameters
+SEAM_PARMS = ("sname", "turned", "foldangle", "foldstrength", "tensiontype", "tension", "ratio", "sublayer", "hidden")
+FULL = (0.0, 1.0)
+
+
+def _range(sew, name, i):
+    pt = sew.parmTuple("%s%d" % (name, i))
+    if pt is None:
+        return FULL
+    r = pt.eval()
+    return (min(r), max(r))
+
+
 def seam_rows(sew):
-    """The seams of a Garment Sew node: [{"a", "b", "flip", "panela", "panelb", "posa", "posb"}]."""
+    """The seams of a Garment Sew node: [{"a", "b", "flip", "panela", "panelb", "posa", "posb", "ra", "rb", "hidden"}];
+    ra / rb: the stretch (t0, t1) of each edge that is sewn (fractions of its length from its start)."""
     rows = []
     for i in range(1, sew.evalParm("seams") + 1):
         rows.append({"a": sew.evalParm("edgea%d" % i), "b": sew.evalParm("edgeb%d" % i), "flip": sew.evalParm("flip%d" % i),
                      "panela": sew.evalParm("panela%d" % i), "panelb": sew.evalParm("panelb%d" % i),
-                     "posa": sew.parmTuple("posa%d" % i).eval(), "posb": sew.parmTuple("posb%d" % i).eval()})
+                     "posa": sew.parmTuple("posa%d" % i).eval(), "posb": sew.parmTuple("posb%d" % i).eval(),
+                     "ra": _range(sew, "rangea", i), "rb": _range(sew, "rangeb", i),
+                     "hidden": bool(sew.parm("hidden%d" % i) and sew.evalParm("hidden%d" % i))})
     return rows
+
+
+def overlaps(r, q, tol=1e-4):
+    """Two stretches (t0, t1) of one edge share more than a point."""
+    return min(r[1], q[1]) - max(r[0], q[0]) > tol
+
+
+def _taken(sewn, e, r):
+    return any(overlaps(r, q) for q in sewn.get(e, ()))
+
+
+def _sewn(rows):
+    """{edge id: [stretch, ...]} of these seams."""
+    out = {}
+    for r in rows:
+        out.setdefault(r["a"], []).append(r.get("ra", FULL))
+        out.setdefault(r["b"], []).append(r.get("rb", FULL))
+    return out
+
+
+def copy_seam_props(sew, src, dst):
+    """Seam dst (from 1) gets the Seamline Property of seam src (from 1)."""
+    for name in SEAM_PARMS:
+        a, b = sew.parm("%s%d" % (name, src)), sew.parm("%s%d" % (name, dst))
+        if a is not None and b is not None:
+            b.set(a.eval())
 
 
 def mirror_edge(panels, eid):
@@ -1204,6 +1260,9 @@ def mirror_edge(panels, eid):
         run = run_of(p, eid) if p.get("link") and p["link"]["kind"] == SYM_SEW else None
         if run is not None:
             return p["link"]["pairs"].get(p["pts"][run[-1]][3]), p["link"]["to"]
+        run = run_of(p, eid) if p.get("unfold") and p["unfold"].get("sew") else None
+        if run is not None:                                # Unfold Symmetric Editing with Sewing: the other half
+            return p["unfold"]["pairs"].get(p["pts"][run[-1]][3]), p["name"]
     return None
 
 
@@ -1216,40 +1275,57 @@ def mirrored_seam(rows, panels, row):
     return ma[0], mb[0], ma[1], mb[1]
 
 
+def _flip_range(r):
+    """The stretch of the mirror edge, which runs the other way."""
+    return (round(1.0 - r[1], 6), round(1.0 - r[0], 6))
+
+
 def mirror_seams(sew, panels):
     """Garment Sew gets the mirror image of every seam on a panel with a symmetric link with sewing whose mirror is
-    missing (both of its edges free).  Mirror images run the other way on both sides, so Reverse stays.  -> seams added."""
+    missing (both of its stretches free).  Mirror images run the other way on both sides, so Reverse stays; the
+    stretches are mirrored along their edges and the Seamline Property is copied.  -> seams added."""
     rows = seam_rows(sew)
-    sewn = {e for r in rows for e in (r["a"], r["b"])}
+    sewn = _sewn(rows)
     added = 0
-    for r in list(rows):
+    for i, r in enumerate(list(rows), 1):
         m = mirrored_seam(rows, panels, r)
-        if m is None or m[0] in sewn or m[1] in sewn:
+        if m is None:
+            continue
+        ra, rb = _flip_range(r["ra"]), _flip_range(r["rb"])
+        if _taken(sewn, m[0], ra) or _taken(sewn, m[1], rb):
             continue
         n = sew.evalParm("seams") + 1
         sew.parm("seams").set(n)
         sew.parm("edgea%d" % n).set(m[0]); sew.parm("edgeb%d" % n).set(m[1]); sew.parm("flip%d" % n).set(r["flip"])
         sew.parm("panela%d" % n).set(m[2]); sew.parm("panelb%d" % n).set(m[3])
         sew.parmTuple("posa%d" % n).set((1 - r["posa"][0], r["posa"][1])); sew.parmTuple("posb%d" % n).set((1 - r["posb"][0], r["posb"][1]))
-        sewn |= {m[0], m[1]}
-        rows.append({"a": m[0], "b": m[1]})
+        if sew.parmTuple("rangea%d" % n) is not None:
+            sew.parmTuple("rangea%d" % n).set(ra); sew.parmTuple("rangeb%d" % n).set(rb)
+        copy_seam_props(sew, i, n)
+        sewn.setdefault(m[0], []).append(ra); sewn.setdefault(m[1], []).append(rb)
+        rows.append({"a": m[0], "b": m[1], "ra": ra, "rb": rb})
         added += 1
     return added
 
 
 def add_seams(sew, rows):
-    """Garment Sew gets these seams: [(edge a, edge b, reverse, panel a, panel b)] by edge id.  A seam whose two edges
-    are sewn already is left out.  -> how many were added."""
-    have = {frozenset((r["a"], r["b"])) for r in seam_rows(sew)}
+    """Garment Sew gets these seams: [(edge a, edge b, reverse, panel a, panel b[, stretch a, stretch b])] by edge id
+    (stretch: (t0, t1), the whole edge when not given).  A seam on a stretch that is sewn already is left out.  -> how
+    many were added."""
+    sewn = _sewn(seam_rows(sew))
     added = 0
-    for ea, eb, flip, pa, pb in rows:
-        if frozenset((ea, eb)) in have or ea == eb:
+    for row in rows:
+        ea, eb, flip, pa, pb = row[:5]
+        ra, rb = (tuple(row[5]), tuple(row[6])) if len(row) > 6 else (FULL, FULL)
+        if (ea == eb and overlaps(ra, rb)) or _taken(sewn, ea, ra) or _taken(sewn, eb, rb):
             continue
         n = sew.evalParm("seams") + 1
         sew.parm("seams").set(n)
         sew.parm("edgea%d" % n).set(int(ea)); sew.parm("edgeb%d" % n).set(int(eb)); sew.parm("flip%d" % n).set(int(bool(flip)))
         sew.parm("panela%d" % n).set(pa); sew.parm("panelb%d" % n).set(pb)
-        have.add(frozenset((ea, eb)))
+        if sew.parmTuple("rangea%d" % n) is not None:
+            sew.parmTuple("rangea%d" % n).set(ra); sew.parmTuple("rangeb%d" % n).set(rb)
+        sewn.setdefault(ea, []).append(ra); sewn.setdefault(eb, []).append(rb)
         added += 1
     return added
 
@@ -1266,10 +1342,204 @@ def drop_seams(sew, eids):
 def mirror_of_seam(sew, panels, index):
     """Index (0-based) of the seam that mirrors seam `index` through a symmetric link with sewing, or None."""
     rows = seam_rows(sew)
-    m = mirrored_seam(rows, panels, rows[index])
+    r = rows[index]
+    m = mirrored_seam(rows, panels, r)
     if m is None:
         return None
-    return next((i for i, r in enumerate(rows) if i != index and {r["a"], r["b"]} == {m[0], m[1]}), None)
+    want = {(m[0], _flip_range(r["ra"])), (m[1], _flip_range(r["rb"]))}
+    same = [i for i, q in enumerate(rows) if i != index and {q["a"], q["b"]} == {m[0], m[1]}]
+    exact = [i for i in same if all(any(e == rows[i][k] and abs(w[0] - rr[0]) < 1e-3 and abs(w[1] - rr[1]) < 1e-3 for e, w in want)
+                                    for k, rr in (("a", rows[i]["ra"]), ("b", rows[i]["rb"])))]
+    return (exact or same or [None])[0]
+
+
+# ---- seams on stretches of edges (MD: Free Sewing, 1:N Segment / Free Sewing, Edit Sewing Line Length), shared by
+# the 2D sewing tool and the 3D window's Segment Sewing.  `geo`: the edges Garment Sew takes in (one polyline per edge)
+def arc(prim):
+    """(vertex positions (N, 2), cumulative lengths (N,)) of an edge polyline."""
+    P = [v.point().position() for v in prim.vertices()]
+    P = [(p[0], p[1]) for p in P]
+    cum = [0.0]
+    for a, b in zip(P, P[1:]):
+        cum.append(cum[-1] + math.hypot(b[0] - a[0], b[1] - a[1]))
+    return P, cum
+
+
+def at_fraction(prim, f):
+    """The point (x, y) a fraction f of the edge's length from its start."""
+    P, cum = arc(prim)
+    L = cum[-1]
+    t = min(1.0, max(0.0, f)) * L
+    for k in range(len(P) - 1):
+        if cum[k + 1] >= t or k == len(P) - 2:
+            seg = cum[k + 1] - cum[k]
+            u = (t - cum[k]) / seg if seg > 0 else 0.0
+            return (P[k][0] + (P[k + 1][0] - P[k][0]) * u, P[k][1] + (P[k + 1][1] - P[k][1]) * u)
+    return P[0]
+
+
+def fraction_of(prim, q):
+    """Fraction of the edge's length from its start to its point nearest to q, and the distance to it."""
+    P, cum = arc(prim)
+    L = cum[-1] or 1.0
+    best = (float("inf"), 0.0)
+    for k in range(len(P) - 1):
+        a, b = P[k], P[k + 1]
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        d2 = dx * dx + dy * dy
+        u = min(1.0, max(0.0, ((q[0] - a[0]) * dx + (q[1] - a[1]) * dy) / d2)) if d2 > 0 else 0.0
+        d = math.hypot(a[0] + u * dx - q[0], a[1] + u * dy - q[1])
+        if d < best[0]:
+            best = (d, (cum[k] + u * (cum[k + 1] - cum[k])) / L)
+    return best[1], best[0]
+
+
+def stretch_rel(geo, prim, end):
+    """What a seam side stores as its position: the point a quarter of the way along the edge from `end`, relative to
+    its panel's bounding box (Garment Sew's direction rule: which half of the edge it lies in)."""
+    anchor = prim.positionAtInterior(0.25 if end == 0 else 0.75, 0)
+    box = geo.primBoundingBox("@panel=%s" % prim.attribValue("panel"))
+    mn, size = box.minvec(), box.sizevec()
+    return tuple(round((anchor[i] - mn[i]) / size[i], 4) if size[i] > 1e-9 else 0.0 for i in range(2))
+
+
+def sewn_stretches(sew):
+    """{edge prim number: [(t0, t1, seam index from 0), ...]} of what Garment Sew sews now (its output)."""
+    out = {}
+    geo = sew.geometry()
+    if geo is None or geo.findPrimAttrib("st0") is None:
+        return out
+    for p in geo.prims():
+        for t0, t1, i in zip(p.attribValue("st0"), p.attribValue("st1"), p.attribValue("sidx")):
+            out.setdefault(p.number(), []).append((t0, t1, i))
+    return out
+
+
+def split_chains(A, B, groups=None):
+    """MD's 1:N Segment / Free Sewing: a chain of stretches A sewn to a chain B.  Both are cut where either has a
+    break, in proportion to length, so each piece of one meets the piece of the other at the same place.  A stretch
+    is (edge, from t, to t, length) (from > to: walked against the edge's direction).  groups: (sizes of A's
+    groups, sizes of B's) of the stretches picked as one (a segment); when one side is a single group and the other
+    has N, the single one is cut into N equal parts (MD's 1:N Segment Sewing), each group of the other side taking
+    one.  -> [(a edge, a from, a to, b edge, b from, b to)]."""
+    def marks(chain, sizes=None):
+        if sizes and len(sizes) > 1:                   # group k of N covers k/N .. (k+1)/N, in proportion inside it
+            out, i, N = [0.0], 0, len(sizes)
+            for k, size in enumerate(sizes):
+                part = chain[i:i + size]
+                total, s = sum(c[3] for c in part), 0.0
+                for c in part:
+                    s += c[3]
+                    out.append((k + (s / total if total > 0 else 1.0)) / N)
+                i += size
+            out[-1] = 1.0
+            return out
+        total = sum(c[3] for c in chain)
+        out, s = [0.0], 0.0
+        for c in chain:
+            s += c[3]
+            out.append(s / total if total > 0 else 1.0)
+        out[-1] = 1.0
+        return out
+    ga, gb = groups if groups else (None, None)
+    equal_a = bool(ga and gb and len(gb) == 1 and len(ga) > 1)
+    equal_b = bool(ga and gb and len(ga) == 1 and len(gb) > 1)
+    ma, mb = marks(A, ga if equal_a else None), marks(B, gb if equal_b else None)
+    cuts = sorted(set(round(x, 9) for x in ma + mb))
+
+    def local(chain, m, u0, u1):
+        j = max(k for k in range(len(chain)) if m[k] <= u0 + 1e-9)
+        e, t0, t1, _ = chain[j]
+        span = m[j + 1] - m[j]
+        f = lambda u: t0 + (t1 - t0) * ((u - m[j]) / span if span > 0 else 0.0)
+        return e, f(u0), f(u1)
+    return [local(A, ma, u0, u1) + local(B, mb, u0, u1) for u0, u1 in zip(cuts, cuts[1:]) if u1 - u0 > 1e-9]
+
+
+def add_pieces(sew, geo, pieces):
+    """Garment Sew gets a seam for each piece (prim a, a from, a to, prim b, b from, b to) (hou.Prim of `geo`; a from
+    meets b from).  -> the numbers (from 1) of the seams added.  Raises ValueError when a piece lies on a stretch that
+    is sewn already."""
+    taken = sewn_stretches(sew)
+    mine = {}
+    for pa, a0, a1, pb, b0, b1 in pieces:
+        for prim, r in ((pa, (min(a0, a1), max(a0, a1))), (pb, (min(b0, b1), max(b0, b1)))):
+            if any(overlaps(r, q[:2]) for q in list(taken.get(prim.number(), ())) + mine.get(prim.number(), [])):
+                raise ValueError("%s edge %d is sewn there already" % (prim.attribValue("panel"), prim.attribValue("edge")))
+            mine.setdefault(prim.number(), []).append(r)
+    ids = geo.findPrimAttrib("edgeid") is not None
+    made = []
+    for pa, a0, a1, pb, b0, b1 in pieces:
+        ends = (0 if a0 <= a1 else 1, 0 if b0 <= b1 else 1)
+        n = sew.evalParm("seams") + 1
+        sew.parm("seams").set(n)
+        for side, prim, end, r in (("a", pa, ends[0], (a0, a1)), ("b", pb, ends[1], (b0, b1))):
+            sew.parm("panel%s%d" % (side, n)).set(prim.attribValue("panel"))
+            sew.parmTuple("pos%s%d" % (side, n)).set(stretch_rel(geo, prim, end))
+            sew.parmTuple("range%s%d" % (side, n)).set((round(min(r), 6), round(max(r), 6)))
+        if ids:
+            eids = [pa.attribValue("edgeid"), pb.attribValue("edgeid")]
+            if all(i >= 0 and len(geo.globPrims("@edgeid=%d" % i)) == 1 for i in eids):
+                sew.parm("edgea%d" % n).set(eids[0]); sew.parm("edgeb%d" % n).set(eids[1])
+                sew.parm("flip%d" % n).set(int(ends[0] != ends[1]))
+        made.append(n)
+    return made
+
+
+def contour(geo, prim):
+    """The outline edges (prim numbers, in order) of the panel piece `prim` belongs to, or None for an internal line."""
+    if geo.findPrimAttrib("internal") is not None and prim.attribValue("internal"):
+        return None
+    pn = prim.attribValue("panel")
+    ring = [p for p in geo.globPrims("@panel=%s" % pn) if geo.findPrimAttrib("internal") is None or not p.attribValue("internal")]
+    ring.sort(key=lambda p: p.attribValue("edge"))
+    return [p.number() for p in ring]
+
+
+def walk(geo, start, end):
+    """The stretches from (edge prim number, t) `start` to `end` along the outline (the shorter way round; on one
+    edge: straight there): [(prim number, from t, to t)], or None when they are not on one outline."""
+    (pa, ta), (pb, tb) = start, end
+    if pa == pb:
+        return [(pa, ta, tb)] if abs(tb - ta) > 1e-6 else []
+    ring = contour(geo, geo.prim(pa))
+    if ring is None or pb not in ring:
+        return None
+    n, i, j = len(ring), ring.index(pa), ring.index(pb)
+    fwd = [(pa, ta, 1.0)] + [(ring[(i + k) % n], 0.0, 1.0) for k in range(1, (j - i) % n)] + [(pb, 0.0, tb)]
+    bwd = [(pa, ta, 0.0)] + [(ring[(i - k) % n], 1.0, 0.0) for k in range(1, (i - j) % n)] + [(pb, 1.0, tb)]
+    size = lambda ch: sum(geo.prim(e).intrinsicValue("measuredperimeter") * abs(t1 - t0) for e, t0, t1 in ch)
+    best = fwd if size(fwd) <= size(bwd) else bwd
+    return [c for c in best if abs(c[2] - c[1]) > 1e-6]
+
+
+def point_along(geo, start, direction, length):
+    """The place `length` (m) from `start` (edge prim number, t) along its outline (direction +1: the way the edges run,
+    -1: against it); on an internal line it stops at the line's end.  -> (prim number, t)."""
+    e, t = start
+    ring = contour(geo, geo.prim(e))
+    left = length
+    for _ in range(len(ring) + 1 if ring else 1):
+        per = max(geo.prim(e).intrinsicValue("measuredperimeter"), 1e-12)
+        room = per * ((1.0 - t) if direction > 0 else t)
+        if left <= room or ring is None:
+            return e, min(1.0, max(0.0, t + direction * left / per))
+        left -= room
+        e = ring[(ring.index(e) + direction) % len(ring)]
+        t = 0.0 if direction > 0 else 1.0
+    return e, t
+
+
+def chain_len(geo, chain):
+    return sum(geo.prim(e).intrinsicValue("measuredperimeter") * abs(t1 - t0) for e, t0, t1 in chain)
+
+
+def sew_chains(sew, geo, A, B, groups=None):
+    """Sew the chain of stretches A [(prim number, from, to)] to the chain B, cut in proportion to length (1:N);
+    groups (split_chains): one segment to N cut into N equal parts.  -> the numbers of the seams added."""
+    measure = lambda ch: [(e, t0, t1, geo.prim(e).intrinsicValue("measuredperimeter") * abs(t1 - t0)) for e, t0, t1 in ch]
+    pieces = split_chains(measure(A), measure(B), groups)
+    return add_pieces(sew, geo, [(geo.prim(a), a0, a1, geo.prim(b), b0, b1) for a, a0, a1, b, b0, b1 in pieces])
 
 
 def asked_tool(name):

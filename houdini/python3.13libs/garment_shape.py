@@ -142,14 +142,16 @@ def _gather(geo, body, node):
         raise ValueError("Not Garment Mesh|the first input has no 'pattern' and 'patch' attributes: it has to be made by Garment Mesh")
     bodyP, bodytris = _triangles(body, "body")
     uv = np.frombuffer(geo.pointFloatAttribValuesAsString("pattern"), dtype=np.float32).reshape(-1, 3)[:, :2]
-    pairs, seam_of = [], []
+    pairs, seam_of, lines = [], [], {}
     for i in range(geo.attribValue("numseams") if geo.findGlobalAttrib("numseams") is not None else 0):
         a, b = (geo.findPointGroup(geo.attribValue("seam%d_%s" % (i, s))) if geo.findGlobalAttrib("seam%d_%s" % (i, s)) is not None else None for s in "ab")
         if a is None or b is None:
             continue
-        for p, q in zip(a.points(), b.points()):           # ordered groups: the k-th point of one edge is sewn to the k-th of the other
-            if p.number() != q.number():                   # a dart's tip is the end of both its legs: sewn to itself
-                pairs.append((p.number(), q.number())); seam_of.append(i)
+        la, lb = [p.number() for p in a.points()], [q.number() for q in b.points()]
+        lines[i] = (la, lb)
+        for p, q in zip(la, lb):                           # ordered groups: the k-th point of one edge is sewn to the k-th of the other
+            if p != q:                                     # a dart's tip is the end of both its legs: sewn to itself
+                pairs.append((p, q)); seam_of.append(i)
     pairs = np.array(pairs, dtype=np.int32).reshape(-1, 2)
     settings = solver_settings(node)
     # the fabric of each point (Garment Pattern's panel fabric, the point attribute `fabric` of Garment Mesh), as a row
@@ -168,13 +170,90 @@ def _gather(geo, body, node):
         own = np.frombuffer(geo.pointFloatAttribValuesAsString("cthick"), dtype=np.float32)
         thick = np.where(own > 0.0, own, thick).astype(np.float32)
     tri_fabric = point_fabric[tris[:, 0]] if len(tris) else np.zeros(0, dtype=np.int32)
-    return {"P": P.copy(), "tris": tris, "uv": uv.copy(), "bodyP": bodyP, "bodytris": bodytris, "pairs": pairs,
+    raw = np.array(geo.attribValue("seamprops"), dtype=np.float32).reshape(-1, 10) if geo.findGlobalAttrib("seamprops") is not None else np.zeros((0, 10), dtype=np.float32)
+    props = _seam_props(uv, tris, pairs, seam_of, lines, raw, thick)
+    return {"P": P.copy(), "tris": tris, "uv": uv.copy(), "bodyP": bodyP, "bodytris": bodytris, "pairs": pairs, "seam_props": props,
+            "seam_table": raw, "seam_lines": lines,
             "patch": np.array(geo.pointStringAttribValues("patch")), "thickness": thick,
             "fabrics": fabrics, "fabric_table": table, "point_fabric": point_fabric, "tri_fabric": tri_fabric.astype(np.int32), "unknown_fabrics": unknown,
-            "seam_of": np.array(seam_of, dtype=np.int32), "settings": settings, "seamkey": zlib.crc32(pairs.tobytes()),
+            "seam_of": np.array(seam_of, dtype=np.int32), "settings": settings, "seamkey": zlib.crc32(pairs.tobytes()) ^ zlib.crc32(props.tobytes()),
             "key": "%d %08x %08x %d %08x %08x %08x %08x %s" % (len(P), zlib.crc32(uv.tobytes()), zlib.crc32(tris.tobytes()), len(bodyP), zlib.crc32(bodyP.tobytes()),
                                                               zlib.crc32(thick.tobytes()), zlib.crc32(table.tobytes()), zlib.crc32(point_fabric.tobytes()),
                                                               sorted(settings.items()))}
+
+
+# Seamline Property (Garment Sew: Turned, Fold Angle / Strength, Tension, Sublayer) as the solver's pair properties
+SEAM_ROW = ("entry", "turned", "foldangle", "foldstrength", "tensiontype", "tension", "ratio", "sublayer", "hidden", "spare")
+
+
+def _seam_props(uv, tris, pairs, seam_of, lines, raw, thick):
+    """(K, garment_link.NPROP) properties of the seam pairs (garment_link.PROPS).  For each pair's two points: the
+    triangle on the seam segment to the next point of that side, counter-clockwise in pattern space (its normal is the
+    front of the pattern; its point off the seam is the wing the fold turns), the next and previous point along the
+    seam; the fold stiffness and target bend of the seam's Fold Angle (Turned: 360 at garment_link.TURNED_K), the
+    tension springs' rest lengths (pattern distance to the next point, of the longer side for Ease, the shorter for
+    Stretch, times Ratio) and the sublayer offset (two collision thicknesses)."""
+    import garment_link as gl
+    out = gl.no_props(len(pairs))
+    if not len(pairs) or not len(raw):
+        return out
+    col = {k: gl.PROPS.index(k) for k in gl.PROPS}
+    at = {}                                                # point -> triangles at it
+    for t, tri in enumerate(tris):
+        for p in tri:
+            at.setdefault(int(p), []).append(t)
+    uv2 = uv[:, :2].astype(float)
+
+    def hinge(p, line, k):
+        """(u, v, wing, next, previous) of point p, the k-th of its side's ordered points `line`: the triangle on the
+        seam segment from p to the next point (u, v counter-clockwise from p in pattern space, the wing the one off
+        the seam); -1 when p is the last point or no triangle has that segment."""
+        nxt = line[k + 1] if k + 1 < len(line) else -1
+        prv = line[k - 1] if k > 0 else -1
+        if nxt < 0:
+            return -1, -1, -1, nxt, prv
+        for t in at.get(p, ()):
+            tri = [int(v) for v in tris[t]]
+            if nxt not in tri:
+                continue
+            w = next(v for v in tri if v not in (p, nxt))
+            u, v = nxt, w
+            area = (uv2[u][0] - uv2[p][0]) * (uv2[v][1] - uv2[p][1]) - (uv2[v][0] - uv2[p][0]) * (uv2[u][1] - uv2[p][1])
+            if area < 0:
+                u, v = v, u
+            return u, v, w, nxt, prv
+        return -1, -1, -1, nxt, prv
+
+    j = 0
+    seams = sorted(lines)
+    for i in seams:
+        la, lb = lines[i]
+        r = raw[i] if i < len(raw) else None              # seam i is the i-th made (Garment Sew writes one row each)
+        for k, (p, q) in enumerate(zip(la, lb)):
+            if p == q:
+                continue
+            o = out[j]
+            ua, va, ia, an, ap = hinge(p, la, k)
+            ub, vb, ib, bn, bp = hinge(q, lb, k)
+            o[[col["ua"], col["va"], col["ia"], col["an"], col["ap"]]] = (ua, va, ia, an, ap)
+            o[[col["ub"], col["vb"], col["ib"], col["bn"], col["bp"]]] = (ub, vb, ib, bn, bp)
+            if r is not None:
+                turned, angle, strength = int(r[1]), float(r[2]), float(r[3])
+                if turned:
+                    angle, strength = 360.0, gl.TURNED_K
+                if strength > 0 and ua >= 0 and ib >= 0:
+                    o[col["fk"]] = strength
+                    o[col["fbend"]] = np.radians(180.0 - angle)
+                if float(r[5]) > 0 and k + 1 < min(len(la), len(lb)):
+                    da = float(np.linalg.norm(uv2[la[k + 1]] - uv2[p]))
+                    db = float(np.linalg.norm(uv2[lb[k + 1]] - uv2[q]))
+                    base = max(da, db) if int(r[4]) == 0 else min(da, db)
+                    o[col["tk"]] = float(r[5])
+                    o[col["resta"]] = o[col["restb"]] = base * float(r[6])
+                if int(r[7]) in (1, 2) and ua >= 0:
+                    o[col["off"]] = (1.0 if int(r[7]) == 2 else -1.0) * float(thick[p] + thick[q])
+            j += 1
+    return out
 
 
 def write_model(path, info):
@@ -283,7 +362,7 @@ def reset_fabric(node):
 
 def _sew(S, info):
     """Other seams on the same mesh: the running solver takes them as they are."""
-    S.dropped = garment_link.write_sew(S.sew, info["pairs"], S.gen)
+    S.dropped = garment_link.write_sew(S.sew, info["pairs"], S.gen, info.get("seam_props"), S.swp)
     S.seamkey, S.pairs, S.seam_of = info["seamkey"], info["pairs"], info["seam_of"]
     S.sews += 1
     now, at = time.perf_counter(), getattr(hou.session, "_garment_edit_at", None)   # when the sewing tool took the click or key
@@ -318,7 +397,7 @@ def _generation(S, info, geo, first=False):
 class _Session(object):
     def __init__(self):
         self.client = self.error = self.ready = self.timer = self.mesh = self.key = self.seamkey = self.asked = self.waiting = None
-        self.tris = self.patch = self.uv = self.fabrics = None
+        self.tris = self.patch = self.uv = self.fabrics = self.swp = None
         self.events = collections.deque(maxlen=400)        # (time, what): what was sent to the solver and when it showed (for measuring)
         self.cooks = self.draws = self.ngrab = self.gen = self.dropped = self.sews = 0
         self.seen, self.dirty, self.resting, self.settings = -1, False, False, None
@@ -366,6 +445,7 @@ def start(node, flat=False):
     S = hou.session._garment_shape = _Session()
     S.node, S.prefix, S.t0 = node, os.path.join(folder, "%d_%s" % (os.getpid(), time.strftime("%H%M%S"))).replace("\\", "/"), time.perf_counter()
     S.ctl, S.tgt, S.sew = garment_link.control(S.prefix, create=True)
+    S.swp = garment_link.props_file(S.prefix, create=True)
     _generation(S, info, src, first=True)
     # Houdini sets PYTHONHOME / PYTHONPATH for its own Python; a child Python that inherits them loads Houdini's
     # standard library and fails ("DLL load failed while importing _ctypes")
@@ -558,6 +638,65 @@ def pattern_of(node):
     return None
 
 
+def sew_of(node):
+    """The Garment Sew node upstream of Garment Sim's first input (through Object Merge), or None."""
+    todo, seen = list(node.inputs()[:1]), set()
+    while todo:
+        n = todo.pop()
+        if n is None or n.path() in seen:
+            continue
+        seen.add(n.path())
+        if n.type().name() == "garment_sew":
+            return n
+        if n.type().name() == "object_merge":
+            todo.extend(hou.node(n.evalParm("objpath%d" % i)) for i in range(1, n.evalParm("numobj") + 1))
+        todo.extend(n.inputs())
+    return None
+
+
+def pattern_at(node, origin, direction):
+    """Where the ray meets the garment Garment Sim shows: (panel, pattern position (x, y), 3D point) or None.  The
+    pattern position is the hit triangle's `pattern` interpolated (Garment Mesh writes it on every point)."""
+    geo = node.geometry()
+    if geo is None or geo.findPointAttrib("pattern") is None:
+        return None
+    p, n, uvw = hou.Vector3(), hou.Vector3(), hou.Vector3()
+    prim = geo.intersect(origin, direction, p, n, uvw)
+    if prim < 0:
+        return None
+    pr = geo.prim(prim)
+    pts = [v.point() for v in pr.vertices()]
+    if len(pts) != 3:
+        q = min(pts, key=lambda t: (t.position() - p).length())
+        uv = q.attribValue("pattern")
+    else:
+        A, B, C = (np.array(t.position(), dtype=float) for t in pts)
+        e1, e2, d = B - A, C - A, np.array(p, dtype=float) - A
+        d11, d12, d22 = e1 @ e1, e1 @ e2, e2 @ e2
+        det = d11 * d22 - d12 * d12
+        s_ = (d22 * (d @ e1) - d12 * (d @ e2)) / det if det > 1e-18 else 0.0
+        t_ = (d11 * (d @ e2) - d12 * (d @ e1)) / det if det > 1e-18 else 0.0
+        U = [np.array(t.attribValue("pattern"), dtype=float) for t in pts]
+        uv = U[0] + s_ * (U[1] - U[0]) + t_ * (U[2] - U[0])
+    panel = pr.attribValue("panel") if geo.findPrimAttrib("panel") else (pts[0].attribValue("patch") if geo.findPointAttrib("patch") else "")
+    return panel, (float(uv[0]), float(uv[1])), np.array(p, dtype=float)
+
+
+def pattern_to_3d(node, panel, pts2d):
+    """Positions on the garment of pattern positions of one panel: its point nearest to each, in pattern space."""
+    geo = node.geometry()
+    if geo is None or geo.findPointAttrib("pattern") is None or not len(pts2d):
+        return np.zeros((0, 3))
+    P = np.frombuffer(geo.pointFloatAttribValuesAsString("P"), dtype=np.float32).reshape(-1, 3).astype(float)
+    Q = np.array(geo.pointFloatAttribValues("pattern")).reshape(-1, 3)[:, :2]
+    if geo.findPointAttrib("patch") is not None:
+        keep = np.array(geo.pointStringAttribValues("patch")) == panel
+        if keep.any():
+            P, Q = P[keep], Q[keep]
+    S = np.array([(q[0], q[1]) for q in pts2d], dtype=float)
+    return P[((Q[None, :, :] - S[:, None, :]) ** 2).sum(2).argmin(1)]
+
+
 def symmetric_maps(node):
     """{panel: (symmetric partner, T)} of the panels linked as symmetric (Linked Editing: Symmetric, with or without
     sewing) in the Garment Pattern upstream of Garment Sim; T (garment_pattern.fit) takes the panel's pattern
@@ -699,7 +838,10 @@ def sewing_lines(node):
         return []
     P = np.frombuffer(geo.pointFloatAttribValuesAsString("P"), dtype=np.float32).reshape(-1, 3)
     out = []
+    props = np.array(geo.attribValue("seamprops"), dtype=float).reshape(-1, 10) if geo.findGlobalAttrib("seamprops") is not None else None
     for i in range(geo.attribValue("numseams")):
+        if props is not None and i < len(props) and props[i][8] > 0.5:   # Hide Sewing
+            continue
         a, b = (geo.findPointGroup(geo.attribValue("seam%d_%s" % (i, s))) if geo.findGlobalAttrib("seam%d_%s" % (i, s)) is not None else None for s in "ab")
         if a is not None and b is not None:
             out.extend((P[p.number()], P[q.number()]) for p, q in zip(a.points(), b.points()))
@@ -942,7 +1084,7 @@ def stop(keep=True, why=None, detail=None):
         else:
             S.ctl[0] += 1; S.ctl[2], S.ctl[3] = 0, 1; S.ctl[0] += 1   # quit: read when the solver next looks, also while it replaces its model
             _left.append(S.proc)
-        S.client = S.ctl = S.tgt = S.sew = None            # lets go of the shared files
+        S.client = S.ctl = S.tgt = S.sew = S.swp = None    # lets go of the shared files
         if keep:
             kept = S.ready is not None and _keep(S, P, undo=True)   # never the positions a solver was only started with
         S.out.close()

@@ -94,6 +94,28 @@ def arc_pos(line, q):
     return best[1] if best else 0.0
 
 
+def sub_line(line, rng):
+    """The part of the polyline [(x, y, ...)] between fractions rng = (t0, t1) of its length (a sewn stretch)."""
+    t0, t1 = rng
+    if t0 <= 1e-9 and t1 >= 1 - 1e-9:
+        return line
+    cum = [0.0]
+    for a, b in zip(line, line[1:]):
+        cum.append(cum[-1] + math.hypot(b[0] - a[0], b[1] - a[1]))
+    L = cum[-1]
+
+    def at(f):
+        t = f * L
+        k = 0
+        while k < len(line) - 2 and cum[k + 1] < t:
+            k += 1
+        seg = cum[k + 1] - cum[k]
+        u = (t - cum[k]) / seg if seg > 0 else 0.0
+        return (line[k][0] + (line[k + 1][0] - line[k][0]) * u, line[k][1] + (line[k + 1][1] - line[k][1]) * u)
+    inner = [(q[0], q[1]) for q, c in zip(line, cum) if t0 * L < c < t1 * L]
+    return [at(t0)] + inner + [at(t1)]
+
+
 def ring(panel):
     """The panel's outline as one closed polyline [(x, y)] (first point repeated last)."""
     out = []
@@ -1512,3 +1534,38 @@ def arrange_piece(arrange, src, new, src_centre):
     sh = arrange.parmTuple("shift%d" % i).eval()
     arrange.parmTuple("shift%d" % j).set((sh[0] + c[0] - src_centre[0], sh[1] + c[1] - src_centre[1]))
     return j
+
+
+# ---- the same edits of internal lines from the 3D window (MD: 3D Edit Line > Trace as / Convert to Internal Shape)
+def shapes_of(panels, sids):
+    """[(panel, shape)] of the internal shapes with these ids."""
+    out = []
+    for sid in sids:
+        panel, s = gp.ishape(panels, sid)
+        if s is not None:
+            out.append((panel, s))
+    return out
+
+
+def trace_node(node, sids, mode):
+    """Trace (MD: Trace as a Pattern / an Internal Shape / Internal Lines) of the internal lines `sids` of the Garment
+    Pattern node, as the pattern tool does it; one undo step.  -> what was made."""
+    panels, nextid = gp.load(node)
+    todo = shapes_of(panels, sids)
+    if not todo:
+        raise ValueError("no internal line picked")
+    panel = todo[0][0]
+    made, nextid = trace(panels, panel, [s for pn, s in todo if pn is panel], mode, nextid)
+    with __import__("hou").undos.group("Garment Pattern: trace"):
+        gp.store(node, panels, nextid)
+    return made
+
+
+def convert_node(node, sids, hole):
+    """Convert to Hole (hole) / to Internal Shape of the closed internal shapes `sids`; one undo step.  -> how many."""
+    panels, nextid = gp.load(node)
+    n = sum(1 for panel, s in shapes_of(panels, sids) if set_hole(s, hole))
+    if n:
+        with __import__("hou").undos.group("Garment Pattern: convert to %s" % ("hole" if hole else "internal shape")):
+            gp.store(node, panels, nextid)
+    return n

@@ -25,6 +25,12 @@ Files of the whole session, made by Houdini before the solver starts:
   <prefix>.tgt  float32[MAXG,4]  Houdini -> solver.  target position and weight (0..1) per grabbed point
   <prefix>.sew  int32[4+2*MAXP]  Houdini -> solver.  [0] write counter, [1] number of pairs, [2] generation the point
                     numbers belong to, [4:] the pairs
+  <prefix>.swp  float32[MAXP,16]  Houdini -> solver, written inside the same write counter as .sew: each pair's Seamline
+                    Property (PROPS names the columns; garment_shape._seam_props makes them): the fold hinge (a
+                    triangle of each side at the pair's point, counter-clockwise in pattern space, so its normal is the
+                    front of the pattern, and a point of it off the seam: the wing), fold spring and target bend, the
+                    next and previous point of each side along the seam (tension springs, hinge direction), tension
+                    spring and rest lengths, sublayer offset.  Missing (older tests): no fold, tension or sublayer.
 Files of one generation, made by the solver:
   <prefix>_<g>.hdr  int32[16]  [0] write counter (odd while the solver is writing), [1] frame, [2] step time in
                     microseconds, [3] control counter that this frame used, [4] point count, [5] edge/rest max * 1000,
@@ -74,6 +80,28 @@ PRESETS = {"normal": {"timestep": 1.0 / 60.0, "substeps": 10, "iterations": 4, "
            "fitting": {"timestep": 1.0 / 60.0, "substeps": 10, "iterations": 10, "cgiterations": 20, "nonlinear": 1, "airdamping": 2.0}}
 MAXP = 4096                                                 # seam point pairs; more are not sewn (garment_shape warns)
 HDR, CTL, SEW = 16, 8 + MAXG, 4 + 2 * MAXP
+# Seamline Property per seam pair (the .swp file), column names: ua va ia / ub vb ib the triangle of side a / b on the
+# seam segment from this pair's point to the next (the other two points counter-clockwise in pattern space, and the one
+# off the seam: the wing; -1: none), fk fold stiffness (N/m at the wings, 0: no fold), fbend target bend (radians: pi -
+# Fold Angle; 0 flat, + toward the front), an bn the next point of each side along the seam, resta restb the tension
+# springs' rest lengths, tk tension spring (N/m, 0: none), off sublayer offset (m, + toward the front of side a), ap bp
+# the previous point of each side
+PROPS = ("ua", "va", "ia", "ub", "vb", "ib", "fk", "fbend", "an", "bn", "resta", "restb", "tk", "off", "ap", "bp")
+NPROP = len(PROPS)
+TURNED_K = 100.0                                            # N/m: the fold spring of a Turned seam (Fold Angle 360)
+
+
+def no_props(n):
+    """(n, NPROP) seam properties that do nothing: no fold, no tension, no sublayer."""
+    p = np.zeros((n, NPROP), dtype=np.float32)
+    for k in ("ua", "va", "ia", "ub", "vb", "ib", "an", "bn", "ap", "bp"):
+        p[:, PROPS.index(k)] = -1.0
+    return p
+
+
+def props_file(prefix, create=False):
+    """The .swp file of a session (seam properties of the pairs of .sew)."""
+    return np.memmap(prefix + ".swp", dtype=np.float32, mode="w+" if create else "r+", shape=(MAXP, NPROP))
 
 
 def control(prefix, create=False):
@@ -149,11 +177,15 @@ def send(ctl, tgt, idx, targets, weights=None, quit=False):
     ctl[0] += 1
 
 
-def write_sew(sew, pairs, gen):
-    """Houdini side: the seams of generation gen are these point pairs (K,2).  Returns how many were dropped."""
+def write_sew(sew, pairs, gen, props=None, swp=None):
+    """Houdini side: the seams of generation gen are these point pairs (K,2), with their Seamline Property (K, NPROP)
+    in the .swp file `swp` (None: no fold, tension or sublayer).  Returns how many were dropped."""
     pairs = np.asarray(pairs, dtype=np.int32).reshape(-1, 2)
     n = min(len(pairs), MAXP)
     sew[0] += 1
+    if swp is not None:
+        swp[:n] = np.asarray(props, dtype=np.float32).reshape(-1, NPROP)[:n] if props is not None and len(props) >= n else no_props(n)
+        swp.flush()
     sew[1], sew[2] = n, gen
     sew[4:4 + 2 * n] = pairs[:n].reshape(-1)
     sew[0] += 1
@@ -192,23 +224,37 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False, frames=0, every=
     MAXSTEP = 0.015                                         # metres a grabbed point may move per frame
     SPRING, CLOSE = 1.0e4, 4.0                              # seam spring N/m; m/s its rest length shrinks (zn_sew_*.out)
     PULL = 1.0e4                                            # N/m: the spring of a pinched point of weight 1 that is not kinematic (as a seam's)
+    FOLDSTEP = 0.5                                          # radians: the fold's bend error is held to this
     CLOSED, GATE = 0.02, 30                                 # gravity waits until the seams are within CLOSED m, GATE frames at most
     REST_SPEED, RESTFRAMES = 1.2e-3, 30                     # the cloth rests when no point moved faster than 1.2 mm/s (simulated) for RESTFRAMES frames
     ACTIVE = int(newton.ParticleFlags.ACTIVE)
     FRAMES, EVERY = frames, every
 
+    @wp.func
+    def front(q: wp.array(dtype=wp.vec3), a: int, u: int, v: int):
+        # the normal of triangle (a, u, v), counter-clockwise in pattern space: the front of the pattern
+        n = wp.cross(q[u] - q[a], q[v] - q[a])
+        ln = wp.length(n)
+        if ln < 1.0e-12:
+            return wp.vec3(0.0, 0.0, 0.0)
+        return n / ln
+
     @wp.kernel
     def seam_force(q: wp.array(dtype=wp.vec3), flags: wp.array(dtype=wp.int32), pa: wp.array(dtype=wp.int32), pb: wp.array(dtype=wp.int32),
                    count: wp.array(dtype=wp.int32), length: wp.array(dtype=float), w: float, step: float, first: int, active: int,
-                   rhs: wp.array(dtype=wp.vec3), diags: wp.array(dtype=float)):
+                   props: wp.array2d(dtype=float), rhs: wp.array(dtype=wp.vec3), diags: wp.array(dtype=float)):
         # a spring per seam pair whose rest length follows the gap down, at most `step` per substep, to zero:
-        # its force goes into the right-hand side of the solve, its diagonal into the matrix once per substep
+        # its force goes into the right-hand side of the solve, its diagonal into the matrix once per substep.
+        # Sublayer: b is sewn to a point `off` in front of (behind, negative) a, along side a's front normal
         i = wp.tid()
         if i >= count[0]:
             return
         a = pa[i]
         b = pb[i]
         d = q[b] - q[a]
+        off = props[i, 13]
+        if off != 0.0 and props[i, 0] >= 0.0:
+            d = d - off * front(q, a, int(props[i, 0]), int(props[i, 1]))
         dist = wp.length(d)
         rest = length[i]
         if first != 0:
@@ -250,7 +296,121 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False, frames=0, every=
         wp.atomic_sub(hx, a, x[b] * w)
         wp.atomic_sub(hx, b, x[a] * w)
 
+    @wp.func
+    def spring(q: wp.array(dtype=wp.vec3), flags: wp.array(dtype=wp.int32), x: int, y: int, k: float, rest: float, first: int, active: int,
+               rhs: wp.array(dtype=wp.vec3), diags: wp.array(dtype=float)):
+        d = q[y] - q[x]
+        dist = wp.length(d)
+        if dist > 1.0e-9:
+            f = d * (k * (dist - rest) / dist)
+            wp.atomic_add(rhs, x, f)
+            wp.atomic_sub(rhs, y, f)
+        if first != 0:
+            if (flags[x] & active) != 0:
+                wp.atomic_add(diags, x, k)
+            if (flags[y] & active) != 0:
+                wp.atomic_add(diags, y, k)
+        return 0
+
+    @wp.func
+    def fold(q: wp.array(dtype=wp.vec3), flags: wp.array(dtype=wp.int32), x0: int, x1: int, u: int, v: int, wa: int, wb: int,
+             k: float, bend: float, first: int, active: int, rhs: wp.array(dtype=wp.vec3), diags: wp.array(dtype=float)):
+        # Fold Seam Line: a hinge on the seam segment x0-x1 of side a between the triangle of side a at it (x0, u, v
+        # counter-clockwise in pattern space: its normal n is the front of the pattern, wa its third point) and the
+        # wing wb of side b.  The bend (0 flat, toward +pi folded onto the front of side a, toward -pi onto its back) is
+        # pulled to `bend` by the energy k/2 (bend - target)^2 (Bridson et al. 2003's bending force with a rest angle):
+        # the wings turn about the hinge, the hinge's ends take the opposite forces, so nothing drifts or spins.  The
+        # error is held to FOLDSTEP: a full fold (0 or 360) starts as a push straight across
+        n = front(q, x0, u, v)
+        if wp.length(n) < 0.5:
+            return 0
+        e = q[x1] - q[x0]
+        le = wp.length(e)
+        if le < 1.0e-9:
+            return 0
+        t = e / le
+        da = q[wa] - q[x0]
+        pa_ = da - t * wp.dot(da, t)
+        ra = wp.length(pa_)
+        db = q[wb] - q[x0]
+        pb_ = db - t * wp.dot(db, t)
+        rb = wp.length(pb_)
+        if ra < 1.0e-9 or rb < 1.0e-9:
+            return 0
+        xa = pa_ / ra
+        now = wp.atan2(wp.dot(pb_, n), -wp.dot(pb_, xa))
+        err = now - bend
+        if err > wp.pi:                                     # past the full fold (atan2 turned over): back, not on round
+            err = err - 2.0 * wp.pi
+        if err < -wp.pi:
+            err = err + 2.0 * wp.pi
+        err = wp.clamp(err, -FOLDSTEP, FOLDSTEP)
+        kt = k * ra * rb                                    # N m / rad: k N/m at the wings
+        tb = wp.sin(now) * xa + wp.cos(now) * n             # where wing b goes as the bend grows
+        f2 = n * (-kt * err / ra)                           # - k_theta err d(bend)/d(wa)
+        f3 = tb * (-kt * err / rb)                          # - k_theta err d(bend)/d(wb)
+        s2 = wp.dot(da, t) / le
+        s3 = wp.dot(db, t) / le
+        wp.atomic_add(rhs, wa, f2)
+        wp.atomic_add(rhs, wb, f3)
+        wp.atomic_sub(rhs, x0, f2 * (1.0 - s2) + f3 * (1.0 - s3))
+        wp.atomic_sub(rhs, x1, f2 * s2 + f3 * s3)
+        if first != 0:
+            if (flags[wa] & active) != 0:
+                wp.atomic_add(diags, wa, k)
+            if (flags[wb] & active) != 0:
+                wp.atomic_add(diags, wb, k)
+            if (flags[x0] & active) != 0:
+                wp.atomic_add(diags, x0, k)
+            if (flags[x1] & active) != 0:
+                wp.atomic_add(diags, x1, k)
+        return 0
+
+    @wp.kernel
+    def seam_extra(q: wp.array(dtype=wp.vec3), flags: wp.array(dtype=wp.int32), pa: wp.array(dtype=wp.int32), pb: wp.array(dtype=wp.int32),
+                   count: wp.array(dtype=wp.int32), props: wp.array2d(dtype=float), first: int, active: int,
+                   rhs: wp.array(dtype=wp.vec3), diags: wp.array(dtype=float)):
+        # Seamline Property of each pair: the fold hinge from this pair to the next (side a's segment, side a's
+        # triangle on it against side b's) and the tension springs along the seam on both sides (Ease / Stretch rest
+        # length times Ratio)
+        i = wp.tid()
+        if i >= count[0]:
+            return
+        a = pa[i]
+        b = pb[i]
+        fk = props[i, 6]
+        if fk > 0.0 and props[i, 0] >= 0.0 and props[i, 5] >= 0.0 and props[i, 8] >= 0.0:
+            fold(q, flags, a, int(props[i, 8]), int(props[i, 0]), int(props[i, 1]), int(props[i, 2]), int(props[i, 5]),
+                 fk, props[i, 7], first, active, rhs, diags)
+        tk = props[i, 12]
+        if tk > 0.0:
+            if props[i, 8] >= 0.0:
+                spring(q, flags, a, int(props[i, 8]), tk, props[i, 10], first, active, rhs, diags)
+            if props[i, 9] >= 0.0:
+                spring(q, flags, b, int(props[i, 9]), tk, props[i, 11], first, active, rhs, diags)
+
+    @wp.kernel
+    def extra_mul(x: wp.array(dtype=wp.vec3), pa: wp.array(dtype=wp.int32), pb: wp.array(dtype=wp.int32), count: wp.array(dtype=wp.int32),
+                  props: wp.array2d(dtype=float), hx: wp.array(dtype=wp.vec3)):
+        # the off-diagonal part of seam_extra's tension springs (along each side); the fold's diagonal alone
+        i = wp.tid()
+        if i >= count[0]:
+            return
+        a = pa[i]
+        b = pb[i]
+        tk = props[i, 12]
+        if tk > 0.0:
+            if props[i, 8] >= 0.0:
+                n = int(props[i, 8])
+                wp.atomic_sub(hx, a, x[n] * tk)
+                wp.atomic_sub(hx, n, x[a] * tk)
+            if props[i, 9] >= 0.0:
+                n = int(props[i, 9])
+                wp.atomic_sub(hx, b, x[n] * tk)
+                wp.atomic_sub(hx, n, x[b] * tk)
+
     ctl, tgt, sew = control(prefix)
+    swp = props_file(prefix) if os.path.exists(prefix + ".swp") else None
     state = {"beat": -1, "beat_time": time.time(), "frames": 0, "times": [], "resets": 0}
 
     def run(gen):
@@ -365,6 +525,7 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False, frames=0, every=
         mu_kp = wp.array(np.sqrt(pfric * max(cfg["kineticfriction"], 0.0)).astype(np.float32), dtype=float)
         pa, pb = wp.zeros(MAXP, dtype=wp.int32), wp.zeros(MAXP, dtype=wp.int32)
         count, length = wp.zeros(1, dtype=wp.int32), wp.full(MAXP, 1.0e9, dtype=float)
+        props = wp.array(no_props(MAXP), dtype=float)       # Seamline Property of the pairs (.swp)
         sidx, sanchor, sk, scount = wp.zeros(MAXG, dtype=wp.int32), wp.zeros(MAXG, dtype=wp.vec3), wp.zeros(MAXG, dtype=float), wp.zeros(1, dtype=wp.int32)
         # The contacts are garment_contact's kernels (see there why).  The seams have to be part of the solve: pairs
         # put together after each step stretched the cloth beside them 2 to 3 times (zn_stitch_*.out).  SolverStyle3D
@@ -381,7 +542,10 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False, frames=0, every=
             ccount.zero_()
             q = s_in.particle_q
             wp.launch(seam_force, dim=MAXP, inputs=[q, solver._particle_flags, pa, pb, count, length,
-                                                    SPRING, CLOSE * dt, int(it == 0), ACTIVE], outputs=[rhs, diags])
+                                                    SPRING, CLOSE * dt, int(it == 0), ACTIVE, props], outputs=[rhs, diags])
+            # (launched always: one frame is a CUDA graph captured before any seam is known; with no fold or tension
+            # the kernels return at once)
+            wp.launch(seam_extra, dim=MAXP, inputs=[q, solver._particle_flags, pa, pb, count, props, int(it == 0), ACTIVE], outputs=[rhs, diags])
             wp.launch(pull_force, dim=MAXG, inputs=[q, solver._particle_flags, sidx, sanchor, sk, scount,
                                                     int(it == 0), ACTIVE], outputs=[rhs, diags])
             if shapes:
@@ -407,6 +571,7 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False, frames=0, every=
             if cfg["selfcollide"]:
                 wp.launch(gc_.contact_mul, dim=MAXC, inputs=[x, ccount, MAXC, cidx, cw, ca], outputs=[hx])
             wp.launch(seam_mul, dim=MAXP, inputs=[x, pa, pb, count, SPRING], outputs=[hx])
+            wp.launch(extra_mul, dim=MAXP, inputs=[x, pa, pb, count, props], outputs=[hx])
             return hx
         col.accumulate_contact_force, col.hessian_multiply = accumulate, multiply
 
@@ -501,13 +666,25 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False, frames=0, every=
             if now - state["beat_time"] > idle:
                 why = "no heartbeat for %.0f s" % idle; break
             if int(sew[0]) != sseq:                         # the seams changed
-                v = stable(sew, lambda: (int(sew[0]), int(sew[2]), sew[4:4 + 2 * int(sew[1])].copy()))
+                v = stable(sew, lambda: (int(sew[0]), int(sew[2]), sew[4:4 + 2 * int(sew[1])].copy(),
+                                         np.array(swp[:int(sew[1])]) if swp is not None else no_props(int(sew[1]))))
                 if v is not None and v[1] == gen:
                     sseq, pairs = v[0], v[2].reshape(-1, 2)
-                    pairs = pairs[(pairs >= 0).all(axis=1) & (pairs < n).all(axis=1)]
+                    ok = (pairs >= 0).all(axis=1) & (pairs < n).all(axis=1)
+                    pairs, pp = pairs[ok], v[3][ok]
+                    idx = [PROPS.index(k) for k in ("ua", "va", "ia", "ub", "vb", "ib", "an", "bn", "ap", "bp")]
+                    bad = (pp[:, idx] >= n).any(axis=1)     # a point number of another mesh: that pair's properties are dropped
+                    pp[bad] = no_props(int(bad.sum()))
                     a = np.zeros(MAXP, dtype=np.int32); bb = np.zeros(MAXP, dtype=np.int32)
                     a[:len(pairs)], bb[:len(pairs)] = pairs[:, 0], pairs[:, 1]
                     pa.assign(a); pb.assign(bb); count.assign(np.array([len(pairs)], dtype=np.int32))
+                    full = no_props(MAXP); full[:len(pp)] = pp
+                    props.assign(full)
+                    folds, tens = int((pp[:, PROPS.index("fk")] > 0).sum()), int((pp[:, PROPS.index("tk")] > 0).sum())
+                    if folds or tens or (pp[:, PROPS.index("off")] != 0).any():
+                        print("seam properties: %d pairs folded (target bends %s degrees), %d with tension springs, %d on a sublayer" % (
+                            folds, sorted({round(float(np.degrees(x)), 1) for x in pp[pp[:, PROPS.index("fk")] > 0, PROPS.index("fbend")]}),
+                            tens, int((pp[:, PROPS.index("off")] != 0).sum())), flush=True)
                     root = np.arange(n)
                     for x, y in pairs:                      # points sewn together are one point of the welded garment
                         rx, ry = x, y

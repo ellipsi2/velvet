@@ -39,16 +39,22 @@ float spacing(int geo; string pn; float edgelen) {
 
 VEX_SEW = VEX_SPACING + '''
 // a seam side = the id of an edge of a Garment Pattern node (it stays on that edge when points move), or, for
-// outlines without ids, panel name + position relative to that panel's bounding box
+// outlines without ids, panel name + position relative to that panel's bounding box.  Range A / B: the stretch t0..t1
+// (fractions of the edge's length from its start) that is sewn (MD: Free Sewing; 0..1 the whole edge, Segment
+// Sewing).  An edge may carry several seams on stretches that do not overlap (MD: 1:N Segment / Free Sewing).
+// Per edge: arrays st0 st1 (the stretch), sseam (seam made), sidx (entry of Seams), sside, ssegs, srev, sorted by st0;
+// garment_mesh cuts the edge into those stretches and the unsewn ones between them.
 int ns = chi("../seams");
 float edgelen = chf("../edgelen");
 if (!hasprimattrib(0, "panel") || !hasprimattrib(0, "edge")) { error("Garment Sew: connect the output of Garment Pattern"); return; }
 int has_id = hasprimattrib(0, "edgeid");
 addprimattrib(0, "seam", -1); addprimattrib(0, "seamidx", -1); addprimattrib(0, "seamside", 0); addprimattrib(0, "segs", 1); addprimattrib(0, "rev", 0);
+float fnone[]; int inone[];
+addprimattrib(0, "st0", fnone); addprimattrib(0, "st1", fnone);
+addprimattrib(0, "sseam", inone); addprimattrib(0, "sidx", inone); addprimattrib(0, "sside", inone); addprimattrib(0, "ssegs", inone); addprimattrib(0, "srev", inone);
 int np = nprimitives(0);
-int used[]; resize(used, np);
-for (int p = 0; p < np; p++)
-    setprimattrib(0, "segs", p, max(1, int(ceil(primintrinsic(0, "measuredperimeter", p) / spacing(0, prim(0, "panel", p), edgelen) - 1e-6))));
+int RA[], RB[], RI[], RN[], RV[]; float A0[], A1[], B0[], B1[];   // the seams made: edges, entry, segments, reverse, stretches
+float props[]; string names[];
 int k = 0;                                            // seams made so far: `seam` counts those, `seamidx` is the entry in Seams
 for (int i = 0; i < ns; i++) {
     int ea = chi(sprintf("../edgea%d", i + 1)), eb = chi(sprintf("../edgeb%d", i + 1));
@@ -72,36 +78,80 @@ for (int i = 0; i < ns; i++) {
         // direction: each position is nearer to one end of its edge; if those ends differ, edge B is emitted reversed
         rev = (ua.x < 0.5) != (ub.x < 0.5);
     }
-    if (a == b) { error("seam %d: both sides are the same edge", i + 1); continue; }
-    if (used[a] || used[b]) { error("seam %d: edge already sewn", i + 1); continue; }
-    used[a] = 1; used[b] = 1;
-    float la = primintrinsic(0, "measuredperimeter", a), lb = primintrinsic(0, "measuredperimeter", b);
+    vector2 sa = chu(sprintf("../rangea%d", i + 1)), sb = chu(sprintf("../rangeb%d", i + 1));
+    float a0 = clamp(min(sa.x, sa.y), 0, 1), a1 = clamp(max(sa.x, sa.y), 0, 1), b0 = clamp(min(sb.x, sb.y), 0, 1), b1 = clamp(max(sb.x, sb.y), 0, 1);
+    if (a1 - a0 < 1e-4 || b1 - b0 < 1e-4) { error("seam %d: its range is empty", i + 1); continue; }
+    if (a == b && min(a1, b1) - max(a0, b0) > 1e-4) { error("seam %d: both sides are the same edge", i + 1); continue; }
+    int clash = 0;
+    for (int j = 0; j < k; j++) {
+        for (int side = 0; side < 2; side++) {
+            int e = side ? RB[j] : RA[j]; float t0 = side ? B0[j] : A0[j], t1 = side ? B1[j] : A1[j];
+            if ((e == a && min(t1, a1) - max(t0, a0) > 1e-4) || (e == b && min(t1, b1) - max(t0, b0) > 1e-4)) clash = 1;
+        }
+    }
+    if (clash) { error("seam %d: edge already sewn there (the stretches of the seams on one edge must not overlap)", i + 1); continue; }
+    float la = primintrinsic(0, "measuredperimeter", a) * (a1 - a0), lb = primintrinsic(0, "measuredperimeter", b) * (b1 - b0);
     float L = max(la, lb);
-    if (L > 1.5 * min(la, lb)) warning("seam %d: edge lengths %.3f and %.3f differ by more than 1.5x", i + 1, la, lb);
+    if (L > 1.5 * min(la, lb)) warning("seam %d: lengths %.3f and %.3f differ by more than 1.5x", i + 1, la, lb);
     // both sides get the same count; panels of different Particle Distances are sewn at the finer one
     float sp = min(spacing(0, prim(0, "panel", a), edgelen), spacing(0, prim(0, "panel", b), edgelen));
     int n = max(1, int(ceil(L / sp - 1e-6)));
-    setprimattrib(0, "seam", a, k); setprimattrib(0, "seamidx", a, i); setprimattrib(0, "seamside", a, 0); setprimattrib(0, "segs", a, n);
-    setprimattrib(0, "seam", b, k); setprimattrib(0, "seamidx", b, i); setprimattrib(0, "seamside", b, 1); setprimattrib(0, "segs", b, n);
-    setprimattrib(0, "rev", b, rev);
+    append(RA, a); append(RB, b); append(RI, i); append(RN, n); append(RV, rev);
+    append(A0, a0); append(A1, a1); append(B0, b0); append(B1, b1);
+    // Seamline Property (garment_shape._gather): entry, Turned, Fold Angle, Fold Strength, Tension type (0 Ease, 1
+    // Stretch), Tension Strength, Ratio, Sublayer (0 none, 1 back, 2 front), Hidden
+    append(props, float(i)); append(props, float(chi(sprintf("../turned%d", i + 1))));
+    append(props, chf(sprintf("../foldangle%d", i + 1))); append(props, chf(sprintf("../foldstrength%d", i + 1)));
+    append(props, float(chi(sprintf("../tensiontype%d", i + 1)))); append(props, chf(sprintf("../tension%d", i + 1)));
+    append(props, chf(sprintf("../ratio%d", i + 1))); append(props, float(chi(sprintf("../sublayer%d", i + 1))));
+    append(props, float(chi(sprintf("../hidden%d", i + 1)))); append(props, 0.0);
+    append(names, chs(sprintf("../sname%d", i + 1)));
     k++;
+}
+for (int p = 0; p < np; p++) {
+    float t0s[], t1s[]; int ks[], is[], sides[], segs[], revs[];
+    for (int j = 0; j < k; j++) {
+        for (int side = 0; side < 2; side++) {
+            if ((side ? RB[j] : RA[j]) != p) continue;
+            float t0 = side ? B0[j] : A0[j];
+            int at = 0;                                       // sorted by the start of the stretch
+            while (at < len(t0s) && t0s[at] < t0) at++;
+            insert(t0s, at, t0); insert(t1s, at, side ? B1[j] : A1[j]); insert(ks, at, j); insert(is, at, RI[j]);
+            insert(sides, at, side); insert(segs, at, RN[j]); insert(revs, at, side ? RV[j] : 0);
+        }
+    }
+    float per = primintrinsic(0, "measuredperimeter", p);
+    int whole = max(1, int(ceil(per / spacing(0, prim(0, "panel", p), edgelen) - 1e-6)));
+    setprimattrib(0, "st0", p, t0s); setprimattrib(0, "st1", p, t1s); setprimattrib(0, "sseam", p, ks); setprimattrib(0, "sidx", p, is);
+    setprimattrib(0, "sside", p, sides); setprimattrib(0, "ssegs", p, segs); setprimattrib(0, "srev", p, revs);
+    if (len(ks)) {                                       // the first seam on the edge (one seam over the whole edge: as before)
+        setprimattrib(0, "seam", p, ks[0]); setprimattrib(0, "seamidx", p, is[0]); setprimattrib(0, "seamside", p, sides[0]); setprimattrib(0, "rev", p, revs[0]);
+    }
+    setprimattrib(0, "segs", p, len(ks) == 1 && t0s[0] < 1e-6 && t1s[0] > 1 - 1e-6 ? segs[0] : whole);
 }
 setdetailattrib(0, "numseams", k);
 setdetailattrib(0, "edgelen", edgelen);
+setdetailattrib(0, "seamprops", props);
+setdetailattrib(0, "seamnames", names);
 '''
 
 VEX_RESAMPLE = VEX_SPACING + '''
-// every edge becomes a polyline with exactly `segs` segments (both sides of a seam get the same count); each keeps its
-// panel's spacing (Particle Distance, else Edge Length: the triangle size inside the panel) and collision thickness
+// every edge becomes polylines: its sewn stretches (Garment Sew: st0 st1, each with exactly ssegs segments, the same
+// count on both sides of a seam; srev emits it the other way) and the unsewn stretches between them; each keeps its
+// panel's spacing (Particle Distance, else Edge Length: the triangle size inside the panel) and collision thickness.
+// `edge` is numbered again per panel in this order: Planar Patch names its ordered groups <panel>_e<edge> by it
 if (!hasprimattrib(0, "panel") || !hasprimattrib(0, "edge")) { error("Garment Mesh: connect the output of Garment Pattern or Garment Sew"); return; }
 int has_segs = hasprimattrib(0, "segs"), has_seam = hasprimattrib(0, "seam"), has_ct = hasprimattrib(0, "cthick");
+int has_st = hasprimattrib(0, "st0");
 int has_fab = hasprimattrib(0, "fabric");
 // internal lines and shapes (Garment Pattern): baselines are reference lines and are not meshed; the rest keep `hole`
 // and `internal` for the patch (an internal edge is an edge of the triangles, a hole is cut out)
 int has_int = hasprimattrib(0, "internal"), has_hole = hasprimattrib(0, "hole"), has_bl = hasprimattrib(0, "baseline");
 float edgelen = chf("../edgelen");
 addprimattrib(0, "spacing", 0.0); addprimattrib(0, "cthick", 0.0); addprimattrib(0, "fabric", "Default_Fabric");
+addprimattrib(0, "seam", -1); addprimattrib(0, "seamside", 0);
 if (has_int) { addprimattrib(0, "internal", 0); addprimattrib(0, "hole", 0); }
+string pnames[]; int pcount[];
 int np = nprimitives(0);
 for (int p = 0; p < np; p++) {
     if (has_bl && prim(0, "baseline", p)) { removeprim(0, p, 1); continue; }
@@ -110,28 +160,48 @@ for (int p = 0; p < np; p++) {
     if (has_ct) foreach (int r; findattribval(0, "prim", "panel", pn)) ct = max(ct, prim(0, "cthick", r));
     string fab = has_fab ? prim(0, "fabric", p) : "";     // the panel's fabric (Fabric List), the same on all its edges
     if (fab == "") fab = "Default_Fabric";
-    int rev = prim(0, "rev", p);
     int vt[] = primvertices(0, p); int M = len(vt) - 1;
     vector pos[]; float cum[]; resize(pos, M + 1); resize(cum, M + 1);
     for (int k = 0; k <= M; k++) {
         pos[k] = point(0, "P", vertexpoint(0, vt[k]));
         cum[k] = k == 0 ? 0 : cum[k - 1] + distance(pos[k], pos[k - 1]);
     }
-    int n = has_segs ? prim(0, "segs", p) : max(1, int(ceil(cum[M] / sp - 1e-6)));
-    int q = addprim(0, "polyline");
-    for (int j = 0; j <= n; j++) {
-        float t = cum[M] * (rev ? n - j : j) / n;       // rev: emit the curve in the opposite direction
-        int k = 0;
-        while (k < M - 1 && cum[k + 1] < t) k++;
-        float seg = cum[k + 1] - cum[k];
-        addvertex(0, q, addpoint(0, lerp(pos[k], pos[k + 1], seg > 0 ? clamp((t - cum[k]) / seg, 0, 1) : 0)));
+    // the stretches: [t0, t1, segments (0: from the spacing), seam, side, reverse]
+    float T0[], T1[]; int NS[], SM[], SD[], RV[];
+    float st0[], st1[]; int ss[], sd[], sn[], sr[];
+    if (has_st) {
+        st0 = prim(0, "st0", p); st1 = prim(0, "st1", p); ss = prim(0, "sseam", p); sd = prim(0, "sside", p); sn = prim(0, "ssegs", p); sr = prim(0, "srev", p);
+    } else if (has_seam && prim(0, "seam", p) >= 0) {     // an older Garment Sew output: one seam over the whole edge
+        st0 = array(0.0); st1 = array(1.0); ss = array(int(prim(0, "seam", p))); sd = array(int(prim(0, "seamside", p)));
+        sn = array(has_segs ? int(prim(0, "segs", p)) : 0); sr = array(int(prim(0, "rev", p)));
     }
-    setprimattrib(0, "panel", q, pn);
-    setprimattrib(0, "spacing", q, sp); setprimattrib(0, "cthick", q, ct); setprimattrib(0, "fabric", q, fab);
-    setprimattrib(0, "edge", q, int(prim(0, "edge", p)));
-    setprimattrib(0, "seam", q, has_seam ? int(prim(0, "seam", p)) : -1);
-    setprimattrib(0, "seamside", q, int(prim(0, "seamside", p)));
-    if (has_int) { setprimattrib(0, "internal", q, int(prim(0, "internal", p))); setprimattrib(0, "hole", q, has_hole ? int(prim(0, "hole", p)) : 0); }
+    float at = 0;
+    for (int j = 0; j < len(st0); j++) {
+        if (st0[j] > at + 1e-6) { append(T0, at); append(T1, st0[j]); append(NS, 0); append(SM, -1); append(SD, 0); append(RV, 0); }
+        append(T0, st0[j]); append(T1, st1[j]); append(NS, sn[j]); append(SM, ss[j]); append(SD, sd[j]); append(RV, sr[j]);
+        at = st1[j];
+    }
+    if (at < 1 - 1e-6) { append(T0, at); append(T1, 1.0); append(NS, 0); append(SM, -1); append(SD, 0); append(RV, 0); }
+    int pi = find(pnames, pn);
+    if (pi < 0) { append(pnames, pn); append(pcount, 0); pi = len(pnames) - 1; }
+    for (int s = 0; s < len(T0); s++) {
+        float u0 = cum[M] * T0[s], u1 = cum[M] * T1[s];
+        int n = NS[s] > 0 ? NS[s] : max(1, int(ceil((u1 - u0) / sp - 1e-6)));
+        int q = addprim(0, "polyline");
+        for (int j = 0; j <= n; j++) {
+            float t = u0 + (u1 - u0) * (RV[s] ? n - j : j) / n;   // reverse: emit the stretch in the opposite direction
+            int k = 0;
+            while (k < M - 1 && cum[k + 1] < t) k++;
+            float seg = cum[k + 1] - cum[k];
+            addvertex(0, q, addpoint(0, lerp(pos[k], pos[k + 1], seg > 0 ? clamp((t - cum[k]) / seg, 0, 1) : 0)));
+        }
+        setprimattrib(0, "panel", q, pn);
+        setprimattrib(0, "spacing", q, sp); setprimattrib(0, "cthick", q, ct); setprimattrib(0, "fabric", q, fab);
+        setprimattrib(0, "edge", q, pcount[pi]); pcount[pi]++;
+        setprimattrib(0, "seam", q, SM[s]);
+        setprimattrib(0, "seamside", q, SD[s]);
+        if (has_int) { setprimattrib(0, "internal", q, int(prim(0, "internal", p))); setprimattrib(0, "hole", q, has_hole ? int(prim(0, "hole", p)) : 0); }
+    }
     removeprim(0, p, 1);
 }
 '''
@@ -194,6 +264,11 @@ for (int p = 0; p < nprimitives(1); p++) {
     if (s < 0) continue;
     string pn = prim(1, "panel", p); int e = prim(1, "edge", p); int side = prim(1, "seamside", p);
     setdetailattrib(0, sprintf("seam%d_%s", s, side ? "b" : "a"), sprintf("%s_e%d", pn, e));
+}
+// Seamline Property of each seam made (Garment Sew: 10 numbers a seam, and its name) for garment_shape._gather
+if (hasdetailattrib(1, "seamprops")) {
+    float sp[] = detail(1, "seamprops"); string sn[] = detail(1, "seamnames");
+    setdetailattrib(0, "seamprops", sp); setdetailattrib(0, "seamnames", sn);
 }
 '''
 
@@ -489,6 +564,32 @@ def build_hdas():
     seams.addParmTemplate(hou.IntParmTemplate("edgeb#", "Edge B", 1, default_value=(-1,), min=-1))
     seams.addParmTemplate(hou.ToggleParmTemplate("flip#", "Reverse", default_value=False,
                                                  help="With edge ids: sew edge B in the opposite direction (Reverse Sewing)."))
+    seams.addParmTemplate(hou.FloatParmTemplate("rangea#", "Range A", 2, default_value=(0.0, 1.0), min=0.0, max=1.0, min_is_strict=True, max_is_strict=True,
+                                                help="The stretch of edge A that is sewn: start and end as fractions of its length from its start (0, 1: the whole edge, "
+                                                     "MD's Segment Sewing; less: Free Sewing).  Seams on one edge must not overlap (1:N Sewing: several seams on one edge)."))
+    seams.addParmTemplate(hou.FloatParmTemplate("rangeb#", "Range B", 2, default_value=(0.0, 1.0), min=0.0, max=1.0, min_is_strict=True, max_is_strict=True))
+    seams.addParmTemplate(hou.StringParmTemplate("sname#", "Name", 1, help="The seam's name (MD: Seamline Property > Name)."))
+    seams.addParmTemplate(hou.ToggleParmTemplate("turned#", "Turned", default_value=False,
+                                                 help="MD's Sewing Line Type Turned: the two panels are folded onto each other back to back, two plies lying flat "
+                                                      "(Fold Angle 360 at a fixed strength); Fold Angle and Fold Strength are not used."))
+    seams.addParmTemplate(hou.FloatParmTemplate("foldangle#", "Fold Angle", 1, default_value=(180.0,), min=0.0, max=360.0, min_is_strict=True, max_is_strict=True,
+                                                disable_when="{ turned# == 1 }",
+                                                help="Angle (degrees) between the two panels at the seam that the solver folds them toward: 180 flat, toward 0 "
+                                                     "folded to the front of the pattern (the side seen in the 2D window), toward 360 to its back (MD: Fold Angle)."))
+    seams.addParmTemplate(hou.FloatParmTemplate("foldstrength#", "Fold Strength", 1, default_value=(0.0,), min=0.0, max=100.0,
+                                                disable_when="{ turned# == 1 }",
+                                                help="How hard the seam is folded to Fold Angle: a spring of this many N/m on the first row of points of each side "
+                                                     "(0: no fold force, the seam lies as the cloth falls)."))
+    seams.addParmTemplate(hou.IntParmTemplate("tensiontype#", "Tension Type", 1, default_value=(0,), menu_items=("0", "1"), menu_labels=("Ease", "Stretch"),
+                                              help="MD's Tension: Ease measures the sewn line by its longer side (a little allowance, softer), Stretch by its shorter side (precise, tighter)."))
+    seams.addParmTemplate(hou.FloatParmTemplate("tension#", "Tension Strength", 1, default_value=(0.0,), min=0.0, max=1000.0,
+                                                help="Stiffness (N/m) of springs along the sewn line on both sides, at Ratio times its length (Tension Type). 0: off."))
+    seams.addParmTemplate(hou.FloatParmTemplate("ratio#", "Tension Ratio", 1, default_value=(1.0,), min=0.5, max=1.5,
+                                                help="Length of the sewn line the tension springs pull it to, as a part of its pattern length (below 1 gathers it)."))
+    seams.addParmTemplate(hou.IntParmTemplate("sublayer#", "Sublayer", 1, default_value=(0,), menu_items=("0", "1", "2"), menu_labels=("None", "Back", "Front"),
+                                              help="Which side of panel A the half of panel B is sewn onto, two collision thicknesses away (MD: Sublayer Back / Front); None: edge to edge."))
+    seams.addParmTemplate(hou.ToggleParmTemplate("hidden#", "Hide Sewing", default_value=False,
+                                                 help="The seam is not drawn by the tools (MD: Hide Sewing); it is still sewn."))
     ptg.append(seams)
     _finish(sub, sew, "garment_sew", "Garment Sew", ptg, state="garment_sew_pick", messages="sew")   # houdini/viewer_states/garment_sew_pick.py
 

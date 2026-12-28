@@ -51,9 +51,10 @@ def run(info, idle=60, on_line=None, trace=False, frames=0, every=0):
     prefix = os.path.join(tempfile.mkdtemp(prefix="velvet_drape_"), "s").replace("\\", "/")
     gs.write_model(prefix + "_0.npz", info)
     ctl, tgt, sew = gl.control(prefix, create=True)
-    gl.write_sew(sew, info["pairs"], 0)
+    swp = gl.props_file(prefix, create=True)
+    gl.write_sew(sew, info["pairs"], 0, info.get("seam_props"), swp)
     gl.write_generation(ctl, 0)
-    ctl.flush(); sew.flush()
+    ctl.flush(); sew.flush(); swp.flush()
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith("PYTHON")}   # as garment_shape.start
     cmd = [gs.python_exe(), gl.__file__, prefix, "--until-rest", "--idle", str(idle)] + (["--trace"] if trace else []) + (["--frames", str(frames)] if frames else []) \
         + (["--every", str(every)] if every else [])
