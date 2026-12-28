@@ -57,7 +57,7 @@ Houdini 22 안에서 Marvelous Designer처럼 옷을 만드는 도구의 현재 
 
 - **MD 매뉴얼 전체가 대상이다.** <https://www.marvelousdesigner.com/manuals>의 36개 섹션이다. 비교 기준은 설치된 MD Personal 2026.1.237과 글 단위 표를 쓰는 날의 매뉴얼로 고정한다. 그 뒤에 MD가 내는 새 기능은 넣지 않는다.
 - **제외.** AI Studio, MD 내장 콘텐츠(기본 아바타와 Avatar Size Editor의 체형 데이터, Modular 블록 라이브러리, 원단 프리셋 라이브러리), Installation & Requirements·Troubleshooting·New Features 섹션, MD 전용 파일 쓰기.
-- **.zprj 읽기는 만든다.** 패턴 윤곽과 내부 선, 재봉, 3D 배치, 원단 물성 값을 읽어 velvet 노드 체인으로 만들고 드레이핑은 velvet에서 다시 돌린다. 드레이핑된 형태, 아바타, 재질 텍스처는 가져오지 않는다. 경로는 `.pac` 형식의 직접 파서다. `.zprj`는 zip 컨테이너이고 안의 `.pac`은 앞부분이 난독화된 이진 형식이다 [실측: `Assets/Garment/Tshirt.zpac`]. MD의 스크립트 API 목록(`ApiStubFiles`)에는 패턴과 재봉을 읽는 함수가 없다 [실측].
+- **.zprj 읽기는 만든다.** 패턴 윤곽과 내부 선, 재봉, 3D 배치, 원단 물성 값을 읽어 velvet 노드 체인으로 만들고 드레이핑은 velvet에서 다시 돌린다. 드레이핑된 형태, 아바타, 재질 텍스처는 가져오지 않는다. 경로는 `.pac` 형식의 직접 파서다. `.zprj`는 zip 컨테이너이고 안의 `.pac`은 이름과 형식이 붙은 값들의 맵 트리다. 난독화되어 있지 않다 [실측 2026-12-29: `research/garment_probes/zz_pac_probe.py`, 이 PC의 .zpac 5개와 .zprj 2개가 끝 바이트까지 읽힌다]. MD의 스크립트 API 목록(`ApiStubFiles`)에는 패턴과 재봉을 읽는 함수가 없다 [실측].
 - **이전에 뺐던 것이 들어온다.** 리토폴로지, FBX·USD 출력, 스킨 웨이트, 부자재(단추, 지퍼, 톱스티치, 파이핑), 구멍 있는 패널.
 - **목적지는 VRChat 아바타 의상이다.** Retopology, UV, Export의 완료 기준은 Unity에 임포트해 아바타에 입혀지는 것이다. 스킨 웨이트는 MD에 없는 기능이지만 목적지에 필요해서 만든다.
 - **사용자는 본인 한 명, 이 PC다.** CUDA 고정, 설치는 README 수준이다. 다른 환경은 고려하지 않는다.

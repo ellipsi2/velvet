@@ -13,7 +13,9 @@ cook(py) writes it:
             shop_materialpath, prim groups front / back / side, vertex uv (tile + place), N and pattern; detail
             velvet_materials (slot -> material json), velvet_finish (the measures: mode, faces, quad ratio, seam
             matches, surface error to the drape, closed shell, uv overlap / gaps / coverage), uvlayout (json)
-  output 1  the TRIM output with each primitive's material_slot / shop_materialpath and velvet_materials."""
+  output 1  the TRIM output with each primitive's material_slot / shop_materialpath and velvet_materials.
+With Garment Avatar's rig skin and skeleton in inputs 2 and 3 both carry the avatar's skin weights (garment_rig),
+output 2 is the skeleton and output 3 the garment and trims posed by it; Export writes garment_export's formats."""
 import hashlib
 import json
 import math
@@ -541,30 +543,8 @@ def snapshot(node, path=None):
                        1.0, bg, bool(ev("snapaa")), float(ev("snapwidth")))
 
 
-def export(node, path=None, fmt=None):
-    """Export the garment and its trims with their materials: glTF (.gltf + .bin, VRMC_materials_mtoon for toon
-    materials), USD (UsdPreviewSurface, velvet:mtoon:*), FBX (Houdini's FBX writer + a materials json beside it).
-    -> the files written."""
-    import garment_material as gm
-    ev = node.evalParm
-    path = path or ev("exportpath")
-    fmt = (fmt or ev("exportfmt")).lower()
-    geo = hou.Geometry()
-    geo.merge(node.geometry(0))
-    mats = dict(gm.slot_material(node.geometry(0)))
-    if ev("exporttrim") and len(node.outputConnectors()) > 1 and node.geometry(1) is not None:
-        tg = node.geometry(1)
-        mats.update(gm.slot_material(tg))
-        polys = hou.Geometry()
-        polys.merge(tg)
-        geo.merge(polys)
-    import os
-    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
-    if fmt == "gltf":
-        return [gm.write_gltf(geo, path, mats)]
-    if fmt == "usd":
-        return [gm.write_usd(geo, path, mats)]
-    if fmt == "fbx":
-        geo.saveToFile(path)
-        return [path, gm.write_sidecar(geo, path, mats)]
-    raise ValueError("export format: gltf, usd or fbx")
+def export(node, path=None, fmt=None, opts=None):
+    """Export of the garment and its trims (and the avatar, skeleton, cameras) with their materials in any of
+    garment_export.FORMATS (the Export folder's options; opts overrides them).  -> the files written."""
+    import garment_export
+    return garment_export.export(node, path, fmt, opts)["files"]

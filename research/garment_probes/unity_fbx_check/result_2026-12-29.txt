@@ -1,0 +1,5 @@
+file Assets/tee.fbx animationType Generic skinWeights Standard clips 1
+smr garment vertices 14275 bones 275 null_bones 0 root Hips maxInfluences 4 unweighted 0 maxSumErr 1.79E-007
+  rest bounds min -0.2741 0.7226 -0.1442 max 0.2701 1.1239 0.1537
+  posed bones 2 moved max 0.2327 nan 0 edge ratio p99 1.481 max 2.999
+  materials Default_Fabric,button_Default_Button submeshes 2 uv 14275 normals 14275

@@ -466,13 +466,46 @@ def _materials_folder():
 
 def _build_finish(geo):
     """Garment Finish (garment_finish): output mesh, Rendering Thickness, UV layout, materials, Bake Textures, UV
-    Snapshot and export of a Garment Sim's garment (input 0) and its trims (input 1)."""
+    Snapshot, skin weights and export of a Garment Sim's garment (input 0) and its trims (input 1) on a Garment
+    Avatar's rig skin (input 2) and skeleton (input 3).  Outputs: 0 the garment (rigged: boneCapture), 1 the trims
+    (rigged too), 2 the skeleton at the current frame, 3 the garment and trims posed by it (Bone Deform)."""
+    import garment_rig as grig
     sub = geo.createNode("subnet", "garment_finish")
     ins = sub.indirectInputs()
     fin = sub.createNode("python", "finish"); fin.setInput(0, ins[0])
     fin.parm("python").set("import garment_finish\ngarment_finish.cook(hou.pwd())\n")
     tro = sub.createNode("python", "trim_out"); tro.setInput(0, ins[1])
     tro.parm("python").set("import garment_finish\ngarment_finish.cook_trim(hou.pwd())\n")
+    # the rig (garment_rig): the avatar's skin and skeleton at the Bind Frame, each garment point the weights of the
+    # nearest place on the skin, smoothed and limited; the trims the weights of the nearest garment point
+    avin = sub.createNode("null", "avatar_in"); avin.setInput(0, ins[2])
+    skin_ = sub.createNode("null", "skeleton_in"); skin_.setInput(0, ins[3])
+    bskin = sub.createNode("timeshift", "bind_skin"); bskin.setInput(0, avin)
+    bskel = sub.createNode("timeshift", "bind_skel"); bskel.setInput(0, skin_)
+    for t in (bskin, bskel):
+        t.parm("frame").deleteAllKeyframes(); t.parm("frame").setExpression('ch("../bindframe")')
+    unp = sub.createNode("captureattribunpack", "skin_unpack"); unp.setInput(0, bskin)
+    tris = sub.createNode("divide", "skin_tris"); tris.setInput(0, unp)
+    near = _wrangle(sub, "rig_near", fin, "point", grig.VEX_RIG_NEAR, inputs=(tris,))
+    rig = sub.createNode("python", "rig"); rig.setInput(0, near); rig.setInput(1, unp); rig.setInput(2, bskel)
+    rig.parm("python").set("import garment_rig\ngarment_rig.cook(hou.pwd())\n")
+    pack = sub.createNode("captureattribpack", "rig_pack"); pack.setInput(0, rig)
+    on = "n = hou.pwd().parent()\nins = n.inputs()\nreturn int(bool(n.evalParm('rigon')) and len(ins) > 3 and ins[2] is not None and ins[3] is not None)"
+    gsw = sub.createNode("switch", "rig_on"); gsw.setInput(0, fin); gsw.setInput(1, pack)
+    gsw.parm("input").setExpression(on, hou.exprLanguage.Python)
+    prev = sub.createNode("python", "merge_preview"); prev.setInput(0, gsw)
+    prev.parm("python").set("import garment_export\ngarment_export.cook_merge_preview(hou.pwd())\n")
+    pieces = sub.createNode("connectivity", "trim_pieces"); pieces.setInput(0, tro); pieces.parm("attribname").set("rig_piece")
+    tnear = _wrangle(sub, "rig_trim_near", pieces, "point", grig.VEX_TRIM_NEAR, inputs=(rig,))
+    trig = sub.createNode("python", "rig_trim"); trig.setInput(0, tnear); trig.setInput(1, rig)
+    trig.parm("python").set("import garment_rig\ngarment_rig.cook_trim(hou.pwd())\n")
+    tpack = sub.createNode("captureattribpack", "rig_trim_pack"); tpack.setInput(0, trig)
+    tsw = sub.createNode("switch", "trim_rig_on"); tsw.setInput(0, tro); tsw.setInput(1, tpack)
+    tsw.parm("input").setExpression(on + " * int(hou.pwd().inputs()[0].geometry().intrinsicValue('pointcount') > 0)", hou.exprLanguage.Python)
+    both = sub.createNode("merge", "garment_and_trims"); both.setInput(0, gsw); both.setInput(1, tsw)
+    deform = sub.createNode("bonedeform", "pose_deform"); deform.setInput(0, both); deform.setInput(1, bskel); deform.setInput(2, skin_)
+    posed = sub.createNode("switch", "posed"); posed.setInput(0, both); posed.setInput(1, deform)
+    posed.parm("input").setExpression(on, hou.exprLanguage.Python)
     py = "import garment_finish; garment_finish.%s"
     btn = lambda name, label, call, text, join=False: hou.ButtonParmTemplate(name, label, script_callback=py % call, script_callback_language=hou.scriptLanguage.Python,
                                                                              help=text, join_with_next=join)
@@ -568,14 +601,57 @@ def _build_finish(geo):
     sn.addParmTemplate(hou.IntParmTemplate("snaptiles", "Tiles (U0 V0 U1 V1)", 4, default_value=(0, 0, 0, 0), min=0, max=9))
     sn.addParmTemplate(btn("snapshot", "Save UV Snapshot", "snapshot(kwargs['node'])", "The uv wireframe as an image (PNG or JPEG by the extension)."))
     ptg.append(sn)
+    rg = hou.FolderParmTemplate("rigfolder", "Rig", folder_type=hou.folderType.Tabs)
+    rg.addParmTemplate(hou.ToggleParmTemplate("rigon", "Skin Weights", default_value=True,
+                                              help="With Garment Avatar's rig skin (its output 5) in input 3 and skeleton (output 6) in input 4: the avatar's skin weights on the garment and the trims (boneCapture), for VRChat / Unity."))
+    rg.addParmTemplate(hou.FloatParmTemplate("bindframe", "Bind Frame", 1, default_value=(1.0,), min=-100.0, max=1000.0,
+                                             help="The frame of the avatar's pose the garment was draped in: its skin and skeleton there are the bind pose."))
+    rg.addParmTemplate(hou.IntParmTemplate("rigsmooth", "Smooth Iterations", 1, default_value=(grig.DEFAULTS["iters"],), min=0, max=100,
+                                           help="Laplacian smoothing passes of the weights over the garment, so a point between two body parts does not jump."))
+    rg.addParmTemplate(hou.FloatParmTemplate("rigstrength", "Smooth Strength", 1, default_value=(grig.DEFAULTS["strength"],), min=0.0, max=1.0,
+                                             min_is_strict=True, max_is_strict=True))
+    rg.addParmTemplate(hou.IntParmTemplate("rigseamsmooth", "Seam Smooth Iterations", 1, default_value=(grig.DEFAULTS["seam_iters"],), min=0, max=100,
+                                           help="More passes on the points along the seams and the borders and Seam Band rings around them."))
+    rg.addParmTemplate(hou.IntParmTemplate("rigband", "Seam Band", 1, default_value=(grig.DEFAULTS["rings"],), min=0, max=10))
+    rg.addParmTemplate(hou.IntParmTemplate("riginf", "Max Influences", 1, default_value=(grig.DEFAULTS["max_inf"],), min=1, max=8,
+                                           help="Bones a point at most (Unity / VRChat: 4); the weights sum to 1."))
+    rg.addParmTemplate(hou.FloatParmTemplate("rigrigid", "Rigid Trim Size", 1, default_value=(grig.DEFAULTS["rigid"],), min=0.0, max=0.5,
+                                             help="A trim piece (connected part) no larger than this (m) gets one set of weights: buttons move without bending."))
+    ptg.append(rg)
+    import garment_export as gx
     ex = hou.FolderParmTemplate("exportfolder", "Export", folder_type=hou.folderType.Tabs)
-    ex.addParmTemplate(hou.StringParmTemplate("exportpath", "File", 1, default_value=("$HIP/export/garment.gltf",), string_type=hou.stringParmType.FileReference))
-    ex.addParmTemplate(hou.StringParmTemplate("exportfmt", "Format", 1, default_value=("gltf",), menu_items=("gltf", "usd", "fbx"), menu_labels=("glTF", "USD", "FBX (+ materials json)")))
-    ex.addParmTemplate(hou.ToggleParmTemplate("exporttrim", "With Trims", default_value=True))
+    ex.addParmTemplate(hou.StringParmTemplate("exportpath", "File", 1, default_value=("$HIP/export/garment.gltf",), string_type=hou.stringParmType.FileReference,
+                                              help="The extension follows Format."))
+    ex.addParmTemplate(hou.StringParmTemplate("exportfmt", "Format", 1, default_value=("gltf",), menu_items=gx.FORMATS,
+                                              menu_labels=("OBJ", "OBJ Sequence", "FBX", "glTF", "GLB", "VRM", "USD", "USDA", "USDC", "USDZ", "Alembic", "PC2", "MDD", "Maya Cache (MC)")))
+    ex.addParmTemplate(hou.StringParmTemplate("exportsel", "Selected Patterns", 1, help="Panel names (spaces between) to export; empty: all."))
+    ex.addParmTemplate(hou.StringParmTemplate("exportobjects", "Objects", 1, default_value=("single",), menu_items=("single", "multiple"),
+                                              menu_labels=("Single Object", "Multiple Objects (one per pattern)")))
+    ex.addParmTemplate(hou.ToggleParmTemplate("exportweld", "Weld", default_value=True, join_with_next=True, help="Off: every pattern its own points (split at the seams)."))
+    ex.addParmTemplate(hou.ToggleParmTemplate("exportthick", "Thick", default_value=True, help="Off: the front faces only (thin)."))
+    ex.addParmTemplate(hou.StringParmTemplate("exportuv", "UV", 1, default_value=("unified",), menu_items=("unified", "pattern"),
+                                              menu_labels=("Unified (packed layout)", "Pattern (2D, metres)")))
+    ex.addParmTemplate(hou.ToggleParmTemplate("exportmerge", "Merge Vertex by Proximity", default_value=False, join_with_next=True))
+    ex.addParmTemplate(hou.ToggleParmTemplate("mergepreview", "Preview", default_value=False,
+                                              help="Colours the garment's points (output 1): red the points that merge, blue the rest (merge_preview)."))
+    ex.addParmTemplate(hou.FloatParmTemplate("mergedist", "Proximity Distance", 1, default_value=(0.001,), min=0.0, max=0.02, disable_when="{ exportmerge == 0 }"))
+    ex.addParmTemplate(hou.ToggleParmTemplate("exporttrim", "With Trims", default_value=True, join_with_next=True))
+    ex.addParmTemplate(hou.ToggleParmTemplate("exportavatar", "With Avatar", default_value=False, join_with_next=True))
+    ex.addParmTemplate(hou.ToggleParmTemplate("exportskin", "Skin and Skeleton", default_value=True, join_with_next=True))
+    ex.addParmTemplate(hou.ToggleParmTemplate("exportlines", "Internal Lines", default_value=True, join_with_next=True))
+    ex.addParmTemplate(hou.ToggleParmTemplate("exportcameras", "Cameras", default_value=True))
+    ex.addParmTemplate(hou.StringParmTemplate("exportunit", "Unit", 1, default_value=("m",), menu_items=("m", "cm", "mm"), join_with_next=True))
+    ex.addParmTemplate(hou.StringParmTemplate("exportaxis", "Up Axis", 1, default_value=("y",), menu_items=("y", "z"), menu_labels=("Y Up", "Z Up")))
+    ex.addParmTemplate(hou.StringParmTemplate("exportrange", "Frames", 1, default_value=("current",), menu_items=("current", "range"),
+                                              menu_labels=("Current Frame", "Frame Range"), join_with_next=True))
+    ex.addParmTemplate(hou.IntParmTemplate("exportframes", "Start / End / Step", 3, default_value=(1, 24, 1), disable_when='{ exportrange != "range" }'))
+    ex.addParmTemplate(hou.StringParmTemplate("exportcolors", "Vertex Colors", 1, default_value=("none",), menu_items=("none", "strain", "stress"),
+                                              menu_labels=("None", "Strain Map", "Stress Map"), help="Cd of the points from Garment Sim's fit map (Alembic, OBJ, glTF, USD)."))
+    ex.addParmTemplate(hou.StringParmTemplate("vrmversion", "VRM Version", 1, default_value=("1",), menu_items=("1", "0"), menu_labels=("VRM 1.0", "VRM 0.x")))
     ex.addParmTemplate(btn("makemats", "Make Houdini Materials", "make_materials(kwargs['node'])", "A Principled Shader for every material slot under /mat/velvet.", True))
-    ex.addParmTemplate(btn("export", "Export", "export(kwargs['node'])", "The garment (and trims) with their materials."))
+    ex.addParmTemplate(btn("export", "Export", "export(kwargs['node'])", "The garment (and trims, avatar, skeleton, cameras) in Format (garment_export)."))
     ptg.append(ex)
-    _finish(sub, [fin, tro], "garment_finish", "Garment Finish", ptg, messages="finish", inputs=2)
+    _finish(sub, [prev, tsw, skin_, posed], "garment_finish", "Garment Finish", ptg, messages="finish", inputs=4)
 
 
 def _drape_button():
@@ -625,7 +701,13 @@ def _build_avatar(geo):
     moved = sub.createNode("xform", "skin_move"); moved.setInput(0, closed)   # Avatar Translate (Move to Ground / Center)
     skin = _wrangle(sub, "skin", moved, "primitive", 's@collider = opfullpath("..");')   # one collider per avatar (Garment Sim's fourth input)
     skmove = sub.createNode("xform", "skeleton_move"); skmove.setInput(0, pose)
-    for x in (moved, skmove):
+    # output 4, the rig skin (garment_rig): the character's skin parts as polygons (the FBX's blend shapes, packed
+    # primitives, left out) with their boneCapture kept, posed by the Joint Offsets and moved with the avatar
+    rpoly = _wrangle(sub, "rig_polys", ccut, "primitive", 'if (primintrinsic(0, "typename", @primnum) != "Poly") removeprim(0, @primnum, 1);')
+    rdef = sub.createNode("bonedeform", "rig_deform"); rdef.setInput(0, rpoly); rdef.setInput(1, skel, 1); rdef.setInput(2, pose)
+    rdef.parm("deletecaptureattrib").set(0)
+    rmove = sub.createNode("xform", "rig_move"); rmove.setInput(0, rdef)
+    for x in (moved, skmove, rmove):
         for k, c in enumerate("xyz"):
             x.parm("t" + c).setExpression('ch("../avatart%s")' % c)
     sk = sub.createNode("null", "skeleton_out"); sk.setInput(0, skmove)
@@ -720,7 +802,7 @@ def _build_avatar(geo):
     jf.addParmTemplate(jrows)
     ptg.append(jf)
     ptg.append(hou.StringParmTemplate("tapes", "Tape Measures", 1, is_hidden=True))   # garment_measure (json)
-    _finish(sub, [skin, guide, tapes, jshow], "garment_avatar", "Garment Avatar", ptg, state="garment_avatar_edit", messages="guide", inputs=0, min_inputs=0)   # houdini/viewer_states/garment_avatar_edit.py
+    _finish(sub, [skin, guide, tapes, jshow, rmove, sk], "garment_avatar", "Garment Avatar", ptg, state="garment_avatar_edit", messages="guide", inputs=0, min_inputs=0)   # outputs 4, 5: rig skin and skeleton (Garment Finish's inputs 2, 3)   # houdini/viewer_states/garment_avatar_edit.py
 
 
 def _build_arrange(geo):
@@ -2117,6 +2199,8 @@ def make_chain(workspace=True, garment="starter", fbx=None, skin=""):
         out.setDisplayFlag(True); out.setRenderFlag(True)
         finish = sim.createNode("garment_finish", "finish")   # output mesh, thickness, UV, materials, bake / export (stage 5); cooks when asked
         finish.setInput(0, shape, 0); finish.setInput(1, shape, 1)
+        if fbx:                                            # the rig: the avatar's rig skin and skeleton (garment_rig)
+            finish.setInput(2, body, 4); finish.setInput(3, body, 5)
         view = add_view(shape, out, body, body if fbx else None)
         sim.layoutChildren()
         root.layoutChildren((pat, sim))
