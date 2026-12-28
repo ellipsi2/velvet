@@ -35,12 +35,22 @@ Files of the whole session, made by Houdini before the solver starts:
                     front of the pattern, and a point of it off the seam: the wing), fold spring and target bend, the
                     next and previous point of each side along the seam (tension springs, hinge direction), tension
                     spring and rest lengths, sublayer offset.  Missing (older tests): no fold, tension or sublayer.
+  <prefix>.cst  float32[CSTN]  Houdini -> solver, live (no new generation): Pins and Tacks (garment_pin).  [0] write
+                    counter, [1] generation the point numbers belong to, [2] pins, [3] tacks, then MAXPIN rows (point,
+                    x, y, z): a pinned point is kinematic and goes to (x, y, z) at most MAXSTEP a frame (a pin moved by
+                    drag or gizmo, a pin on the avatar following it); then MAXTACK rows of TACKW: a0 a1 a2 wa0 wa1 wa2
+                    b0 b1 b2 wb0 wb1 wb2 bx by bz length, a tack from the point of triangle a (weights wa) to the point
+                    of triangle b, or (b0 < 0) to the fixed point (bx, by, bz) on the avatar: a thread of `length` m,
+                    a one-sided spring of SPRING N/m (tack_force) that pulls only while it is longer, its rest closing
+                    from the present distance at CLOSE as a seam's.  Missing: no pins or tacks.
 Files of one generation, made by the solver:
   <prefix>_<g>.hdr  int32[16]  [0] write counter (odd while the solver is writing), [1] frame, [2] step time in
                     microseconds, [3] control counter that this frame used, [4] point count, [5] edge/rest max * 1000,
                     [6] 1 while the solver runs this generation, 2 after it has ended or moved on, [7] widest seam in
                     1/10 mm, [8] 1 while the cloth rests (the solver sleeps until something changes), [9] write
-                    counter of the seam file that this frame used, [10] reset requests applied so far
+                    counter of the seam file that this frame used, [10] reset requests applied so far, [11] write
+                    counter of the .cst file that this frame used, [12] longest tack past its thread length in
+                    1/10 mm, [13] pinned points, [14] tacks
   <prefix>_<g>.pos  float32[N,3]  point positions of frame hdr[1]
 Both sides read with the counter checked before and after, so a half-written frame is never used."""
 import os, time
@@ -115,6 +125,16 @@ TRIM_DMAX = 0.01                                            # m: a trim contact'
 # state or garments still collide (contact mode 1).  prop_vertices / prop_indices / prop_ranges (C, 4) v0 v1 f0 f1 /
 # prop_params (C, 2) active, collision thickness: the static colliders of Garment Sim's fourth input (other avatars,
 # props), each a mesh shape whose margin is its collision thickness (avatarthickness: the body's)
+# Wind Controller (garment_wind.solver_array, optional in the npz): wind (W, WINDW) rows [type (0 planar, 1 spherical),
+# position xyz, direction xyz, strength m/s, decay 1/m, infinite, frequency Hz, turbulence]: the air's velocity at a
+# triangle's centre c is strength x s(t) x falloff along the direction (planar) or away from the position (spherical),
+# falloff exp(-decay x distance) (planar: the distance in front of its plane, nothing behind it; infinite: 1 everywhere),
+# s(t) = 0.5 + 0.5 cos(2 pi f t) with a frequency (1 without), plus turbulence x strength x curl noise; each triangle
+# takes WIND_DRAG x area x ((v_wind - v_cloth) . n) n, a third on each point (wind_force).  Animation keys (optional):
+# wind_times (K,) simulated seconds and wind_keys (K, W, WINDW): the rows each frame are interpolated linearly at the
+# simulated time (held before the first and after the last)
+WIND_DRAG = 1.2                                             # N s / m^3: air drag per m^2 of cloth and m/s of air across it
+WINDW = 12
 FOLD_UNIT = 5.0                                             # N/m at the wings per unit of an internal line's Fold Strength (MD 0 - 20: 100 N/m at 20, the seams' strongest)
 DEFAULT_FABRIC = "Default_Fabric"
 # Fabric List (575): more fabrics than Default_Fabric, each with the values of FABRIC; a panel names its fabric (Garment
@@ -133,6 +153,9 @@ BODY_REACH = 0.05                                           # m past a collider'
 MAXP = 4096                                                 # seam point pairs; more are not sewn (garment_shape warns)
 MAXZ = 2 * MAXP                                             # zipper weight rows (.zms)
 HDR, CTL, SEW = 16, 8 + MAXG, 4 + 2 * MAXP
+MAXPIN, MAXTACK, TACKW = 4096, 2048, 16                     # pins and tacks of the .cst file
+TACK_SLACK = 0.002                                          # m: a tack this near its thread length counts as taut for the substep
+CSTN = 4 + 4 * MAXPIN + TACKW * MAXTACK
 # Seamline Property per seam pair (the .swp file), column names: ua va ia / ub vb ib the triangle of side a / b on the
 # seam segment from this pair's point to the next (the other two points counter-clockwise in pattern space, and the one
 # off the seam: the wing; -1: none), fk fold stiffness (N/m at the wings, 0: no fold), fbend target bend (radians: pi -
@@ -162,6 +185,40 @@ def props_file(prefix, create=False):
 def zmass_file(prefix, create=False):
     """The .zms file of a session (the zippers' weight on points, garment_zipper)."""
     return np.memmap(prefix + ".zms", dtype=np.float32, mode="w+" if create else "r+", shape=(MAXZ, 2))
+
+
+def cst_file(prefix, create=False):
+    """The .cst file of a session (pins and tacks, garment_pin)."""
+    return np.memmap(prefix + ".cst", dtype=np.float32, mode="w+" if create else "r+", shape=(CSTN,))
+
+
+def write_cst(cst, gen, pin_idx, pin_pos, tacks):
+    """Houdini side: the pins (point numbers (K,), targets (K,3)) and tacks (M, TACKW) of generation gen.  -> how many
+    pins and tacks were dropped (past MAXPIN / MAXTACK)."""
+    pin_idx = np.asarray(pin_idx, dtype=np.float32).reshape(-1)
+    pin_pos = np.asarray(pin_pos, dtype=np.float32).reshape(-1, 3)
+    tacks = np.asarray(tacks, dtype=np.float32).reshape(-1, TACKW)
+    n, m = min(len(pin_idx), MAXPIN), min(len(tacks), MAXTACK)
+    cst[0] += 1
+    cst[1], cst[2], cst[3] = gen, n, m
+    if n:
+        cst[4:4 + 4 * n] = np.c_[pin_idx[:n], pin_pos[:n]].reshape(-1)
+    if m:
+        cst[4 + 4 * MAXPIN:4 + 4 * MAXPIN + TACKW * m] = tacks[:m].reshape(-1)
+    cst[0] += 1
+    cst.flush()
+    return len(pin_idx) - n + len(tacks) - m
+
+
+def read_cst(cst):
+    """(counter, generation, pin points (K,), pin targets (K,3), tacks (M, TACKW)) of the .cst file, or None while it is
+    written."""
+    def copy():
+        n, m = int(cst[2]), int(cst[3])
+        rows = np.array(cst[4:4 + 4 * n]).reshape(-1, 4)
+        t0 = 4 + 4 * MAXPIN
+        return int(cst[0]), int(cst[1]), rows[:, 0].astype(np.int64), rows[:, 1:4].copy(), np.array(cst[t0:t0 + TACKW * m]).reshape(-1, TACKW)
+    return stable(cst, copy)
 
 
 def control(prefix, create=False):
@@ -778,7 +835,164 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False, frames=0, every=
         if params[c, 1] == 0.0:
             trim_share(tp, flags, ranges[c, 0], ranges[c, 1], -f, H, active, rhs, hd)
 
+    @wp.kernel
+    def tack_force(q: wp.array(dtype=wp.vec3), flags: wp.array(dtype=wp.int32), tk: wp.array2d(dtype=float), tlen: wp.array(dtype=float),
+                   taut: wp.array(dtype=wp.int32), count: wp.array(dtype=wp.int32), k: float, step: float, first: int, active: int,
+                   rhs: wp.array(dtype=wp.vec3), diags: wp.array(dtype=float)):
+        # Tack: the point of triangle a and the point of triangle b (or a fixed point on the avatar, b0 < 0) held within
+        # the thread length: a spring that pulls only while the thread is longer, its rest closing from the present
+        # distance to the thread length at `step` a substep (as a seam's)
+        i = wp.tid()
+        if i >= count[0]:
+            return
+        a0 = int(tk[i, 0])
+        a1 = int(tk[i, 1])
+        a2 = int(tk[i, 2])
+        wa0 = tk[i, 3]
+        wa1 = tk[i, 4]
+        wa2 = tk[i, 5]
+        b0 = int(tk[i, 6])
+        b1 = int(tk[i, 7])
+        b2 = int(tk[i, 8])
+        wb0 = tk[i, 9]
+        wb1 = tk[i, 10]
+        wb2 = tk[i, 11]
+        xa = q[a0] * wa0 + q[a1] * wa1 + q[a2] * wa2
+        xb = wp.vec3(tk[i, 12], tk[i, 13], tk[i, 14])
+        if b0 >= 0:
+            xb = q[b0] * wb0 + q[b1] * wb1 + q[b2] * wb2
+        d = xb - xa
+        dist = wp.length(d)
+        rest = tlen[i]
+        if first != 0:
+            rest = wp.max(tk[i, 15], wp.min(rest, dist) - step)
+            tlen[i] = rest
+            t = int(0)
+            if dist > rest - TACK_SLACK:                    # taut, or nearly: in the matrix for this substep
+                t = 1
+            taut[i] = t
+            if t != 0:
+                if (flags[a0] & active) != 0:
+                    wp.atomic_add(diags, a0, k * wa0 * wa0)
+                if (flags[a1] & active) != 0:
+                    wp.atomic_add(diags, a1, k * wa1 * wa1)
+                if (flags[a2] & active) != 0:
+                    wp.atomic_add(diags, a2, k * wa2 * wa2)
+                if b0 >= 0:
+                    if (flags[b0] & active) != 0:
+                        wp.atomic_add(diags, b0, k * wb0 * wb0)
+                    if (flags[b1] & active) != 0:
+                        wp.atomic_add(diags, b1, k * wb1 * wb1)
+                    if (flags[b2] & active) != 0:
+                        wp.atomic_add(diags, b2, k * wb2 * wb2)
+        if taut[i] != 0 and dist > rest and dist > 1.0e-9:   # (a thread slack at the substep's start pulls from the next one:
+            f = d * (k * (dist - rest) / dist)                # a force without its matrix part would be explicit and blow up)
+            wp.atomic_add(rhs, a0, f * wa0)
+            wp.atomic_add(rhs, a1, f * wa1)
+            wp.atomic_add(rhs, a2, f * wa2)
+            if b0 >= 0:
+                wp.atomic_sub(rhs, b0, f * wb0)
+                wp.atomic_sub(rhs, b1, f * wb1)
+                wp.atomic_sub(rhs, b2, f * wb2)
+
+    @wp.kernel
+    def tack_mul(x: wp.array(dtype=wp.vec3), tk: wp.array2d(dtype=float), taut: wp.array(dtype=wp.int32), count: wp.array(dtype=wp.int32),
+                 k: float, hx: wp.array(dtype=wp.vec3)):
+        # the off-diagonal part of a taut tack's spring, times x (button_mul's; a fixed end has none)
+        i = wp.tid()
+        if i >= count[0]:
+            return
+        if taut[i] == 0:
+            return
+        a0 = int(tk[i, 0])
+        a1 = int(tk[i, 1])
+        a2 = int(tk[i, 2])
+        wa0 = tk[i, 3]
+        wa1 = tk[i, 4]
+        wa2 = tk[i, 5]
+        b0 = int(tk[i, 6])
+        xa = x[a0] * wa0 + x[a1] * wa1 + x[a2] * wa2
+        xb = wp.vec3(0.0)
+        if b0 >= 0:
+            b1 = int(tk[i, 7])
+            b2 = int(tk[i, 8])
+            wb0 = tk[i, 9]
+            wb1 = tk[i, 10]
+            wb2 = tk[i, 11]
+            xb = x[b0] * wb0 + x[b1] * wb1 + x[b2] * wb2
+            wp.atomic_add(hx, b0, (xb - x[b0] * wb0 - xa) * (k * wb0))
+            wp.atomic_add(hx, b1, (xb - x[b1] * wb1 - xa) * (k * wb1))
+            wp.atomic_add(hx, b2, (xb - x[b2] * wb2 - xa) * (k * wb2))
+        wp.atomic_add(hx, a0, (xa - x[a0] * wa0 - xb) * (k * wa0))
+        wp.atomic_add(hx, a1, (xa - x[a1] * wa1 - xb) * (k * wa1))
+        wp.atomic_add(hx, a2, (xa - x[a2] * wa2 - xb) * (k * wa2))
+
+    @wp.kernel
+    def wind_force(q: wp.array(dtype=wp.vec3), qp: wp.array(dtype=wp.vec3), flags: wp.array(dtype=wp.int32), tri: wp.array2d(dtype=wp.int32),
+                   winds: wp.array2d(dtype=float), nw: int, clock: wp.array(dtype=float), dt: float, active: int,
+                   rhs: wp.array(dtype=wp.vec3), hd: wp.array(dtype=wp.mat33)):
+        # Wind Controller: the air's velocity at the triangle's centre from every controller, and the drag of the air
+        # across the triangle, WIND_DRAG x area x ((v_wind - v_cloth) . n) n, a third on each of its points (the cloth's
+        # velocity that of the implicit step, (q - q_prev) / dt, so its part goes into the matrix too)
+        t = wp.tid()
+        i = tri[t, 0]
+        j = tri[t, 1]
+        l = tri[t, 2]
+        n = wp.cross(q[j] - q[i], q[l] - q[i])
+        a2 = wp.length(n)
+        if a2 < 1.0e-12:
+            return
+        nn = n / a2
+        area = 0.5 * a2
+        c = (q[i] + q[j] + q[l]) / 3.0
+        vc = (q[i] - qp[i] + q[j] - qp[j] + q[l] - qp[l]) / (3.0 * dt)
+        now = clock[0]
+        vw = wp.vec3(0.0)
+        for w in range(nw):
+            pos = wp.vec3(winds[w, 1], winds[w, 2], winds[w, 3])
+            dv = wp.vec3(winds[w, 4], winds[w, 5], winds[w, 6])
+            ld = wp.length(dv)
+            dirn = wp.vec3(0.0, 0.0, 1.0)
+            if ld > 1.0e-9:
+                dirn = dv / ld
+            fall = float(1.0)
+            if winds[w, 0] < 0.5:                           # planar: along its direction, from its plane on
+                dist = wp.dot(c - pos, dirn)
+                if winds[w, 9] < 0.5:
+                    if dist < 0.0:
+                        fall = 0.0
+                    else:
+                        fall = wp.exp(-winds[w, 8] * dist)
+            else:                                           # spherical: away from its position
+                r = c - pos
+                dist = wp.length(r)
+                if dist > 1.0e-9:
+                    dirn = r / dist
+                if winds[w, 9] < 0.5:
+                    fall = wp.exp(-winds[w, 8] * dist)
+            s = winds[w, 7]
+            if winds[w, 10] > 0.0:
+                s = s * (0.5 + 0.5 * wp.cos(2.0 * wp.pi * winds[w, 10] * now))
+            v = dirn * (s * fall)
+            if winds[w, 11] > 0.0:
+                st = wp.uint32(17 + w)
+                v = v + wp.curlnoise(st, wp.vec4(c[0] * 4.0, c[1] * 4.0, c[2] * 4.0, now * 0.7)) * (winds[w, 11] * s * fall)
+            vw = vw + v
+        rel = wp.dot(vw - vc, nn)
+        f = nn * (WIND_DRAG * area * rel / 3.0)
+        H = wp.outer(nn, nn) * (WIND_DRAG * area / (9.0 * dt))
+        if (flags[i] & active) != 0:
+            wp.atomic_add(rhs, i, f)
+            wp.atomic_add(hd, i, H)
+        if (flags[j] & active) != 0:
+            wp.atomic_add(rhs, j, f)
+            wp.atomic_add(hd, j, H)
+        if (flags[l] & active) != 0:
+            wp.atomic_add(rhs, l, f)
+            wp.atomic_add(hd, l, H)
+
     ctl, tgt, sew = control(prefix)
+    cst = cst_file(prefix) if os.path.exists(prefix + ".cst") else None
     swp = props_file(prefix) if os.path.exists(prefix + ".swp") else None
     zms = zmass_file(prefix) if os.path.exists(prefix + ".zms") else None
     state = {"beat": -1, "beat_time": time.time(), "frames": 0, "times": [], "resets": 0}
@@ -951,6 +1165,15 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False, frames=0, every=
         elastic_arr = wp.array(elastic if ne else np.zeros((1, 4), dtype=np.float32), dtype=float)
         nk = len(blinks)
         blink_arr = wp.array(blinks if nk else np.zeros((1, 16), dtype=np.float32), dtype=float)
+        wind_np = np.asarray(d["wind"], dtype=np.float32).reshape(-1, WINDW) if "wind" in d else np.zeros((0, WINDW), dtype=np.float32)
+        nw = len(wind_np)
+        wind_arr = wp.array(wind_np if nw else np.zeros((1, WINDW), dtype=np.float32), dtype=float)
+        wind_t = np.asarray(d["wind_times"], dtype=np.float64) if nw and "wind_keys" in d else None
+        wind_k = np.asarray(d["wind_keys"], dtype=np.float32).reshape(len(wind_t), nw, WINDW) if wind_t is not None else None
+        clock = wp.zeros(1, dtype=float)                    # simulated seconds (the wind's frequency and turbulence)
+        # pins and tacks (.cst): the tacks' rows, rest lengths (closing as the seams') and whether each is taut
+        tack_arr, tlen = wp.zeros((MAXTACK, TACKW), dtype=float), wp.full(MAXTACK, 1.0e9, dtype=float)
+        ttaut, tcount = wp.zeros(MAXTACK, dtype=wp.int32), wp.zeros(1, dtype=wp.int32)
         ntc, ntq, nts = len(tranges), len(tpts), len(tsph)   # OBJ trims: footprints, their points, collision spheres
         if ntc:
             tcl_np = np.zeros(ntq, dtype=np.int32)
@@ -1081,6 +1304,12 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False, frames=0, every=
                 wp.launch(button_force, dim=nk, inputs=[q, solver._particle_flags, blink_arr, blen, nk, CLOSE * dt, int(it == 0), ACTIVE], outputs=[rhs, diags])
             if nb:
                 wp.launch(buckle_force, dim=nb, inputs=[q, solver._particle_flags, be, bw, bk, bg, bsv, ACTIVE], outputs=[rhs, hd])
+            # tacks (launched always, as the seams: they come through the .cst file after the graph is captured)
+            wp.launch(tack_force, dim=MAXTACK, inputs=[q, solver._particle_flags, tack_arr, tlen, ttaut, tcount, SPRING, CLOSE * dt,
+                                                      int(it == 0), ACTIVE], outputs=[rhs, diags])
+            if nw:
+                wp.launch(wind_force, dim=len(mtri), inputs=[q, x_prev, solver._particle_flags, model.tri_indices, wind_arr, nw, clock, dt, ACTIVE],
+                          outputs=[rhs, hd])
             if shapes:
                 # what static friction has to hold: inertia, stretch, bending, the seams and the pinch (a seam closing
                 # over the body pulls the cloth along it; held back, it was pulled through: test_drape's ellipsoid)
@@ -1116,6 +1345,7 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False, frames=0, every=
                 wp.launch(elastic_mul, dim=ne, inputs=[x, elastic_arr, ne], outputs=[hx])
             if nk:
                 wp.launch(button_mul, dim=nk, inputs=[x, blink_arr, nk], outputs=[hx])
+            wp.launch(tack_mul, dim=MAXTACK, inputs=[x, tack_arr, ttaut, tcount, SPRING], outputs=[hx])
             return hx
         col.accumulate_contact_force, col.hessian_multiply = accumulate, multiply
 
@@ -1182,6 +1412,11 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False, frames=0, every=
                       sorted({round(float(x), 3) for x in np.unique(shrink[:, 0])}), sorted({round(float(x), 3) for x in np.unique(shrink[:, 1])}),
                       len(np.unique(garm)), ngroups, "all" if cfg["selfcollide"] else ("between groups" if cloth_on else "off"), cfg["avatarthickness"],
                       len(props_used), ["%s %.4f m %d triangles" % ("on" if a_ else "off", t_, f_) for a_, t_, f_ in props_used]), flush=True)
+        if nw and wind_t is not None:
+            print("wind keys: %d samples over %.3f s" % (len(wind_t), float(wind_t[-1] - wind_t[0])), flush=True)
+        if nw:
+            print("wind: %d controllers, %s" % (nw, "; ".join("%s at (%.3f %.3f %.3f) direction (%.3f %.3f %.3f) strength %g m/s decay %g /m%s frequency %g Hz turbulence %g" % (
+                "spherical" if r[0] > 0.5 else "planar", r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[8], " infinite" if r[9] > 0.5 else "", r[10], r[11]) for r in wind_np)), flush=True)
         if ntc or len(fixed):
             print("trims: %d OBJ trims (%d active, %d frozen), %d footprint points, %d colliding meshes (%d triangles), %d cloth points under "
                   "them, %d spheres against the body, stiffness %s N/m a point, %d points fixed" % (
@@ -1209,6 +1444,32 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False, frames=0, every=
         hard = np.zeros(0, dtype=bool)                      # grabbed points of weight 1: kinematic
         pairs = np.zeros((0, 2), dtype=np.int32)
         pins = target = anchors = np.zeros((0, 3), dtype=np.float32)
+        pin_idx = np.zeros(0, dtype=np.int64)               # Pins (.cst): kinematic points, where they are and where they go
+        pin_now = pin_tgt = np.zeros((0, 3), dtype=np.float32)
+        tacks_np = np.zeros((0, TACKW), dtype=np.float32)
+        kseq, sim_time = -1, 0.0
+
+        def set_flags():
+            """The kinematic points: frozen ones (flags0), pinned ones and grabbed ones of weight 1."""
+            fl = flags0.copy()
+            if len(pin_idx):
+                fl[pin_idx] &= ~ACTIVE
+            if len(grab):
+                fl[grab[hard]] &= ~ACTIVE
+            model.particle_flags.assign(fl)
+
+        def tack_excess(P):
+            """How far (m) the tacks are past their thread lengths, at most (0: none, or all within)."""
+            if not len(tacks_np):
+                return 0.0
+            A = tacks_np[:, 0:3].astype(np.int64)
+            xa = (P[A] * tacks_np[:, 3:6, None]).sum(axis=1)
+            xb = tacks_np[:, 12:15].astype(np.float64).copy()
+            on = tacks_np[:, 6] >= 0
+            if on.any():
+                B = tacks_np[on, 6:9].astype(np.int64)
+                xb[on] = (P[B] * tacks_np[on, 9:12, None]).sum(axis=1)
+            return float(max(0.0, (np.linalg.norm(xb - xa, axis=1) - tacks_np[:, 15]).max()))
         frame, cseq, sseq, gate, still, why, reset = 0, -1, -1, 0, 0, None, None
         zmass_on = False
         gravity = True
@@ -1227,9 +1488,8 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False, frames=0, every=
                     why = int(head[4]); break
                 if not np.array_equal(idx, grab) or not np.array_equal(w, weight):   # the grabbed set changed: its points of
                     hard = w >= 1.0 - 1.0e-6                                           # weight 1 kinematic, the rest on springs
-                    fl = flags0.copy(); fl[idx[hard]] &= ~ACTIVE
-                    model.particle_flags.assign(fl)
                     grab, weight, pins, anchors = idx, w, P[idx[hard]].copy(), P[idx[~hard]].copy()
+                    set_flags()
                     soft = idx[~hard]
                     a = np.zeros(MAXG, dtype=np.int32); a[:len(soft)] = soft
                     kk = np.zeros(MAXG, dtype=np.float32); kk[:len(soft)] = w[~hard] * PULL
@@ -1307,7 +1567,30 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False, frames=0, every=
                     length.fill_(1.0e9)
                     blen.fill_(1.0e9)
                     gate, woke = GATE, True
-            if woke or len(grab):
+            if cst is not None and int(cst[0]) != kseq:       # pins and tacks changed (garment_pin)
+                v = read_cst(cst)
+                if v is not None and v[1] == gen:
+                    kseq, pi_, pp_, tk_ = v[0], v[2], v[3].astype(np.float32), v[4].astype(np.float32)
+                    ok = (pi_ >= 0) & (pi_ < n)
+                    pi_, pp_ = pi_[ok], pp_[ok]
+                    pi_, first_ = np.unique(pi_, return_index=True)
+                    pp_ = pp_[first_]
+                    was = {int(i): k for k, i in enumerate(pin_idx)}
+                    pin_now = np.array([pin_now[was[int(i)]] if int(i) in was else P[i] for i in pi_], dtype=np.float32).reshape(-1, 3)
+                    pin_idx, pin_tgt = pi_.astype(np.int64), pp_
+                    set_flags()
+                    ti = np.c_[tk_[:, 0:3], np.where(tk_[:, 6:7] >= 0, tk_[:, 6:9], 0)] if len(tk_) else np.zeros((0, 6))
+                    tok = (ti >= 0).all(axis=1) & (ti < n).all(axis=1) if len(tk_) else np.zeros(0, dtype=bool)
+                    tacks_np = tk_[tok]
+                    full = np.zeros((MAXTACK, TACKW), dtype=np.float32); full[:len(tacks_np)] = tacks_np
+                    tack_arr.assign(full); tcount.assign(np.array([len(tacks_np)], dtype=np.int32))
+                    tlen.fill_(1.0e9)                       # the threads close from where their ends are now
+                    woke = True
+                    print("pins and tacks: %d points pinned (%d on their way), %d tacks (%d to the avatar), thread %s m" % (
+                        len(pin_idx), int((np.linalg.norm(pin_tgt - pin_now, axis=1) > 1e-6).sum()) if len(pin_idx) else 0, len(tacks_np),
+                        int((tacks_np[:, 6] < 0).sum()) if len(tacks_np) else 0, sorted({round(float(x), 4) for x in tacks_np[:, 15]})[:6] if len(tacks_np) else []), flush=True)
+            pin_moving = bool(len(pin_idx)) and float(np.abs(pin_tgt - pin_now).max(initial=0.0)) > 1e-7
+            if woke or len(grab) or pin_moving:
                 still = 0
             if still >= RESTFRAMES:                         # nothing moves and nothing changed: leave the GPU alone
                 if until_rest:
@@ -1318,6 +1601,13 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False, frames=0, every=
                 time.sleep(0.01)
                 continue
             t0 = time.perf_counter()
+            if len(pin_idx):                                # pins: kinematic, on their way to their targets at MAXSTEP a frame
+                step = pin_tgt - pin_now
+                dist = np.linalg.norm(step, axis=1, keepdims=True)
+                pin_now = (pin_now + step * np.minimum(1.0, MAXSTEP / np.maximum(dist, 1e-9))).astype(np.float32)
+                P[pin_idx] = pin_now
+                if not len(grab):
+                    s0.particle_q.assign(P); s1.particle_q.assign(P)
             if len(grab):
                 step = target[hard] - pins
                 dist = np.linalg.norm(step, axis=1, keepdims=True)
@@ -1337,6 +1627,17 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False, frames=0, every=
                 gravity = gate == 0
                 model.set_gravity((0.0, cfg["gravity"] if gravity else 0.0, 0.0))
                 friction.fill_(1.0 if gravity else 0.0)     # and no friction: the closing seams slide the cloth over the body
+            if nw:
+                clock.assign(np.array([sim_time], dtype=np.float32))
+                if wind_t is not None:                      # keyed controllers: their rows at this time
+                    j = int(np.searchsorted(wind_t, sim_time, side="right"))
+                    if j <= 0 or j >= len(wind_t):
+                        rows_now = wind_k[0 if j <= 0 else -1]
+                    else:
+                        u = (sim_time - wind_t[j - 1]) / max(wind_t[j] - wind_t[j - 1], 1e-9)
+                        rows_now = wind_k[j - 1] * (1.0 - u) + wind_k[j] * u
+                    wind_arr.assign(rows_now.astype(np.float32))
+            sim_time += cfg["timestep"]
             wp.capture_launch(cap.graph)
             Q = s0.particle_q.numpy()
             ms = (time.perf_counter() - t0) * 1000
@@ -1349,6 +1650,7 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False, frames=0, every=
             pos[:] = P
             hdr[1], hdr[2], hdr[3], hdr[5], hdr[6], hdr[7], hdr[8], hdr[9] = frame, int(ms * 1000), cseq, int(edge.max() * 1000), 1, int(widest * 1e4), 0, sseq
             hdr[10] = state["resets"]
+            hdr[11], hdr[12], hdr[13], hdr[14] = kseq, int(tack_excess(P) * 1e4), len(pin_idx), len(tacks_np)
             hdr[0] += 1
             if trace and len(grab):
                 print("grab frame %d: %d points grabbed, %d kinematic, control %d" % (frame, len(grab), int(hard.sum()), cseq), flush=True)

@@ -68,6 +68,7 @@ import garment_fabric as gf
 import garment_trim_state as gts
 import garment_objtrim_state as gos
 import garment_zipper_state as gzs
+import garment_pin_state as gps
 import garment_layer
 
 NAME = garment_shape.STATE
@@ -77,7 +78,7 @@ EDGE_PICK = 0.02                                       # m in pattern space: how
 LINE3D = (("line3dtraceshape", "Trace as an Internal Shape", "shape"), ("line3dtracelines", "Trace as Internal Lines/Shapes", "lines"),
           ("line3dtoshape", "Convert to Internal Shape", False), ("line3dtohole", "Convert to Hole", True))
 LINES = (("free3d", (0.85, 0.85, 0.85), 4.0), ("pick3d", (0.2, 1.0, 1.0), 4.0), ("selected", (1.0, 0.95, 0.2), 2.0), ("moving", (0.2, 1.0, 1.0), 1.5), ("g0", gz.COLORS["0"], 3.0), ("g1", gz.COLORS["1"], 3.0),
-         ("g2", gz.COLORS["2"], 3.0), ("gp", gz.COLORS["p"], 3.0), ("gactive", gz.COLORS["active"], 5.0)) + gos.OBJ_LINES + gzs.ZIP_LINES
+         ("g2", gz.COLORS["2"], 3.0), ("gp", gz.COLORS["p"], 3.0), ("gactive", gz.COLORS["active"], 5.0)) + gos.OBJ_LINES + gzs.ZIP_LINES + gps.PIN_LINES
 KEYS = {"q": "select", "w": "move", "e": "rotate"}
 DISPLAY = (("showgarment", "Show Garment"), ("showavatar", "Show Avatar"), ("showpoints", "Show Arrangement Points"),
            ("showsewing", "Show Sewing Lines"), ("showstats", "Show Statistics")) + gts.SHOW3D + gos.SHOW3D + gzs.SHOW3D
@@ -96,7 +97,7 @@ SUPER = {"superover": "over", "superunder": "under", "superside": "side"}
 FOLD_DRAG = 0.5                                        # degrees of Fold Arrangement per pixel dragged up
 TAPE_DRAG = 0.05                                       # Seam Taping: a drag over less of the edge than this tapes all of it
 CLOTH_ITEMS = ("gizmobigger", "gizmosmaller", "gizmoreset", "pinchsym", "simulate", "properties", "sew3d", "editline3d") + tuple(k for k, _, _ in SAME) + tuple(k for k, _ in DISPLAY) \
-    + tuple(k for k, _ in EDIT3D) + tuple(k for k, _, _ in MODES3D) + tuple(k for k, _ in garment_layer.MENU3D)
+    + tuple(k for k, _ in EDIT3D) + tuple(k for k, _, _ in MODES3D) + tuple(k for k, _ in garment_layer.MENU3D) + gps.ITEMS
 HUD = {"title": "Garment Statistics", "icon": ICON, "rows": [{"id": k, "label": label} for k, label in garment_shape.STAT_ROWS]}
 BIGGER, SMALLER, RESET = ("+", "shift+=", "shift++", "plus", "numpad+", "kp+"), ("-", "minus", "numpad-", "kp-"), ("=", "equal")
 
@@ -110,7 +111,7 @@ def _lines(polys):
     return g
 
 
-class State(gts.Trim3D, gos.ObjTrim3D, gzs.Zipper3D):
+class State(gts.Trim3D, gos.ObjTrim3D, gzs.Zipper3D, gps.Pin3D):
     def __init__(self, state_name, scene_viewer):
         self.state_name, self.scene_viewer = state_name, scene_viewer
         self._trim3d_init()
@@ -122,6 +123,10 @@ class State(gts.Trim3D, gos.ObjTrim3D, gzs.Zipper3D):
         for key, color, width in LINES:
             d = hou.GeometryDrawable(scene_viewer, hou.drawableGeometryType.Line, "%s_%s" % (state_name, key), hou.Geometry())
             d.setParams({"color1": hou.Vector4(tuple(color) + (1.0,)), "line_width": width})
+            self.draw[key] = d
+        for key, color, radius in gps.PIN_POINTS:
+            d = hou.GeometryDrawable(scene_viewer, hou.drawableGeometryType.Point, "%s_%s" % (state_name, key), hou.Geometry())
+            d.setParams({"color1": hou.Vector4(tuple(color) + (1.0,)), "radius": radius})
             self.draw[key] = d
         d = hou.GeometryDrawable(scene_viewer, hou.drawableGeometryType.Point, state_name + "_pinch", hou.Geometry())
         d.setParams({"color1": hou.Vector4(1.0, 0.55, 0.1, 1.0), "radius": 4.0})
@@ -137,6 +142,7 @@ class State(gts.Trim3D, gos.ObjTrim3D, gzs.Zipper3D):
         self.tdrag = None                                  # Seam Taping: the edge pressed on (_edge3d) while dragging
         self.fdrag = None                                  # Fold Arrangement being dragged: {"sid", "y0", "angle", "pivot"}   # "sew" (3D Segment Sewing) / "line" (3D Edit Line), first edge, picked lines
         self.m3d = None                                    # M:N 3D Segment Sewing being made (Shift): {"sides": [[stretches], [..]], "side"}
+        self._pin3d_init()                                 # Select Mesh, pins, tacks, wind, fit probe (garment_pin_state)
 
     def _say(self, short, detail=None):
         self.scene_viewer.flashMessage(ICON, short, 4.0)
@@ -165,6 +171,10 @@ class State(gts.Trim3D, gos.ObjTrim3D, gzs.Zipper3D):
         else:
             self._say("Click a panel", "simulation off: click a panel (Shift: more), then drag the gizmo.  Q / W / E Select / Move / Rotate, "
                                        "+ / - / = gizmo size, Space: simulate, right mouse button: menu")
+        mode, hou.session._garment_shape_mode = getattr(hou.session, "_garment_shape_mode", None), None
+        if mode in gps.PIN_MODES:                          # entered from a button of Garment Sim's Garment Fit / Pins and Tacks / Wind
+            self.mode3d = None
+            self.set_mode3d(mode)
         self._update()
 
     def onExit(self, kwargs):
@@ -332,6 +342,10 @@ class State(gts.Trim3D, gos.ObjTrim3D, gzs.Zipper3D):
             self._say(next(label for _, m, label in gts.MODES3D if m == self.mode3d), gts.SAYS3D[self.mode3d])
             self._update()
             return
+        if self.mode3d in gps.PIN_MODES:                   # Select Mesh, pins, tacks, wind, fit probe (garment_pin_state)
+            self.pin_mode_said()
+            self._update()
+            return
         if self.mode3d in gzs.ZIP_MODES:                   # zippers (garment_zipper_state)
             self.zip_drag = None
             self._say("Zipper", "click a zipper, then drag its slider along it (unzip / zip; live while simulated); the Slider Gizmo turns the slider and puller")
@@ -374,6 +388,8 @@ class State(gts.Trim3D, gos.ObjTrim3D, gzs.Zipper3D):
             return self._obj3d_event(ev, reason)
         if self.mode3d in gzs.ZIP_MODES:
             return self._zip3d_event(ev, reason)
+        if self.mode3d in gps.PIN_MODES:
+            return self._pin3d_event(ev, reason)
         if self.mode3d == "fold" and self.fdrag is not None and reason in (R_.Active, R_.Changed):
             self.fold_drag(self._mouse(ev, self.fdrag["pivot"])[1] - self.fdrag["y0"], commit=reason == R_.Changed)
             return True
@@ -1004,6 +1020,7 @@ class State(gts.Trim3D, gos.ObjTrim3D, gzs.Zipper3D):
         shown["free3d"] = _lines(self._free3d()) if self.mode3d == "sew" else hou.Geometry()   # MD: the sewable edges bold
         self._obj_shown(shown)
         self._zip_shown(shown)
+        self._pin_shown(shown)
         for k, geo in shown.items():
             self.draw[k].setGeometry(geo)
         self.scene_viewer.curViewport().draw()
@@ -1012,6 +1029,8 @@ class State(gts.Trim3D, gos.ObjTrim3D, gzs.Zipper3D):
     def onKeyTransitEvent(self, kwargs):
         """M:N 3D Segment Sewing: letting Shift go ends the side picked with it."""
         dev = kwargs["ui_event"].device()
+        if self.pin_key_transit(dev):
+            return True
         if self.m3d is None or "shift" not in dev.keyString().lower() or not dev.isKeyUp():
             return False
         self.close3d()
@@ -1024,6 +1043,8 @@ class State(gts.Trim3D, gos.ObjTrim3D, gzs.Zipper3D):
         if self.mode3d in gos.OBJ_MODES and self.obj_key(key):
             return True
         if self.mode3d in gzs.ZIP_MODES and self.zip_key(key):
+            return True
+        if (self.mode3d in gps.PIN_MODES or self.tack_picked is not None or self.lt_picked is not None) and self.pin_key(key):
             return True
         if key == "n":
             self.set_mode3d("sew")
@@ -1137,6 +1158,7 @@ class State(gts.Trim3D, gos.ObjTrim3D, gzs.Zipper3D):
             put(item, "enable", bool(self.lines3d))
         for item, mode, _ in MODES3D:
             put(item, "value", self.mode3d == mode)
+        self.pin_menu_states(put)
         for item in ("bondshape3d", "foldarrange3d", "foldprops3d"):
             put(item, "enable", bool(self.lines3d))
         put("paste3d", "enable", bool(getattr(hou.session, "_garment_clipboard", None)))
@@ -1189,6 +1211,8 @@ class State(gts.Trim3D, gos.ObjTrim3D, gzs.Zipper3D):
                 self._say("Avatar Collision Thickness", said)
         elif item in dict(garment_layer.MENU3D):
             self.layer3d(item)
+        elif item in gps.ITEMS:
+            self.pin_menu3d(item)
         elif item in dict(AVATAR):
             try:
                 self._say(dict(AVATAR)[item], garment_shape.avatar_action(self.node, item))
@@ -1317,6 +1341,16 @@ def createViewerStateTemplate():
     for item, label in garment_layer.MENU3D:
         layer.addActionItem(item, label)
     menu.addMenu(layer)
+    pins = hou.ViewerStateMenu(NAME + "_pins", "Pins & Tacks")
+    for item, _, label in gps.MODES3D:
+        pins.addToggleItem(item, label, False)
+    pins.addSeparator()
+    for item, _, label in gps.TOOLS:
+        pins.addToggleItem(item, "Select Mesh: " + label, item == "selbox3d")
+    pins.addSeparator()
+    for item, label in gps.ACTIONS3D:
+        pins.addActionItem(item, label)
+    menu.addMenu(pins)
     menu.addSeparator()
     menu.addActionItem("properties", "Properties...")
     same = hou.ViewerStateMenu(NAME + "_same", "Select All with Same Property")

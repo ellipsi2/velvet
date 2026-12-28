@@ -271,6 +271,15 @@ for (int p = 0; p < nprimitives(1); p++) {
 if (inside) removeprim(0, @primnum, 1);
 '''
 
+# Garment Fit (garment_fit): each point's signed distance to the body (input 1, triangles with outward faces) and the
+# body's normal there, for Pressure Points
+VEX_FIT_BODY = '''
+int pr; vector uv;
+float d = xyzdist(1, @P, pr, uv);
+vector n = prim_normal(1, pr, uv);
+f@bodydist = dot(@P - primuv(1, "P", pr, uv), n) < 0 ? -d : d;
+v@bodyn = n;
+'''
 VEX_TRIANGLES = '''
 // per triangle: its three point numbers, for garment_shape._gather
 int vt[] = primvertices(0, @primnum);
@@ -410,10 +419,34 @@ def _build_avatar(geo):
     fbx = sub.createNode("file", "avatar_file"); fbx.parm("file").set('`chs("../fbx")`')
     cut = sub.createNode("blast", "skin_parts"); cut.setInput(0, fbx)
     cut.parm("group").set('`chs("../skinparts")`'); cut.parm("grouptype").set("prims"); cut.parm("negate").set(1)
-    moved = sub.createNode("xform", "skin_move"); moved.setInput(0, cut)      # Avatar Translate (Move to Ground / Center)
-    skin = _wrangle(sub, "skin", moved, "primitive", 's@collider = opfullpath("..");')   # one collider per avatar (Garment Sim's fourth input)
     skel = sub.createNode("kinefx::fbxcharacterimport", "skeleton"); skel.parm("fbxfile").set('`chs("../fbx")`')
-    skmove = sub.createNode("xform", "skeleton_move"); skmove.setInput(0, skel, 1)
+    # Adjust Avatar Joints (garment_joints): the rest skeleton posed by the Joint Offsets, the character's skin (its
+    # boneCapture) deformed by it (bonedeform), and each point of the file's skin moved as the character's point at
+    # the same rest place (the character import has the file's points, and some more at the origin); with no offset
+    # the file's skin as it is
+    pose = sub.createNode("python", "joint_pose"); pose.setInput(0, skel, 1)
+    pose.parm("python").set("import garment_joints\ngarment_joints.cook_pose(hou.pwd())\n")
+    ccut = sub.createNode("blast", "character_skin"); ccut.setInput(0, skel, 0)
+    ccut.parm("group").set('`chs("../skinparts")`'); ccut.parm("grouptype").set("prims"); ccut.parm("negate").set(1)
+    deform = sub.createNode("bonedeform", "skin_deform"); deform.setInput(0, ccut); deform.setInput(1, skel, 1); deform.setInput(2, pose)
+    follow = _wrangle(sub, "skin_pose", cut, "point", "int pt = nearpoint(1, @P);\nif (pt >= 0) @P = point(2, \"P\", pt);", inputs=(ccut, deform))
+    posed = sub.createNode("switch", "joints_on"); posed.setInput(0, cut); posed.setInput(1, follow)
+    posed.parm("input").setExpression("__import__('garment_joints').has_offsets(hou.pwd().parent())", hou.exprLanguage.Python)
+    # Close Skin Holes: the wide open borders of the skin parts (garment_arrange.HOLE_BIG: a face without the back of the
+    # skull) filled after the pose by smooth grid patches tangent to the skin around them (an odd loop by triangles).
+    # The small ones (eyes, mouth, a neck's end inside the head) stay open: their patches would face into the head or
+    # bulge out through the skin next to them (research/garment_probes/zw_polyfill_probe.py, zw_inside_probe.py)
+    holes = sub.createNode("python", "skin_hole_group"); holes.setInput(0, posed)
+    holes.parm("python").set("import garment_arrange\ngarment_arrange.cook_hole_group(hou.pwd())\n")
+    fill = sub.createNode("polyfill", "skin_holes"); fill.setInput(0, holes); fill.parm("group").set("skin_holes_big")
+    fill.parm("fillmode").set("gridquads"); fill.parm("smoothtoggle").set(1); fill.parm("tangentstrength").set(0.4)
+    fill2 = sub.createNode("polyfill", "skin_holes_odd"); fill2.setInput(0, fill); fill2.parm("fillmode").set("tris")
+    fill2.parm("group").set("skin_holes_big")
+    closed = sub.createNode("switch", "holes_on"); closed.setInput(0, posed); closed.setInput(1, fill2)
+    closed.parm("input").setExpression('ch("../closeholes")')
+    moved = sub.createNode("xform", "skin_move"); moved.setInput(0, closed)   # Avatar Translate (Move to Ground / Center)
+    skin = _wrangle(sub, "skin", moved, "primitive", 's@collider = opfullpath("..");')   # one collider per avatar (Garment Sim's fourth input)
+    skmove = sub.createNode("xform", "skeleton_move"); skmove.setInput(0, pose)
     for x in (moved, skmove):
         for k, c in enumerate("xyz"):
             x.parm("t" + c).setExpression('ch("../avatart%s")' % c)
@@ -424,6 +457,8 @@ def _build_avatar(geo):
     tskin = _wrangle(sub, "tape_skin", tdiv, "primitive", VEX_TRIANGLES)
     tapes = sub.createNode("python", "tapes"); tapes.setInput(0, tskin)             # output 3: the tape measures (garment_measure)
     tapes.parm("python").set("import garment_measure\ngarment_measure.cook_tapes(hou.pwd())\n")
+    jshow = sub.createNode("python", "joints_show"); jshow.setInput(0, sk)            # output 3: the joints (Show Joints)
+    jshow.parm("python").set("import garment_joints\ngarment_joints.cook_show(hou.pwd())\n")
     ptg = hou.ParmTemplateGroup()
     ptg.append(hou.StringParmTemplate("fbx", "FBX File", 1, string_type=hou.stringParmType.FileReference,
                                       file_type=hou.fileType.Geometry, help="The avatar: an FBX with its mesh and skeleton (VRChat avatars: Unity humanoid joint names)."))
@@ -434,6 +469,8 @@ def _build_avatar(geo):
                               "return [x for n in names for x in ('@name=' + n, n)]",
         item_generator_script_language=hou.scriptLanguage.Python,
         help="The parts of the FBX the cloth collides with, as a primitive group (@name=Body_base @name=Body). Leave out the clothes, hair and accessories the avatar wears. Empty: the whole mesh."))
+    ptg.append(hou.ToggleParmTemplate("closeholes", "Close Skin Holes", default_value=False,
+                                      help="Fills the wide open borders of the skin parts (10 cm or more; smooth patches tangent to the skin around them), so cloth cannot fall inside the body through them: a head that is a face without the back of the skull (the hair covers it)."))
     ptg.append(hou.FloatParmTemplate("avatart", "Avatar Translate", 3, default_value=(0.0, 0.0, 0.0),
                                      help="Moves the avatar (skin, skeleton, volumes and arrangement points): Move Avatar to Ground / Center and Reset Avatar Transform of the 3D tool's avatar menu set it."))
     ptg.append(hou.ButtonParmTemplate(
@@ -487,8 +524,25 @@ def _build_avatar(geo):
         help="Every arrangement point with a left side word in its name (_L, _l, Left) makes or updates its partner of the other side: the mirror image (angle negated) on the volume of the other side."))
     ptg.append(hou.ToggleParmTemplate("showtapes", "Show Tape Measures", default_value=True,
                                       help="The avatar's tape measures (the third output; MD: Show/Hide All Tape Measure). In the viewport (this node's state): Basic / Surface Circumference, Basic / Surface / Straight Tape and Height in the right mouse button menu."))
+    jf = hou.FolderParmTemplate("jointsfolder", "Avatar Joints", folder_type=hou.folderType.Simple)
+    jf.addParmTemplate(hou.ToggleParmTemplate("showjoints", "Show Joints", default_value=False, join_with_next=True,
+                                              help="The skeleton's joints as spheres of Joint Size (the fourth output, drawn in the garment view; MD: Adjust Avatar Joints, Show Joints)."))
+    jf.addParmTemplate(hou.FloatParmTemplate("jointsize", "Joint Size", 1, default_value=(0.02,), min=0.002, max=0.1,
+                                             help="Diameter (metres) of the joint spheres."))
+    jf.addParmTemplate(hou.StringParmTemplate("jointsearch", "Find Joint", 1, default_value=("",),
+                                              help="Part of a joint's name (or a pattern with * ?): the Joint menus of the offsets list only the joints that match."))
+    jrows = hou.FolderParmTemplate("joints", "Joint Offsets", folder_type=hou.folderType.MultiparmBlock)
+    jrows.addParmTemplate(hou.StringParmTemplate("jname#", "Joint", 1, menu_type=hou.menuType.StringReplace,
+                                                 item_generator_script="import garment_joints\nn = kwargs['node']\nreturn [x for j in garment_joints.find_joints(n, n.evalParm('jointsearch') or '*') for x in (j, j)]",
+                                                 item_generator_script_language=hou.scriptLanguage.Python, help="The joint (its name in the FBX skeleton)."))
+    jrows.addParmTemplate(hou.FloatParmTemplate("jt#", "Translate", 3, default_value=(0.0, 0.0, 0.0), min=-0.2, max=0.2,
+                                                help="Moves the joint (metres, in its parent joint's frame); its children go with it."))
+    jrows.addParmTemplate(hou.FloatParmTemplate("jr#", "Rotate", 3, default_value=(0.0, 0.0, 0.0), min=-180.0, max=180.0,
+                                                help="Turns the joint about its own axes (degrees, X then Y then Z); its children go with it. The skin follows by the FBX's skin weights, and so do the pins and tacks on the avatar."))
+    jf.addParmTemplate(jrows)
+    ptg.append(jf)
     ptg.append(hou.StringParmTemplate("tapes", "Tape Measures", 1, is_hidden=True))   # garment_measure (json)
-    _finish(sub, [skin, guide, tapes], "garment_avatar", "Garment Avatar", ptg, state="garment_avatar_edit", messages="guide", inputs=0, min_inputs=0)   # houdini/viewer_states/garment_avatar_edit.py
+    _finish(sub, [skin, guide, tapes, jshow], "garment_avatar", "Garment Avatar", ptg, state="garment_avatar_edit", messages="guide", inputs=0, min_inputs=0)   # houdini/viewer_states/garment_avatar_edit.py
 
 
 def _build_arrange(geo):
@@ -758,7 +812,9 @@ def build_hdas():
     ins = sub.indirectInputs()
     garments = sub.createNode("python", "garments"); garments.setInput(0, ins[0]); garments.setInput(1, ins[2])   # the third input's garments in one model
     garments.parm("python").set("import garment_layer\ngarment_layer.cook_garments(hou.pwd())\n")
-    tri = _wrangle(sub, "cloth_triangles", garments, "primitive", VEX_TRIANGLES)   # unwelded panels: 'pattern' stays on the points
+    subd = sub.createNode("python", "subdivide"); subd.setInput(0, garments)   # Select Mesh > Subdivide (garment_pin.cook_subdivide)
+    subd.parm("python").set("import garment_pin\ngarment_pin.cook_subdivide(hou.pwd())\n")
+    tri = _wrangle(sub, "cloth_triangles", subd, "primitive", VEX_TRIANGLES)   # unwelded panels: 'pattern' stays on the points
     div = sub.createNode("divide", "body_triangulate"); div.setInput(0, ins[1])
     body = _wrangle(sub, "body_triangles", div, "primitive", VEX_TRIANGLES)
     pin = sub.createNode("python", "props_in"); pin.setInput(0, ins[3])   # the fourth input: other avatars and props (may be empty)
@@ -775,6 +831,15 @@ def build_hdas():
     trim.parm("python").set("import garment_trim\ngarment_trim.cook3d(hou.pwd())\n")
     meas = sub.createNode("python", "measure_3d"); meas.setInput(0, py)   # output 2: 3D garment measures on the cloth
     meas.parm("python").set("import garment_measure\ngarment_measure.cook_measures(hou.pwd())\n")
+    # Garment Fit (garment_fit): the signed distance to the skin and its normal for the pressure, then the maps or Show
+    # 3D Color as Cd; output 0 is the solver's shape as it is while neither is on
+    fbody = _wrangle(sub, "fit_body", py, "point", VEX_FIT_BODY, inputs=(body,))
+    fmap = sub.createNode("python", "fit_map"); fmap.setInput(0, fbody)
+    fmap.parm("python").set("import garment_fit\ngarment_fit.cook(hou.pwd())\n")
+    fout = sub.createNode("switch", "fit_on"); fout.setInput(0, py); fout.setInput(1, fmap)
+    fout.parm("input").setExpression('ch("../fitmap") != 0 || ch("../show3dcolor") != 0')
+    wind = sub.createNode("python", "wind_view")                   # output 3: the Wind Controllers as arrows
+    wind.parm("python").set("import garment_wind\ngarment_wind.cook_view(hou.pwd())\n")
     ptg = hou.ParmTemplateGroup()
     ptg.append(hou.ButtonParmTemplate(
         "simulate", "Simulate", script_callback="import garment_shape; garment_shape.start(kwargs['node'])",
@@ -971,6 +1036,8 @@ def build_hdas():
                                ("bucklingratio", "Buckling Ratio", 0.0, 100.0), ("bucklingstiffness", "Buckling Stiffness", 0.0, 100.0)):
         rows.addParmTemplate(hou.FloatParmTemplate("f%s#" % ("friction" if key == "fabricfriction" else key), label, 1, default_value=(D[key],), min=lo, max=hi,
                                                    help="As the Default Fabric folder's %s, for the panels of this fabric." % label))
+    rows.addParmTemplate(hou.FloatParmTemplate("fstrainlimit#", "Strain Limit", 1, default_value=(0.0,), min=0.0, max=100.0,
+                                               help="Garment Fit > Strain Limit Per Fabric: this fabric's limit (%); 0: the global one."))
     flist.addParmTemplate(hou.ButtonParmTemplate(
         "deleteunused", "Delete Unused Fabrics", script_callback="import garment_fabric; garment_fabric.delete_unused(kwargs['node'])",
         script_callback_language=hou.scriptLanguage.Python, help="Deletes every fabric of the list that no panel uses (MD: Fabric List, Delete Unused)."))
@@ -996,17 +1063,81 @@ def build_hdas():
                                                 help="The zippers on the garment: tapes, teeth, sliders, pullers, stoppers (the second output; the 3D tool's Edit 3D > Zipper). Hidden ones still act in the simulation."))
     disp.addParmTemplate(hou.ToggleParmTemplate("showmeasures", "Show Garment Measures", default_value=True,
                                                 help="The 3D garment measures (the third output, drawn in the garment view; the 3D tool's Edit 3D > Garment Measure). Their lengths follow the simulated cloth."))
+    disp.addParmTemplate(hou.ToggleParmTemplate("show3dcolor", "Show 3D Color", default_value=False,
+                                                help="Colours the garment by its simulation state (when no Fit Map is shown): Freeze blue, Solidify purple, Strengthen orange, Subdivide cyan, a layer above 0 light blue, Deactivate grey (MD: Show/Hide 3D Color)."))
     disp.addParmTemplate(hou.StringParmTemplate("surface3d", "3D Surface", 1, default_value=("solid",), menu_items=("solid", "wireframe", "translucent"),
                                                 menu_labels=("Solid", "Wireframe", "Translucent"),
                                                 help="How the garment is drawn in the garment view: shaded, its triangle edges, or see-through."))
     ptg.append(disp)
+    fit = hou.FolderParmTemplate("garmentfit", "Garment Fit", folder_type=hou.folderType.Simple)
+    fit.addParmTemplate(hou.IntParmTemplate("fitmap", "Fit Map", 1, default_value=(0,), menu_items=("off", "strain", "stress", "fit", "pressure"),
+                                            menu_labels=("Off", "Strain Map", "Stress Map", "Fit Map", "Pressure Points"),
+                                            help="Colours the garment (and writes point attributes strain %, straindir, tension N/m, stress kPa, fit, pressure kPa) from each triangle's 3D shape against its pattern. "
+                                                 "Strain: the larger principal stretch. Stress: the fabric's stretch stiffness along it over the cloth's thickness. Fit: Comfortable / Tight / Can't Wear against the Strain Limit. Pressure Points: how hard the cloth presses on the skin."))
+    fit.addParmTemplate(hou.StringParmTemplate("fitunit", "Unit", 1, default_value=("kpa",), menu_items=("kpa", "gfcm2", "mmhg"), menu_labels=("kPa", "gf/cm²", "mmHg"),
+                                               help="Unit of the Stress Map and Pressure Points (Garment Fit Properties)."))
+    fit.addParmTemplate(hou.ToggleParmTemplate("fitauto", "Range from Garment", default_value=True,
+                                                help="The colours span the garment's own minimum to maximum; off: Range."))
+    fit.addParmTemplate(hou.FloatParmTemplate("fitrange", "Range", 2, default_value=(0.0, 20.0), disable_when="{ fitauto == 1 }",
+                                              help="Minimum and maximum of the colour scale (% for strain, the Unit for stress and pressure)."))
+    fit.addParmTemplate(hou.IntParmTemplate("fitdisplay", "Display", 1, default_value=(0,), menu_items=("gradient", "bands"), menu_labels=("Gradient", "Bands"), join_with_next=True,
+                                            help="A smooth colour scale, or Bands steps."))
+    fit.addParmTemplate(hou.IntParmTemplate("fitbands", "Bands", 1, default_value=(8,), min=2, max=32, disable_when="{ fitdisplay == 0 }"))
+    fit.addParmTemplate(hou.IntParmTemplate("fitshade", "Shading", 1, default_value=(0,), menu_items=("mesh", "face"), menu_labels=("Mesh", "Face"),
+                                            help="Mesh: the colours blend over the cloth from point to point. Face: each triangle in one colour, of its points' mean value."))
+    fit.addParmTemplate(hou.IntParmTemplate("strainlimitmode", "Strain Limit", 1, default_value=(0,), menu_items=("global", "fabric"), menu_labels=("Global", "Per Fabric"), join_with_next=True,
+                                            help="Global: one limit for the whole garment. Per Fabric: each fabric's own (Fabric List > Strain Limit; 0 there: the global one)."))
+    fit.addParmTemplate(hou.FloatParmTemplate("strainlimit", "Limit %", 1, default_value=(15.0,), min=1.0, max=100.0,
+                                              help="Strain (%) from which the Fit Map says Can't Wear."))
+    fit.addParmTemplate(hou.FloatParmTemplate("tightratio", "Tight Ratio", 1, default_value=(0.5,), min=0.05, max=0.95,
+                                              help="Tight from this part of the Strain Limit on; below it Comfortable."))
+    fit.addParmTemplate(hou.ButtonParmTemplate("fitprobe", "Probe in Viewport", script_callback="import garment_shape; garment_shape.shape(kwargs['node'], simulate=False, mode='fit')",
+                                               script_callback_language=hou.scriptLanguage.Python,
+                                               help="The 3D tool's Fit mode: the point under the pointer shows its strain direction, stretch %, tension and stress in the Unit, pressure and fit."))
+    ptg.append(fit)
+    pins = hou.FolderParmTemplate("pinsfolder", "Pins and Tacks", folder_type=hou.folderType.Simple)
+    pins.addParmTemplate(hou.FloatParmTemplate("tacklength", "Tack Length", 1, default_value=(0.0,), min=0.0, max=0.2,
+                                               help="Thread length (metres) of a new tack or line tack: its two ends are held within this distance (MD: Tack, Thread Length)."))
+    pins.addParmTemplate(hou.ButtonParmTemplate("deleteallpins", "Delete All Pins", script_callback="import garment_pin; garment_pin.delete_pins(kwargs['node'])",
+                                                script_callback_language=hou.scriptLanguage.Python, join_with_next=True,
+                                                help="Every pin goes; the points fall free at once (MD: Delete All Pins)."))
+    pins.addParmTemplate(hou.ButtonParmTemplate("deletealltacks", "Delete All Tacks", script_callback="import garment_pin; garment_pin.delete_tacks(kwargs['node']); garment_pin.delete_line_tacks(kwargs['node'])",
+                                                script_callback_language=hou.scriptLanguage.Python, join_with_next=True,
+                                                help="Every tack and line tack goes."))
+    pins.addParmTemplate(hou.ButtonParmTemplate("clearsubdiv", "Remove Subdivide", script_callback="import garment_pin; garment_pin.clear_subdivide(kwargs['node'])",
+                                                script_callback_language=hou.scriptLanguage.Python,
+                                                help="The garment is meshed as Garment Mesh makes it again (Select Mesh > Subdivide undone)."))
+    pins.addParmTemplate(hou.ButtonParmTemplate("pinmode", "Select Mesh / Pin in Viewport", script_callback="import garment_shape; garment_shape.shape(kwargs['node'], simulate=False, mode='selmesh')",
+                                                script_callback_language=hou.scriptLanguage.Python,
+                                                help="The 3D tool's Select Mesh: Box (drag), Lasso (Alt+drag), Brush (B); Shift adds, Ctrl takes away; a double click takes a segment, internal line or panel. "
+                                                     "W + click pins or unpins a point. Right mouse button: Pin, Partial Freeze / Solidify, Subdivide, Tack, Line Tack, Attach Pin to Avatar..."))
+    ptg.append(pins)
+    winds = hou.FolderParmTemplate("windfolder", "Wind", folder_type=hou.folderType.Simple)
+    wrows = hou.FolderParmTemplate("winds", "Wind Controllers", folder_type=hou.folderType.MultiparmBlock)
+    wrows.addParmTemplate(hou.ToggleParmTemplate("wactive#", "Active", default_value=True, join_with_next=True))
+    wrows.addParmTemplate(hou.StringParmTemplate("wtype#", "Type", 1, default_value=("planar",), menu_items=("planar", "spherical"), menu_labels=("Planar", "Spherical"),
+                                                 help="Planar: blows along Direction from the plane through Position (nothing behind it). Spherical: blows away from Position."))
+    wrows.addParmTemplate(hou.FloatParmTemplate("wpos#", "Position", 3, default_value=(0.0, 1.0, 1.0)))
+    wrows.addParmTemplate(hou.FloatParmTemplate("wdir#", "Direction", 3, default_value=(0.0, 0.0, -1.0), disable_when='{ wtype# == "spherical" }'))
+    wrows.addParmTemplate(hou.FloatParmTemplate("wstrength#", "Strength", 1, default_value=(5.0,), min=0.0, max=30.0, help="Speed of the air (m/s)."))
+    wrows.addParmTemplate(hou.FloatParmTemplate("wdecay#", "Decay", 1, default_value=(0.0,), min=0.0, max=10.0, disable_when="{ winfinite# == 1 }",
+                                                help="The strength falls as exp(-decay x distance) from the plane / position (1/m)."))
+    wrows.addParmTemplate(hou.ToggleParmTemplate("winfinite#", "Infinite", default_value=True, help="No falloff: the same strength everywhere (in front of the plane for Planar too)."))
+    wrows.addParmTemplate(hou.FloatParmTemplate("wfreq#", "Frequency", 1, default_value=(0.0,), min=0.0, max=5.0, help="The strength pulses as 0.5 + 0.5 cos(2 pi f t) (Hz; 0 steady)."))
+    wrows.addParmTemplate(hou.FloatParmTemplate("wturb#", "Turbulence", 1, default_value=(0.0,), min=0.0, max=2.0, help="Curl noise added to the air, as a part of the strength."))
+    winds.addParmTemplate(wrows)
+    winds.addParmTemplate(hou.ButtonParmTemplate("windmode", "Wind in Viewport", script_callback="import garment_shape; garment_shape.shape(kwargs['node'], simulate=False, mode='wind')",
+                                                 script_callback_language=hou.scriptLanguage.Python,
+                                                 help="The 3D tool's Wind mode: click an arrow, then drag the gizmo to move the controller or turn its direction. Right mouse button: Add / Delete Wind Controller."))
+    ptg.append(winds)
     ptg.append(hou.IntParmTemplate("seq", "Solver Frame", 1, is_hidden=True))
     ptg.append(hou.DataParmTemplate("shape_kept", "Kept Shape", 1, is_hidden=True))
     ptg.append(hou.StringParmTemplate("objtrims", "OBJ Trims", 1, is_hidden=True))           # garment_objtrim (json)
     ptg.append(hou.StringParmTemplate("measures3d", "Garment Measures", 1, is_hidden=True))  # garment_measure (json)
     ptg.append(hou.StringParmTemplate("zippers", "Zippers", 1, is_hidden=True))              # garment_zipper (json)
     ptg.append(hou.StringParmTemplate("solidshapes", "Solidified Shapes", 1, is_hidden=True))  # garment_layer: the captured Solidify shapes (json)
-    _finish(sub, [py, trim, meas], "garment_sim", "Garment Sim", ptg, state="garment_shape_drag", messages="from_solver", inputs=4)   # houdini/viewer_states/garment_shape_drag.py
+    ptg.append(hou.StringParmTemplate("pins", "Pins and Tacks", 1, is_hidden=True))  # garment_pin: pins, tacks, line tacks, partial states, subdivide (json)
+    _finish(sub, [fout, trim, meas, wind], "garment_sim", "Garment Sim", ptg, state="garment_shape_drag", messages="from_solver", inputs=4)   # houdini/viewer_states/garment_shape_drag.py
 
     _build_avatar(geo)
     _build_arrange(geo)
@@ -1223,9 +1354,15 @@ def add_view(shape, out, body, avatar=None):
     parts.append(trim)
     meas = net.createNode("null", "MEASURE"); meas.setInput(0, shape, 2)   # 3D garment measures (Garment Sim's output 2)
     parts.append(meas)
+    wind = net.createNode("null", "WIND"); wind.setInput(0, shape, 3)   # the Wind Controllers' arrows (Garment Sim's output 3)
+    parts.append(wind)
     if avatar is not None and avatar.type().name() == "garment_avatar":
         tapes = net.createNode("null", "TAPES"); tapes.setInput(0, avatar, 2)   # the avatar's tape measures (Garment Avatar's output 2)
         parts.append(tapes)
+        jball = net.createNode("sphere", "view_joint_sphere")   # Show Joints (Garment Avatar's output 3: joints with pscale)
+        jball.parm("type").set("polymesh"); jball.parm("rows").set(6); jball.parm("cols").set(8)
+        joints = net.createNode("copytopoints::2.0", "JOINTS"); joints.setInput(0, jball); joints.setInput(1, avatar, 3)
+        parts.append(joints)
     view = net.createNode("merge", "VIEW")
     for i, n in enumerate(parts):
         view.setInput(i, n)
@@ -1561,6 +1698,151 @@ def _skirt_sim(shape, placed, body, zid):
             placed.parmTuple("shift%d" % i).set((0.0, round(want - pts[point][1], 4)))
 
 
+# The hoodie and pants of ladder stage 4 (plan 3.4) for the same avatar, in one solver: pants on Layer 0 (two fronts,
+# two backs, wrapped round the legs on the thigh arrangement points; centre front, centre back, side and inseam seams;
+# an elastic along the waist) and a hoodie on Layer 1 over them (the T-shirt's body, flared and longer at the hem, its
+# sleeves, a two-panel hood sewn over the head and to the necklines, a kangaroo pocket on Layer 2 sewn to an internal
+# shape of the front, and a tack of the hoodie's front to the pants' waist).  Pants outlines are given in the avatar's
+# x (left side, x > 0) and y (m): a front lies on the pattern as it is seen from the front, a back mirrored (the
+# back's pattern +x runs to the avatar's right).  Sizes from Shinano's skin slices (research/garment_probes/
+# zw_slices_probe.out): waist (y 0.86) about 0.47 m round, hips (y 0.72) 0.66 m, a leg 0.24 m at y 0.40; the hip
+# joints' arrangement points at x +-0.065.  The hood's halves are wrapped round the neck volume beside the head
+# (Neck_Left/Right_Hood: Neck_Left/Right 5.5 cm out), on Garment Avatar's Close Skin Holes (the head mesh has no
+# back of the skull); hood_shift's height puts the hood's neck edge just above the shoulders: 3 mm higher (0.15) a
+# pinch at the shoulder seam's end went through itself as the seams closed, 3 mm lower it starts in the skin
+# (research/garment_probes/zw_hoodie_probe.py).
+HP = {"cf": 0.045, "cb": 0.05, "waist_y": 0.86, "elastic": 90.0, "tack": 0.02, "hood_offset": 0.055, "hood_shift": (0.06, 0.1475), "hoodie_offset": 0.06,
+      "pocket": ((0.10, 0.04), (0.30, 0.16))}
+HP_PANTS_F = lambda c: [(0.015, 0.16), (0.175, 0.16), (0.205, 0.45, 1), (0.235, 0.70, 1), (0.17, 0.86), (c, 0.86), (c, 0.70, 1), (c - 0.012, 0.635, 1),
+                        (0.005, 0.60), (0.012, 0.40, 1)]
+HP_PANTS_B = lambda c: [(0.015, 0.16), (0.185, 0.16), (0.215, 0.45, 1), (0.245, 0.70, 1), (0.175, 0.86), (c, 0.86), (c, 0.68, 1), (c - 0.02, 0.61, 1),
+                        (0.0, 0.58), (0.012, 0.40, 1)]
+HP_HOOD = [(0, 0), (0.17, 0), (0.24, 0.13, 1), (0.235, 0.30, 1), (0.12, 0.38, 1), (0, 0.35)]
+# pattern-space offsets of the panels (the 2D layout) and the pattern point (before the offset) that goes on each
+# panel's arrangement point
+HP_LAYOUT = {"pants_lf": ((0.0, 0.0), (0.065, 0.554)), "pants_rf": ((0.55, 0.0), (-0.065, 0.554)),
+             "pants_lb": ((0.85, 0.0), (-0.065, 0.563)), "pants_rb": ((0.9, 0.0), (0.065, 0.563)),
+             "hoodie_front": ((0.0, 1.0), None), "hoodie_back": ((0.5, 1.0), None), "sleeve_l": ((1.0, 1.0), None), "sleeve_r": ((1.3, 1.0), None),
+             "hood_l": ((1.6, 1.0), None), "hood_r": ((2.1, 1.0), None)}
+
+
+def _hp_mirror(pts):
+    return [(-p[0],) + tuple(p[1:]) for p in pts]
+
+
+def _hp_moved(name, pts):
+    (dx, dy), _ = HP_LAYOUT[name]
+    return [(p[0] + dx, p[1] + dy) + tuple(p[2:]) for p in pts]
+
+
+def _hp_at(name, q):
+    """Pattern position of q (a panel's own coordinates, before its layout offset)."""
+    (dx, dy), _ = HP_LAYOUT[name]
+    return (q[0] + dx, q[1] + dy)
+
+
+def _hoodie_pants():
+    """The hoodie and pants (HP): panels, then _hoodie_pants_finish."""
+    C = 1
+
+    def body(neck):
+        return [(-0.02, 0), (0.42, 0), (0.4, 0.27), (0.345, 0.3, C), (0.34, 0.36), (0.27, 0.38), (0.2, neck, C),
+                (0.13, 0.38), (0.06, 0.36), (0.055, 0.3, C), (0, 0.27)]
+    sleeve = [(0, 0), (0.22, 0), (0.22, 0.1), (0.175, 0.145, C), (0.11, 0.16), (0.045, 0.145, C), (0, 0.1)]
+    F, B = HP_PANTS_F(HP["cf"]), HP_PANTS_B(HP["cb"])
+    shapes = {"pants_lf": F, "pants_rf": _hp_mirror(F), "pants_lb": _hp_mirror(B), "pants_rb": B,
+              "hoodie_front": body(0.31), "hoodie_back": body(0.36), "sleeve_l": sleeve, "sleeve_r": sleeve,
+              "hood_l": HP_HOOD, "hood_r": _hp_mirror(HP_HOOD)}
+    return {"panels": [(n, _hp_moved(n, shapes[n])) for n in HP_LAYOUT], "seams": [], "finish": _hoodie_pants_finish, "sim": {"selfcollide": 1},
+            "avatar": {"closeholes": 1}}
+
+
+def _hoodie_pants_finish(node):
+    """The hoodie and pants' seams, elastic, pocket and layers on Garment Pattern `node` (_hoodie_pants).  -> {"seams",
+    "points", "arrange", "sim": _hoodie_pants_sim}."""
+    import garment_internal as gi
+    import garment_layer as gly
+    import garment_pleats
+    gp_ = garment_pattern_mod()
+    panels, nextid = gp_.load(node)
+    P = {p["name"]: p for p in panels}
+    e = lambda name, q: _edge_near(P[name], _hp_at(name, q))
+    rows = []
+    # pants: centre front / back (the mirrored panels' q mirrored too), sides, inseams
+    cf, cb = HP["cf"], HP["cb"]
+    for side, front, back, s in (("l", "pants_lf", "pants_lb", 1), ("r", "pants_rf", "pants_rb", -1)):
+        rows.append((e(front, (s * 0.22, 0.60)), e(back, (-s * 0.23, 0.60)), 1, front, back))           # side seam
+        rows.append((e(front, (s * 0.012, 0.40)), e(back, (-s * 0.012, 0.40)), 1, front, back))         # inseam
+    rows.append((e("pants_lf", (cf, 0.78)), e("pants_rf", (-cf, 0.78)), 1, "pants_lf", "pants_rf"))     # centre front
+    rows.append((e("pants_lb", (-cb, 0.78)), e("pants_rb", (cb, 0.78)), 1, "pants_lb", "pants_rb"))     # centre back
+    # the hoodie's body and sleeves (as the T-shirt), the front's +x to the avatar's left, the back's to its right
+    for a, qa, b, qb in (("hoodie_front", (0.41, 0.13), "hoodie_back", (-0.01, 0.13)), ("hoodie_front", (-0.01, 0.13), "hoodie_back", (0.41, 0.13)),
+                         ("hoodie_front", (0.305, 0.37), "hoodie_back", (0.095, 0.37)), ("hoodie_front", (0.095, 0.37), "hoodie_back", (0.305, 0.37)),
+                         ("hoodie_front", (0.35, 0.3), "sleeve_l", (0.05, 0.14)), ("hoodie_back", (0.05, 0.3), "sleeve_l", (0.16, 0.14)),
+                         ("hoodie_front", (0.05, 0.3), "sleeve_r", (0.16, 0.14)), ("hoodie_back", (0.35, 0.3), "sleeve_r", (0.05, 0.14)),
+                         ("sleeve_l", (0.22, 0.05), "sleeve_l", (0.0, 0.05)), ("sleeve_r", (0.22, 0.05), "sleeve_r", (0.0, 0.05))):
+        rows.append((e(a, qa), e(b, qb), 1, a, b))
+    # the hood: its two halves sewn over the head (top and back), each half's neck to half of the front's and the
+    # back's necklines (by stretches, in proportion to their lengths: the hood meets the shoulder seams)
+    rows.append((e("hood_l", (0.235, 0.22)), e("hood_r", (-0.235, 0.22)), 1, "hood_l", "hood_r"))
+    necks = {}
+    for name, cq, q in (("hoodie_front", (0.2, 0.31), (0.25, 0.36)), ("hoodie_back", (0.2, 0.36), (0.25, 0.37))):
+        ne = e(name, q)
+        tc = _t_near(P[name], ne, _hp_at(name, cq))
+        ln = gp_.edge_length(P[name], gp_.run_of(P[name], ne))
+        necks[name] = (ne, tc, ln)
+    fe, ftc, fl = necks["hoodie_front"]
+    be, btc, bl = necks["hoodie_back"]
+    lf, lb = fl * ftc, bl * (1 - btc)                      # the left halves: front t 0..tc (from the left shoulder), back tc..1
+    rf, rb = fl * (1 - ftc), bl * btc
+    hl, hr = e("hood_l", (0.08, 0.0)), e("hood_r", (-0.08, 0.0))
+    tl, tr = lf / (lf + lb), rb / (rf + rb)
+    rows += [(hl, fe, 1, "hood_l", "hoodie_front", (0.0, tl), (0.0, ftc)), (hl, be, 1, "hood_l", "hoodie_back", (tl, 1.0), (btc, 1.0)),
+             (hr, be, 1, "hood_r", "hoodie_back", (0.0, tr), (0.0, btc)), (hr, fe, 1, "hood_r", "hoodie_front", (tr, 1.0), (ftc, 1.0))]
+    # the kangaroo pocket: a closed internal shape on the front, Clone as Pattern (With Sewing), its top and bottom sewn
+    # (the sides left open)
+    (x0, y0), (x1, y1) = HP["pocket"]
+    corners = [_hp_at("hoodie_front", q) for q in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))]
+    shape, nextid = gi.new_shape(P["hoodie_front"], corners, nextid, True, "pocket")
+    pocket, prow, nextid = gi.clone_as_pattern(panels, P["hoodie_front"], shape, (2.55, 1.1), nextid, sew=True)
+    pocket["name"] = "pocket"
+    edge_y = lambda eid: [shape["pts"][i][1] for i in next(r for r, x in gp_.iedges(shape) if x == eid)]
+    rows += [(r[0], r[1], r[2], r[3], "pocket") for r in prow if max(edge_y(r[0])) - min(edge_y(r[0])) < 1e-6]
+    gp_.store(node, panels, nextid)
+    gly.set_layer(node, [n for n in P if n.startswith(("hoodie", "sleeve", "hood"))], layer=1)
+    gly.set_layer(node, ["pocket"], layer=2)
+    # an elastic along each pants panel's waist
+    for name, s, c in (("pants_lf", 1, cf), ("pants_rf", -1, cf), ("pants_lb", -1, cb), ("pants_rb", 1, cb)):
+        panels, _ = gp_.load(node)
+        pa = next(p for p in panels if p["name"] == name)
+        garment_pleats.elastic_node(node, name, edge=_edge_near(pa, _hp_at(name, (s * (c + 0.06), HP["waist_y"]))), ratio=HP["elastic"])
+    off = HP["hoodie_offset"]
+    arrange = [("hoodie_front", "Body_Waist_Front_Hoodie", (0, 0)), ("hoodie_back", "Body_Waist_Back_Hoodie", (0, 0)),
+               ("sleeve_l", "Arm_L_Top", (0, 0.03)), ("sleeve_r", "Arm_R_Top", (0, 0.03)),
+               ("pocket", "Body_Waist_Front_Pocket", (round((x0 + x1) / 2 - 0.2, 4), round((y0 + y1) / 2 - 0.19, 4))),
+               ("hood_l", "Neck_Left_Hood", HP["hood_shift"]), ("hood_r", "Neck_Right_Hood", (-HP["hood_shift"][0], HP["hood_shift"][1]))]
+    points = {"pants_lf": "Leg_L_Thigh_Front", "pants_rf": "Leg_R_Thigh_Front", "pants_lb": "Leg_L_Thigh_Back", "pants_rb": "Leg_R_Thigh_Back"}
+    panels, _ = gp_.load(node)
+    for p in panels:
+        if p["name"] in points:
+            b = gp_.bbox(gi.ring(p))
+            ref = _hp_at(p["name"], HP_LAYOUT[p["name"]][1])
+            arrange.append((p["name"], points[p["name"]], (round((b[0] + b[2]) / 2 - ref[0], 4), round((b[1] + b[3]) / 2 - ref[1], 4))))
+    return {"seams": rows, "arrange": arrange, "sim": _hoodie_pants_sim,
+            "points": [("Body_Waist_Front_Hoodie", "Body_Waist_Front", off), ("Body_Waist_Back_Hoodie", "Body_Waist_Back", off),
+                       ("Body_Waist_Front_Pocket", "Body_Waist_Front", off + 0.02),
+                       ("Neck_Left_Hood", "Neck_Left", HP["hood_offset"]), ("Neck_Right_Hood", "Neck_Right", HP["hood_offset"])]}
+
+
+def _hoodie_pants_sim(shape, placed, body, zid):
+    """Garment Sim of the hoodie and pants: Cloth Against Cloth (spec), the tack of the hoodie's front (5 cm left of
+    the middle, at the pants' waist height) to the left front of the pants at its waist (HP["tack"] of thread)."""
+    import garment_pin
+    a = {"panel": "hoodie_front", "q": list(_hp_at("hoodie_front", (0.25, 0.12)))}
+    b = {"panel": "pants_lf", "q": list(_hp_at("pants_lf", (0.06, 0.84)))}
+    garment_pin.add_tack(shape, a, b, length=HP["tack"])
+
+
 @_main
 def make_chain(workspace=True, garment="starter", fbx=None, skin=""):
     """Two objects: the flat pattern and the sewn garment (plan 4.1).  The pattern is a Garment Pattern node (draw and
@@ -1568,14 +1850,15 @@ def make_chain(workspace=True, garment="starter", fbx=None, skin=""):
     feeds Garment Sim, whose cloth solver process sews and drapes in real time and follows the pattern while it is
     edited (plan 5.7).
 
-    garment: "starter" (two panels), "tshirt" (_tshirt), "shirt" (_shirt) or "skirt" (_skirt; all three need an avatar).  fbx: an avatar FBX, the body through a
+    garment: "starter" (two panels), "tshirt" (_tshirt), "shirt" (_shirt), "skirt" (_skirt) or "hoodie_pants"
+    (_hoodie_pants; all four need an avatar).  fbx: an avatar FBX, the body through a
     Garment Avatar node (skin: its Skin Parts) with the panels on its arrangement points (Garment Arrange); without it
     the body is a placeholder ellipsoid and Transform nodes place the starter panels.
 
     With workspace=True (the shelf tool) it also arranges the views, turns the seam picking tool on and starts the
     solver, so the result is on screen instead of two closed objects."""
     import garment_pattern
-    spec = _tshirt() if garment == "tshirt" else _shirt() if garment == "shirt" else _skirt() if garment == "skirt" else STARTER
+    spec = {"tshirt": _tshirt, "shirt": _shirt, "skirt": _skirt, "hoodie_pants": _hoodie_pants}.get(garment, lambda: STARTER)()
     if ("arrange" in spec or "finish" in spec) and not fbx:
         raise ValueError("the %s is arranged on an avatar: give fbx" % garment)
     with hou.undos.group("Garment Chain"):
@@ -1608,6 +1891,8 @@ def make_chain(workspace=True, garment="starter", fbx=None, skin=""):
         if fbx:
             body = sim.createNode("garment_avatar", "avatar")
             body.parm("fbx").set(fbx); body.parm("skinparts").set(skin)
+            for k, v in (spec.get("avatar") or {}).items():
+                body.parm(k).set(v)
             import garment_arrange
             garment_arrange.fit_to_avatar(body)
             placed = sim.createNode("garment_arrange", "arrange"); placed.setInput(0, om); placed.setInput(1, body, 1)

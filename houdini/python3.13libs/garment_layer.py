@@ -360,29 +360,39 @@ def solidify_arrays(node, strengths, patch, uv, tris, P, flipped=()):
             cX = np.asarray(c["P"], dtype=float).reshape(-1, 3)
             ct = np.asarray(c.get("tris") or [], dtype=np.int64).reshape(-1, 3)
             X[sel] = gpl.surface_at(cq, cX, ct, uv[sel])
-        ts = tris[np.isin(tris, sel).all(axis=1)]
-        on = {}
-        for k_, tri in enumerate(ts):
-            for x, y in ((tri[0], tri[1]), (tri[1], tri[2]), (tri[2], tri[0])):
-                on.setdefault((int(min(x, y)), int(max(x, y))), []).append(k_)
-        kb, ks = SOLID_BEND * s / 100.0, SOLID_STRETCH * s / 100.0
-        rows = []
-        for (a, b), tt in on.items():
-            springs.append((a, b, float(np.linalg.norm(X[a] - X[b])), ks))
-            if len(tt) != 2:
-                continue
-            wa = int(next(x for x in ts[tt[0]] if x not in (a, b)))
-            wb = int(next(x for x in ts[tt[1]] if x not in (a, b)))
-            ar = (uv[b, 0] - uv[a, 0]) * (uv[wa, 1] - uv[a, 1]) - (uv[wa, 0] - uv[a, 0]) * (uv[b, 1] - uv[a, 1])
-            u, v = (b, wa) if ar > 0 else (wa, b)           # (a, u, v) counter-clockwise in pattern space: the front
-            if name in flipped:
-                u, v = v, u
-            rows.append((a, b, u, v, wa, wb))
-        if rows:
-            R = np.array(rows, dtype=np.int64)
-            bend = _signed_bend(X, R[:, 0], R[:, 1], R[:, 2], R[:, 3], R[:, 4], R[:, 5])
-            for r_, bd in zip(rows, bend):
-                hinges.append(tuple(r_) + (kb, float(bd)))
+        h, el = solid_rows(X, uv, tris, sel, s, name in flipped)
+        hinges.append(h); springs.append(el)
+    return (np.concatenate(hinges).astype(np.float32) if hinges else np.zeros((0, 8), dtype=np.float32),
+            np.concatenate(springs).astype(np.float32) if springs else np.zeros((0, 4), dtype=np.float32))
+
+
+def solid_rows(X, uv, tris, sel, s, flipped=False):
+    """(hinges (H,8), elastic (E,4)) of Solidify on the points `sel` (their triangles among them) with strength s
+    (0 - 100): every mesh edge a spring to its length on X, every inner edge a hinge to its bend on X (also Garment
+    Sim's Partial Solidify, garment_pin)."""
+    ts = tris[np.isin(tris, sel).all(axis=1)]
+    on = {}
+    for k_, tri in enumerate(ts):
+        for x, y in ((tri[0], tri[1]), (tri[1], tri[2]), (tri[2], tri[0])):
+            on.setdefault((int(min(x, y)), int(max(x, y))), []).append(k_)
+    kb, ks = SOLID_BEND * s / 100.0, SOLID_STRETCH * s / 100.0
+    rows, springs, hinges = [], [], []
+    for (a, b), tt in on.items():
+        springs.append((a, b, float(np.linalg.norm(X[a] - X[b])), ks))
+        if len(tt) != 2:
+            continue
+        wa = int(next(x for x in ts[tt[0]] if x not in (a, b)))
+        wb = int(next(x for x in ts[tt[1]] if x not in (a, b)))
+        ar = (uv[b, 0] - uv[a, 0]) * (uv[wa, 1] - uv[a, 1]) - (uv[wa, 0] - uv[a, 0]) * (uv[b, 1] - uv[a, 1])
+        u, v = (b, wa) if ar > 0 else (wa, b)               # (a, u, v) counter-clockwise in pattern space: the front
+        if flipped:
+            u, v = v, u
+        rows.append((a, b, u, v, wa, wb))
+    if rows:
+        R = np.array(rows, dtype=np.int64)
+        bend = _signed_bend(X, R[:, 0], R[:, 1], R[:, 2], R[:, 3], R[:, 4], R[:, 5])
+        for r_, bd in zip(rows, bend):
+            hinges.append(tuple(r_) + (kb, float(bd)))
     return np.array(hinges, dtype=np.float32).reshape(-1, 8), np.array(springs, dtype=np.float32).reshape(-1, 4)
 
 

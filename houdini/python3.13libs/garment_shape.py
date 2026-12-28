@@ -82,10 +82,11 @@ def cook(py):
             raise hou.NodeWarning("The panels changed after the last simulation: this is the new mesh on the old shape. Press Simulate.")
         return
     n = geo.intrinsicValue("pointcount")
-    import garment_objtrim, garment_zipper, garment_layer
+    import garment_objtrim, garment_zipper, garment_layer, garment_pin, garment_wind
     zkey = garment_zipper.key(asset)
     if S.dirty or settings != S.settings or fabric_list(asset) != S.fabrics or garment_objtrim.key(asset) != S.objkey \
-            or garment_zipper.genkey(asset) != S.zgen or garment_layer.collider_key(asset) != S.colkey:   # (OBJ trims: glued, moved, status; zippers: Freeze, tapes; colliders, Solidify shapes)
+            or garment_zipper.genkey(asset) != S.zgen or garment_layer.collider_key(asset) != S.colkey \
+            or garment_pin.key(asset) != S.pinkey or garment_wind.key(asset) != S.windkey:   # (OBJ trims: glued, moved, status; zippers: Freeze, tapes; colliders, Solidify shapes; pins, tacks, partial states; wind)
         S.dirty = False
         S.objkey = garment_objtrim.key(asset)
         S.colkey = garment_layer.collider_key(asset)
@@ -95,10 +96,14 @@ def cook(py):
             S.error = str(e).partition("|")[0]
             return
         S.zgen, S.zkey, S.zinfo = garment_zipper.genkey(asset), zkey, info.get("zipper")
+        S.windkey = garment_wind.key(asset)
         if info["key"] != S.key:
             _generation(S, info, geo)
-        elif info["seamkey"] != S.seamkey:
-            _sew(S, info)
+        else:
+            if info["seamkey"] != S.seamkey:
+                _sew(S, info)
+            if info["cstkey"] != S.pinkey:
+                _cst(S, info)
     elif zkey != S.zkey and S.zinfo is not None:            # a zipper's slider, status or weight: its pairs and weight at once
         S.zkey = zkey
         pairs, props, seam_of, zm = garment_zipper.live(S.zinfo, garment_zipper.load(asset))
@@ -267,17 +272,45 @@ def _gather(geo, body, node):
             reinf["elastic"] = np.concatenate([reinf["elastic"], v]).astype(np.float32) if "elastic" in reinf else v
         else:
             reinf[k] = v
+    # Select Mesh's Partial Freeze (kinematic like a frozen panel's) and Partial Solidify (its hinges and springs with
+    # Solidify's), garment_pin; the Wind Controllers (garment_wind; garment_link: wind_force)
+    import garment_pin, garment_wind
+    if node is not None and node.parm("pins") is not None:
+        fl_ = []
+        if geo.findPrimAttrib("flipnormal") is not None and geo.findPrimAttrib("panel") is not None:
+            fv = np.array(geo.primIntAttribValues("flipnormal"))
+            fl_ = sorted(set(np.array(geo.primStringAttribValues("panel"))[fv > 0].tolist())) if fv.any() else []
+        pa = garment_pin.solver_arrays(node, patch, uv, tris, P, fl_)
+        if "partial_frozen" in pa:
+            st = np.array(reinf["point_state"], dtype=np.int32) if "point_state" in reinf else np.zeros(len(P), dtype=np.int32)
+            st[pa["partial_frozen"]] |= 2
+            reinf["point_state"] = st
+            reinf["point_fixed"] = np.union1d(reinf.get("point_fixed", np.zeros(0, dtype=np.int32)), pa["partial_frozen"]).astype(np.int32)
+        if "partial_hinges" in pa:
+            reinf["hinges"] = np.concatenate([reinf["hinges"], pa["partial_hinges"]]).astype(np.float32) if "hinges" in reinf else pa["partial_hinges"]
+            reinf["elastic"] = np.concatenate([reinf["elastic"], pa["partial_elastic"]]).astype(np.float32) if "elastic" in reinf else pa["partial_elastic"]
+    if node is not None and node.parm("winds") is not None:
+        w = garment_wind.solver_array(node)
+        if len(w):
+            reinf["wind"] = w
+            ks = garment_wind.solver_keys(node)            # animation keys (position, direction, strength ...)
+            if ks is not None:
+                reinf["wind_times"], reinf["wind_keys"] = ks
     if geo.findPointAttrib("garment") is not None:
         gid = np.frombuffer(geo.pointIntAttribValuesAsString("garment"), dtype=np.int32).copy()
         if gid.any():
             reinf["point_garment"] = gid
     reinf.update(garment_layer.collider_arrays(node))
+    # Pins, Tacks, Line Tacks (garment_pin): live, by the .cst file (not part of the model key)
+    cst = garment_pin.constraints(node, {"patch": patch, "uv": uv.astype(float), "tris": tris.astype(np.int64), "bodyP": bodyP.astype(float),
+                                         "bodytris": bodytris.astype(np.int64)}) if node is not None and node.parm("pins") is not None else None
     rkey =zlib.crc32(b"".join(np.ascontiguousarray(reinf[k]).tobytes() for k in sorted(reinf)))
     return dict({"P": P.copy(), "tris": tris, "uv": uv.copy(), "bodyP": bodyP, "bodytris": bodytris, "pairs": pairs, "seam_props": props,
             "seam_table": raw, "seam_lines": lines,
             "patch": patch, "thickness": thick,
             "fabrics": fabrics, "fabric_table": table, "point_fabric": point_fabric, "tri_fabric": tri_fabric.astype(np.int32), "unknown_fabrics": unknown,
             "seam_of": np.array(seam_of, dtype=np.int32), "settings": settings, "zmass": zmass, "zipper": zinfo,
+            "cst": cst, "cstkey": garment_pin.key(node) if node is not None else 0,
             "seamkey": zlib.crc32(pairs.tobytes()) ^ zlib.crc32(props.tobytes()) ^ zlib.crc32(zmass.tobytes()),
             "key": "%d %08x %08x %d %08x %08x %08x %08x %08x %s" % (len(P), zlib.crc32(uv.tobytes()), zlib.crc32(tris.tobytes()), len(bodyP), zlib.crc32(bodyP.tobytes()),
                                                                    zlib.crc32(thick.tobytes()), zlib.crc32(table.tobytes()), zlib.crc32(point_fabric.tobytes()), rkey,
@@ -372,7 +405,8 @@ def write_model(path, info):
               "trim_points", "trim_rest", "trim_ranges", "trim_params", "trim_spheres", "trim_sphere_cluster", "point_fixed",
               "trim_mesh_points", "trim_mesh_tris", "trim_mesh_ranges", "trim_point_cluster",   # OBJ trims (garment_objtrim)
               "point_layer", "point_front", "point_state", "point_shrink", "point_garment",       # layers and state (garment_layer)
-              "prop_vertices", "prop_indices", "prop_ranges", "prop_params"):                       # colliders (Garment Sim's fourth input)
+              "prop_vertices", "prop_indices", "prop_ranges", "prop_params",                        # colliders (Garment Sim's fourth input)
+              "wind", "wind_times", "wind_keys"):                                                   # Wind Controllers (garment_wind) and their keys
         if info.get(k) is not None and len(info[k]):
             extra[k] = info[k]
     np.savez(path, vertices=info["P"], indices=info["tris"], panel_verts=info["uv"], panel_indices=info["tris"],
@@ -487,6 +521,16 @@ def _sew(S, info):
     S.events.append((now, "seams sent: %d point pairs%s" % (len(S.pairs), ", %.2f s after the edit in the sewing tool" % (now - at) if S.waiting[0] == at else "")))
 
 
+def _cst(S, info):
+    """Pins and tacks (garment_pin) for the running solver: it takes them at once, on the same model."""
+    c = info.get("cst")
+    S.pinkey = info.get("cstkey", 0)
+    if c is None or S.cst is None:
+        return
+    garment_link.write_cst(S.cst, S.gen, c["pin_idx"], c["pin_pos"], c["tacks"])
+    S.events.append((time.perf_counter(), "pins and tacks sent: %d pins, %d tacks" % (len(c["pin_idx"]), len(c["tacks"]))))
+
+
 def _generation(S, info, geo, first=False):
     """Another mesh (or the first one): write it for the solver and ask for it.  The solver replaces its model
     without leaving the process; until its first frame the node shows the positions it was given."""
@@ -511,6 +555,9 @@ def _generation(S, info, geo, first=False):
         _say(S.node, "Unknown fabric", "panels name fabrics the Fabric List does not have (simulated as Default_Fabric): %s" % ", ".join(info["unknown_fabrics"]), warn=True)
     S.tris, S.patch, S.uv = info["tris"], info["patch"], info["uv"]   # for the pinch: the mesh's triangles, panel and pattern position of each point
     _sew(S, info)
+    _cst(S, info)
+    import garment_wind
+    S.windkey = garment_wind.key(S.node)
     garment_link.write_generation(S.ctl, S.gen)
     S.asked = time.perf_counter()
     S.events.append((S.asked, "mesh sent: generation %d, %d points" % (S.gen, len(S.P))))
@@ -521,6 +568,7 @@ class _Session(object):
         self.client = self.error = self.ready = self.timer = self.mesh = self.key = self.seamkey = self.asked = self.waiting = None
         self.tris = self.patch = self.uv = self.fabrics = self.swp = self.objkey = self.colkey = None
         self.zms = self.zgen = self.zkey = self.zinfo = None   # zippers (garment_zipper): weight file, model key, live key, ladders
+        self.cst = self.pinkey = self.windkey = None       # pins and tacks (garment_pin): .cst file, key; wind (garment_wind) key
         self.events = collections.deque(maxlen=400)        # (time, what): what was sent to the solver and when it showed (for measuring)
         self.cooks = self.draws = self.ngrab = self.gen = self.dropped = self.sews = 0
         self.seen, self.dirty, self.resting, self.settings = -1, False, False, None
@@ -570,6 +618,7 @@ def start(node, flat=False):
     S.ctl, S.tgt, S.sew = garment_link.control(S.prefix, create=True)
     S.swp = garment_link.props_file(S.prefix, create=True)
     S.zms = garment_link.zmass_file(S.prefix, create=True)
+    S.cst = garment_link.cst_file(S.prefix, create=True)
     _generation(S, info, src, first=True)
     # Houdini sets PYTHONHOME / PYTHONPATH for its own Python; a child Python that inherits them loads Houdini's
     # standard library and fails ("DLL load failed while importing _ctypes")
@@ -785,7 +834,7 @@ def pattern_at(node, origin, direction):
     if geo is None or geo.findPointAttrib("pattern") is None:
         return None
     p, n, uvw = hou.Vector3(), hou.Vector3(), hou.Vector3()
-    prim = geo.intersect(origin, direction, p, n, uvw)
+    prim = geo.intersect(hou.Vector3(*(float(c) for c in origin)), hou.Vector3(*(float(c) for c in direction)), p, n, uvw)
     if prim < 0:
         return None
     pr = geo.prim(prim)
@@ -1223,11 +1272,13 @@ def stop(keep=True, why=None, detail=None):
 
 
 @_main
-def shape(node, select=True, simulate=True):
+def shape(node, select=True, simulate=True, mode=None):
     """Button Drag Cloth in Viewport: start the solver (if it is not running) and enter the 3D tool for this node in
     the viewer that shows its network.  select=False leaves the selection alone (entered from Garment Sew: its
     parameters stay in view).  simulate=False (button Select/Move in Viewport) enters it as it is: with the
-    simulation off, panels are selected and moved with the gizmo."""
+    simulation off, panels are selected and moved with the gizmo.  mode: the tool's mode to start in (garment_pin_state:
+    "select_mesh", "pin", "tack", "linetack", "wind", "fit")."""
+    hou.session._garment_shape_mode = mode
     if simulate:
         start(node)
     viewers = [p for p in hou.ui.paneTabs() if p.type() == hou.paneTabType.SceneViewer]

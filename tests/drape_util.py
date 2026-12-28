@@ -15,10 +15,14 @@ import garment_link as gl
 AVATAR = os.environ.get("VELVET_AVATAR", "J:/Cache/Booth/b6106863/Shinano_ver1.02_AMSv0.0.12/Shinano_ver1.02_AMSv0.0.12/FBX/Shinano.fbx")
 SKIN = "@name=Body_base @name=Body"
 
+# the side by the body's point normals interpolated at the nearest place (not the nearest face's normal): a point
+# beside a crease (a skin patch meeting the skin at an angle, Close Skin Holes) is outside when it is in front of
+# either face, as the pseudo-normal tells (research/garment_probes/zw_polyfill_probe.py)
 SIGNED = '''
 int pr; vector uv;
 float d = xyzdist(1, @P, pr, uv);
-f@sd = dot(@P - primuv(1, "P", pr, uv), prim_normal(1, pr, uv)) < 0 ? -d : d;
+vector at = primuv(1, "P", pr, uv), n = primuv(1, "sdN", pr, uv);
+f@sd = dot(@P - at, n) < 0 ? -d : d;
 '''
 
 
@@ -55,8 +59,12 @@ def run(info, idle=60, on_line=None, trace=False, frames=0, every=0, until_rest=
     swp = gl.props_file(prefix, create=True)
     zms = gl.zmass_file(prefix, create=True)             # the zippers' weight (garment_zipper)
     gl.write_sew(sew, info["pairs"], 0, info.get("seam_props"), swp, info.get("zmass"), zms)
+    cst = gl.cst_file(prefix, create=True)                # pins and tacks (garment_pin)
+    if info.get("cst") is not None:
+        c = info["cst"]
+        gl.write_cst(cst, 0, c["pin_idx"], c["pin_pos"], c["tacks"])
     gl.write_generation(ctl, 0)
-    ctl.flush(); sew.flush(); swp.flush()
+    ctl.flush(); sew.flush(); swp.flush(); cst.flush()
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith("PYTHON")}   # as garment_shape.start
     cmd = [gs.python_exe(), gl.__file__, prefix] + (["--until-rest"] if until_rest else []) + ["--idle", str(idle)] + (["--trace"] if trace else []) + (["--frames", str(frames)] if frames else []) \
         + (["--every", str(every)] if every else [])
@@ -87,7 +95,10 @@ def signed_distance(P, body):
     try:
         pts, tri = obj.createNode("stash"), obj.createNode("stash")
         pts.parm("stash").set(g); tri.parm("stash").set(b)
-        w = obj.createNode("attribwrangle"); w.setInput(0, pts); w.setInput(1, tri)
+        nrm = obj.createNode("normal"); nrm.setInput(0, tri)   # point normals (angle weighted, no cusps) as sdN
+        nrm.parm("type").set("typepoint"); nrm.parm("cuspangle").set(180.0)
+        nrm.parm("overridenormal").set(1); nrm.parm("normalattrib").set("sdN")
+        w = obj.createNode("attribwrangle"); w.setInput(0, pts); w.setInput(1, nrm)
         w.parm("class").set("point"); w.parm("snippet").set(SIGNED)
         return np.array(w.geometry().pointFloatAttribValues("sd"))
     finally:

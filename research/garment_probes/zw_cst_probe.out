@@ -1,0 +1,32 @@
+Setting breakpad minidump AppID = 502570
+SteamInternal_SetMinidumpSteamID:  Caching Steam ID:  76561198063657916 [API loaded no]
+== tacks: top row pinned; bottom corners tied (2 cm), bottom middle tied to a world point (5 cm); deleted at 200
+   | solver ready: generation 0, 441 points, device cuda:0; 10 substeps of 0.00167 s, 4 nonlinear x 15 CG iterations, air damping 0, avatar on, ground on, cloth against cloth off (thickness 0.0015 - 0.0015 m), friction static 0.450 kinetic 0.450, density 300 g/m2, stretch 100 / 100, shear 10, bending 2e-05 / 1e-05
+   | pins and tacks: 21 points pinned (0 on their way), 2 tacks (1 to the avatar), thread [0.02, 0.05] m
+   | pins and tacks: 21 points pinned (0 on their way), 0 tacks (0 to the avatar), thread [] m
+   | solver ended (frame limit): 400 frames in 9.1 s = 44.2 frames/s, step median 12.5 ms
+frame 200: corners 0.0200 m apart (thread 0.02), middle 0.0501 m from its point (thread 0.05)
+frame 400 (tacks deleted): corners 0.3997 m apart, middle 0.2389 m from the point
+    solver ended (frame limit): 400 frames in 9.1 s = 44.2 frames/s, step median 12.5 ms
+== wind: top row pinned, planar wind along z
+   | solver ready: generation 0, 441 points, device cuda:0; 10 substeps of 0.00167 s, 4 nonlinear x 15 CG iterations, air damping 0, avatar on, ground on, cloth against cloth off (thickness 0.0015 - 0.0015 m), friction static 0.450 kinetic 0.450, density 300 g/m2, stretch 100 / 100, shear 10, bending 2e-05 / 1e-05
+   | wind: 1 controllers, planar at (0.000 1.000 -1.000) direction (0.000 0.000 1.000) strength 3 m/s decay 0 /m infinite frequency 0 Hz turbulence 0
+   | pins and tacks: 21 points pinned (0 on their way), 0 tacks (0 to the avatar), thread [] m
+   | solver ended (at rest): 268 frames in 6.7 s = 40.2 frames/s, step median 12.4 ms
++z 3 m/s: bottom row mean z 0.3110, x 0.0000, y 1.3460  (solver ended (at rest): 268 frames in 6.7 s = 40.2 frames/s, step median 12.4 ms)
+   | solver ready: generation 0, 441 points, device cuda:0; 10 substeps of 0.00167 s, 4 nonlinear x 15 CG iterations, air damping 0, avatar on, ground on, cloth against cloth off (thickness 0.0015 - 0.0015 m), friction static 0.450 kinetic 0.450, density 300 g/m2, stretch 100 / 100, shear 10, bending 2e-05 / 1e-05
+   | wind: 1 controllers, planar at (0.000 1.000 -1.000) direction (0.000 0.000 1.000) strength 6 m/s decay 0 /m infinite frequency 0 Hz turbulence 0
+   | pins and tacks: 21 points pinned (0 on their way), 0 tacks (0 to the avatar), thread [] m
+   | solver ended (frame limit): 360 frames in 8.3 s = 43.6 frames/s, step median 12.4 ms
++z 6 m/s: bottom row mean z 0.3309, x -0.0010, y 1.3966  (solver ended (frame limit): 360 frames in 8.3 s = 43.6 frames/s, step median 12.4 ms)
+   | solver ready: generation 0, 441 points, device cuda:0; 10 substeps of 0.00167 s, 4 nonlinear x 15 CG iterations, air damping 0, avatar on, ground on, cloth against cloth off (thickness 0.0015 - 0.0015 m), friction static 0.450 kinetic 0.450, density 300 g/m2, stretch 100 / 100, shear 10, bending 2e-05 / 1e-05
+   | wind: 1 controllers, planar at (0.000 1.000 1.000) direction (0.000 0.000 -1.000) strength 6 m/s decay 0 /m infinite frequency 0 Hz turbulence 0
+   | pins and tacks: 21 points pinned (0 on their way), 0 tacks (0 to the avatar), thread [] m
+   | solver ended (frame limit): 360 frames in 8.3 s = 43.3 frames/s, step median 12.4 ms
+-z 6 m/s: bottom row mean z -0.3309, x -0.0010, y 1.3966  (solver ended (frame limit): 360 frames in 8.3 s = 43.3 frames/s, step median 12.4 ms)
+   | solver ready: generation 0, 441 points, device cuda:0; 10 substeps of 0.00167 s, 4 nonlinear x 15 CG iterations, air damping 0, avatar on, ground on, cloth against cloth off (thickness 0.0015 - 0.0015 m), friction static 0.450 kinetic 0.450, density 300 g/m2, stretch 100 / 100, shear 10, bending 2e-05 / 1e-05
+   | wind: 1 controllers, planar at (0.000 1.000 -0.000) direction (1.000 0.000 0.000) strength 6 m/s decay 0 /m infinite frequency 0 Hz turbulence 0
+   | pins and tacks: 21 points pinned (0 on their way), 0 tacks (0 to the avatar), thread [] m
+   | solver ended (at rest): 90 frames in 3.6 s = 24.8 frames/s, step median 12.5 ms
++x 6 m/s: bottom row mean z 0.0000, x 0.0000, y 1.1976  (solver ended (at rest): 90 frames in 3.6 s = 24.8 frames/s, step median 12.5 ms)
+ratio z(6)/z(3) = 1.06

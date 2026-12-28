@@ -479,6 +479,42 @@ def avatar_translate(node):
     return tuple(node.evalParmTuple("avatart")) if node.parmTuple("avatart") is not None else (0.0, 0.0, 0.0)
 
 
+HOLE_BIG = 0.1   # m: an open border of the skin this wide or wider is closed by a smooth patch (Close Skin Holes)
+
+
+def cook_hole_group(py):
+    """Python SOP of Garment Avatar's Close Skin Holes: edge group skin_holes_big of the skin's open borders (edges of
+    one polygon) whose loop is HOLE_BIG wide or wider (a head without the back of the skull), the ones it fills."""
+    geo = py.geometry()
+    grp = geo.createEdgeGroup("skin_holes_big")
+    count = {}
+    for pr in geo.prims():
+        v = [x.point().number() for x in pr.vertices()]
+        for a, b in zip(v, v[1:] + v[:1]):
+            k = (min(a, b), max(a, b))
+            count[k] = count.get(k, 0) + 1
+    border = [k for k, c in count.items() if c == 1]
+    if not border:
+        return
+    parent = {}
+
+    def root(a):
+        while parent.setdefault(a, a) != a:
+            parent[a] = parent[parent[a]]
+            a = parent[a]
+        return a
+    for a, b in border:
+        parent[root(a)] = root(b)
+    P = np.frombuffer(geo.pointFloatAttribValuesAsString("P"), dtype=np.float32).reshape(-1, 3)
+    loops = {}
+    for e in border:
+        loops.setdefault(root(e[0]), []).append(e)
+    for edges in loops.values():
+        pts = np.unique(np.array(edges))
+        if np.ptp(P[pts], axis=0).max() >= HOLE_BIG:
+            grp.add([geo.findEdge(geo.point(int(a)), geo.point(int(b))) for a, b in edges])
+
+
 def move_avatar(node, to, ground=0.0):
     """Garment Avatar's Avatar Translate set so that its skin stands on `ground` (to="ground": its lowest point at that
     height) or is centred on the world's Y axis (to="center": the middle of its bounding box at x = z = 0).
