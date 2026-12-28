@@ -82,8 +82,10 @@ def cook(py):
             raise hou.NodeWarning("The panels changed after the last simulation: this is the new mesh on the old shape. Press Simulate.")
         return
     n = geo.intrinsicValue("pointcount")
-    if S.dirty or settings != S.settings or fabric_list(asset) != S.fabrics:
+    import garment_objtrim
+    if S.dirty or settings != S.settings or fabric_list(asset) != S.fabrics or garment_objtrim.key(asset) != S.objkey:   # (OBJ trims: glued, moved, status)
         S.dirty = False
+        S.objkey = garment_objtrim.key(asset)
         try:
             info = _gather(geo, py.inputs()[1].geometry(), asset)
         except ValueError as e:
@@ -213,7 +215,22 @@ def _gather(geo, body, node):
             reinf["point_mass_add"] = tr["point_mass_add"]
         if len(tr["button_links"]):
             reinf["button_links"] = tr["button_links"]
-    rkey = zlib.crc32(b"".join(np.ascontiguousarray(reinf[k]).tobytes() for k in sorted(reinf)))
+    # OBJ trims (Garment Sim's own: garment_objtrim): their weight on the cloth under them (with the buttons'), the
+    # footprints held rigid, the Freeze trims' points fixed and the collision spheres (garment_link: trim_*)
+    import garment_objtrim
+    if node is not None and node.parm("objtrims") is not None:
+        flipped = []
+        if geo.findPrimAttrib("flipnormal") is not None and geo.findPrimAttrib("panel") is not None:
+            fl = np.array(geo.primIntAttribValues("flipnormal"))
+            flipped = sorted(set(np.array(geo.primStringAttribValues("panel"))[fl > 0].tolist())) if fl.any() else []
+        N = garment_trim.front_normals(P.astype(float), uv.astype(float), tris.astype(np.int64), patch, flipped)
+        ot = garment_objtrim.solver_arrays(node, P, uv, tris, patch, N)
+        if ot:
+            madd = ot.pop("point_mass_add")
+            if madd.any():
+                reinf["point_mass_add"] = (reinf["point_mass_add"] + madd).astype(np.float32) if "point_mass_add" in reinf else madd
+            reinf.update(ot)
+    rkey =zlib.crc32(b"".join(np.ascontiguousarray(reinf[k]).tobytes() for k in sorted(reinf)))
     return dict({"P": P.copy(), "tris": tris, "uv": uv.copy(), "bodyP": bodyP, "bodytris": bodytris, "pairs": pairs, "seam_props": props,
             "seam_table": raw, "seam_lines": lines,
             "patch": patch, "thickness": thick,
@@ -308,7 +325,9 @@ def write_model(path, info):
     if "fabric_table" in info:                             # Fabric List (garment_link.DEFAULT_FABRIC's comment)
         extra = {"fabric_table": info["fabric_table"], "tri_fabric": info["tri_fabric"], "point_fabric": info["point_fabric"],
                  "fabric_names": np.array([f["name"] for f in info["fabrics"]])}
-    for k in ("point_grain", "tri_scale", "tri_density", "hinges", "point_mass_add", "button_links"):   # reinforcement (garment_fabric.reinforce), buttons (garment_trim; garment_link's comment)
+    for k in ("point_grain", "tri_scale", "tri_density", "hinges", "point_mass_add", "button_links",   # reinforcement (garment_fabric.reinforce), buttons (garment_trim; garment_link's comment)
+              "trim_points", "trim_rest", "trim_ranges", "trim_params", "trim_spheres", "trim_sphere_cluster", "point_fixed",
+              "trim_mesh_points", "trim_mesh_tris", "trim_mesh_ranges", "trim_point_cluster"):   # OBJ trims (garment_objtrim)
         if info.get(k) is not None and len(info[k]):
             extra[k] = info[k]
     np.savez(path, vertices=info["P"], indices=info["tris"], panel_verts=info["uv"], panel_indices=info["tris"],
@@ -437,6 +456,8 @@ def _generation(S, info, geo, first=False):
     S.mesh.merge(geo)
     S.key, S.settings, S.P, S.client, S.seen, S.ngrab = info["key"], info["settings"], info["P"], None, -1, 0
     S.fabrics = info.get("fabrics")
+    import garment_objtrim
+    S.objkey = garment_objtrim.key(S.node)
     if info.get("unknown_fabrics"):
         _say(S.node, "Unknown fabric", "panels name fabrics the Fabric List does not have (simulated as Default_Fabric): %s" % ", ".join(info["unknown_fabrics"]), warn=True)
     S.tris, S.patch, S.uv = info["tris"], info["patch"], info["uv"]   # for the pinch: the mesh's triangles, panel and pattern position of each point
@@ -449,7 +470,7 @@ def _generation(S, info, geo, first=False):
 class _Session(object):
     def __init__(self):
         self.client = self.error = self.ready = self.timer = self.mesh = self.key = self.seamkey = self.asked = self.waiting = None
-        self.tris = self.patch = self.uv = self.fabrics = self.swp = None
+        self.tris = self.patch = self.uv = self.fabrics = self.swp = self.objkey = None
         self.events = collections.deque(maxlen=400)        # (time, what): what was sent to the solver and when it showed (for measuring)
         self.cooks = self.draws = self.ngrab = self.gen = self.dropped = self.sews = 0
         self.seen, self.dirty, self.resting, self.settings = -1, False, False, None

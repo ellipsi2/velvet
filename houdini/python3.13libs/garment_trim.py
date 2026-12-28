@@ -1510,16 +1510,23 @@ def build3d(P, uv, patch, tris, trim, show=None):
 
 def cook3d(py):
     """Garment Sim's second output (python SOP `trim_3d`): the buttons, buttonholes and topstitches on the garment as
-    the solver shows it, after the node's Display toggles Show Button / Show Buttonhole / Show Topstitch."""
+    the solver shows it, after the node's Display toggles Show Button / Show Buttonhole / Show Topstitch, and the
+    node's OBJ trims (garment_objtrim.build3d, Show OBJ Trim)."""
     geo, asset = py.geometry(), py.parent()
     src = py.inputs()[0].geometry()
     geo.clear()
     trim = trim_of_geo(src)
-    if not trim or src.findPointAttrib("pattern") is None or src.findPointAttrib("patch") is None:
+    objtrims = asset.parm("objtrims") is not None and bool(asset.evalParm("objtrims")) and (asset.parm("showobjtrims") is None or bool(asset.evalParm("showobjtrims")))
+    if (not trim and not objtrims) or src.findPointAttrib("pattern") is None or src.findPointAttrib("patch") is None:
         return
     show = {k: (asset.parm(p) is None or bool(asset.evalParm(p))) for k, p in (("button", "showbuttons"), ("hole", "showholes"), ("stitch", "showstitches"))}
     P, uv, patch, tris = mesh_arrays(src)
-    geo.merge(build3d(P, uv, patch, tris, trim, show)["geo"])
+    if trim:
+        geo.merge(build3d(P, uv, patch, tris, trim, show)["geo"])
+    if objtrims:                                           # OBJ trims glued on the garment (garment_objtrim), Show OBJ Trim
+        import garment_objtrim
+        out, _ = garment_objtrim.build3d(garment_objtrim.load(asset), garment_objtrim.cloth(src))
+        geo.merge(out)
 
 
 # ==== node-level edits (one undo step each)

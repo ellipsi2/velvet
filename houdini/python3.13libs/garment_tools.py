@@ -11,11 +11,13 @@ research/garment_probes/d_design.py; the only new part is that Garment Sew reads
     garment_mesh    per-panel triangle mesh, ordered edge groups <panel>_e<edge>, detail numseams / seam<i>_a / seam<i>_b;
                     internal lines are edges of the triangles, holes are cut out, baselines are left out
     garment_avatar  an FBX avatar: output 1 its skin parts (the body), output 2 its bounding volumes and arrangement
-                    points (run time in garment_arrange.py)
+                    points (run time in garment_arrange.py), output 3 its tape measures (garment_measure.py)
     garment_arrange Garment Mesh's panels bent onto arrangement points or placed directly on a surface, flipped
                     and reset (garment_arrange.py)
     garment_sim     the placed panels + the body: a cloth solver process sews and drapes them in real time and follows
-                    the pattern while it is edited; its drag tool pulls the cloth (run time in garment_shape.py)
+                    the pattern while it is edited; its drag tool pulls the cloth (run time in garment_shape.py);
+                    output 2 the trim on the cloth (buttons, topstitches: garment_trim.py; OBJ trims: garment_objtrim.py),
+                    output 3 the 3D garment measures (garment_measure.py)
 
 Build the asset file (Indie licence, run with hython):
     hython -c "import garment_tools; garment_tools.build_hdas()"
@@ -352,6 +354,10 @@ def _build_avatar(geo):
     sk = sub.createNode("null", "skeleton_out"); sk.setInput(0, skmove)
     guide = sub.createNode("python", "guide"); guide.setInput(0, sk)
     guide.parm("python").set("import garment_arrange\ngarment_arrange.cook_guide(hou.pwd())\n")
+    tdiv = sub.createNode("divide", "tape_triangulate"); tdiv.setInput(0, skin)   # the skin as triangles for the tape measures
+    tskin = _wrangle(sub, "tape_skin", tdiv, "primitive", VEX_TRIANGLES)
+    tapes = sub.createNode("python", "tapes"); tapes.setInput(0, tskin)             # output 3: the tape measures (garment_measure)
+    tapes.parm("python").set("import garment_measure\ngarment_measure.cook_tapes(hou.pwd())\n")
     ptg = hou.ParmTemplateGroup()
     ptg.append(hou.StringParmTemplate("fbx", "FBX File", 1, string_type=hou.stringParmType.FileReference,
                                       file_type=hou.fileType.Geometry, help="The avatar: an FBX with its mesh and skeleton (VRChat avatars: Unity humanoid joint names)."))
@@ -413,7 +419,10 @@ def _build_avatar(geo):
         "syncsym", "Sync Symmetric Points (Left to Right)", script_callback="import garment_arrange; garment_arrange.sync_symmetric_points(kwargs['node'], 'L')",
         script_callback_language=hou.scriptLanguage.Python,
         help="Every arrangement point with a left side word in its name (_L, _l, Left) makes or updates its partner of the other side: the mirror image (angle negated) on the volume of the other side."))
-    _finish(sub, [skin, guide], "garment_avatar", "Garment Avatar", ptg, state="garment_avatar_edit", messages="guide", inputs=0, min_inputs=0)   # houdini/viewer_states/garment_avatar_edit.py
+    ptg.append(hou.ToggleParmTemplate("showtapes", "Show Tape Measures", default_value=True,
+                                      help="The avatar's tape measures (the third output; MD: Show/Hide All Tape Measure). In the viewport (this node's state): Basic / Surface Circumference, Basic / Surface / Straight Tape and Height in the right mouse button menu."))
+    ptg.append(hou.StringParmTemplate("tapes", "Tape Measures", 1, is_hidden=True))   # garment_measure (json)
+    _finish(sub, [skin, guide, tapes], "garment_avatar", "Garment Avatar", ptg, state="garment_avatar_edit", messages="guide", inputs=0, min_inputs=0)   # houdini/viewer_states/garment_avatar_edit.py
 
 
 def _build_arrange(geo):
@@ -670,6 +679,8 @@ def build_hdas():
     py.parm("python").set("import garment_shape\ngarment_shape.cook(hou.pwd())\n")
     trim = sub.createNode("python", "trim_3d"); trim.setInput(0, py)   # output 1: buttons, buttonholes, topstitches on the cloth
     trim.parm("python").set("import garment_trim\ngarment_trim.cook3d(hou.pwd())\n")
+    meas = sub.createNode("python", "measure_3d"); meas.setInput(0, py)   # output 2: 3D garment measures on the cloth
+    meas.parm("python").set("import garment_measure\ngarment_measure.cook_measures(hou.pwd())\n")
     ptg = hou.ParmTemplateGroup()
     ptg.append(hou.ButtonParmTemplate(
         "simulate", "Simulate", script_callback="import garment_shape; garment_shape.start(kwargs['node'])",
@@ -868,13 +879,19 @@ def build_hdas():
     for name, label, what in (("showbuttons", "Show Button", "buttons"), ("showholes", "Show Buttonhole", "buttonholes"), ("showstitches", "Show Topstitch", "topstitches' thread")):
         disp.addParmTemplate(hou.ToggleParmTemplate(name, label, default_value=True,
                                                     help="The garment's %s on the cloth (the second output, drawn in the garment view; MD: Show/Hide)." % what))
+    disp.addParmTemplate(hou.ToggleParmTemplate("showobjtrims", "Show OBJ Trim", default_value=True,
+                                                help="The OBJ trims glued on the garment (the second output; the 3D tool's Edit 3D > OBJ Trim). Hidden ones still act in the simulation."))
+    disp.addParmTemplate(hou.ToggleParmTemplate("showmeasures", "Show Garment Measures", default_value=True,
+                                                help="The 3D garment measures (the third output, drawn in the garment view; the 3D tool's Edit 3D > Garment Measure). Their lengths follow the simulated cloth."))
     disp.addParmTemplate(hou.StringParmTemplate("surface3d", "3D Surface", 1, default_value=("solid",), menu_items=("solid", "wireframe", "translucent"),
                                                 menu_labels=("Solid", "Wireframe", "Translucent"),
                                                 help="How the garment is drawn in the garment view: shaded, its triangle edges, or see-through."))
     ptg.append(disp)
     ptg.append(hou.IntParmTemplate("seq", "Solver Frame", 1, is_hidden=True))
     ptg.append(hou.DataParmTemplate("shape_kept", "Kept Shape", 1, is_hidden=True))
-    _finish(sub, [py, trim], "garment_sim", "Garment Sim", ptg, state="garment_shape_drag", messages="from_solver", inputs=2)   # houdini/viewer_states/garment_shape_drag.py
+    ptg.append(hou.StringParmTemplate("objtrims", "OBJ Trims", 1, is_hidden=True))           # garment_objtrim (json)
+    ptg.append(hou.StringParmTemplate("measures3d", "Garment Measures", 1, is_hidden=True))  # garment_measure (json)
+    _finish(sub, [py, trim, meas], "garment_sim", "Garment Sim", ptg, state="garment_shape_drag", messages="from_solver", inputs=2)   # houdini/viewer_states/garment_shape_drag.py
 
     _build_avatar(geo)
     _build_arrange(geo)
@@ -1087,8 +1104,13 @@ def add_view(shape, out, body, avatar=None):
         sw.setInput(0, empty); sw.setInput(1, dots)
         sw.parm("input").setExpression('ch("%s/showpoints")' % rel)
         parts.append(sw)
-    trim = net.createNode("null", "TRIM"); trim.setInput(0, shape, 1)   # buttons, buttonholes, topstitches (Garment Sim's output 1)
+    trim = net.createNode("null", "TRIM"); trim.setInput(0, shape, 1)   # buttons, buttonholes, topstitches, OBJ trims (Garment Sim's output 1)
     parts.append(trim)
+    meas = net.createNode("null", "MEASURE"); meas.setInput(0, shape, 2)   # 3D garment measures (Garment Sim's output 2)
+    parts.append(meas)
+    if avatar is not None and avatar.type().name() == "garment_avatar":
+        tapes = net.createNode("null", "TAPES"); tapes.setInput(0, avatar, 2)   # the avatar's tape measures (Garment Avatar's output 2)
+        parts.append(tapes)
     view = net.createNode("merge", "VIEW")
     for i, n in enumerate(parts):
         view.setInput(i, n)

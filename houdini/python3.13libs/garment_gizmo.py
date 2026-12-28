@@ -6,6 +6,8 @@ The gizmo sits at a pivot with three axes (rows of a 3x3, right-handed):
   - arrows   "a0" "a1" "a2"   move along one axis (red X, green Y, blue Z)
   - squares  "p01" "p12" "p02" move in the plane of two axes (yellow, MD's square between two arrows)
   - rings    "r0" "r1" "r2"   turn about one axis
+  - scale    "s0" "s1" "s2" "sc"  (OBJ trims only: MD's Transform OBJ Trims) scale along one axis, or all three by the
+             square at the middle (scale_drag)
 Unified shows all of them; Divided shows the arrows and squares for its Move tool (W), the rings for Rotate (E) and
 nothing for Select (Q).  The axes are the selected panel's own (Local: its pattern x, y and outer side), the world's
 (World) or the view's (Screen: right, up, toward the viewer).  Its size is SIZE pixels times the Gizmo Scale, at any
@@ -16,6 +18,7 @@ import numpy as np
 
 SIZE, PICK = 100.0, 8.0                  # pixels: arrow length and how near the pointer has to be, at scale 1
 RING, SQUARE = 0.8, (0.25, 0.45)         # ring radius and the square's corners, as fractions of the arrow length
+SCALE_AT, SCALE_BOX = 0.65, 0.06         # scale squares (OBJ trims): where on each axis, half their size
 MODES, TOOLS, AXES = ("unified", "divided"), ("select", "move", "rotate"), ("local", "world", "screen")
 STEP = 1.25                              # + and - multiply / divide Gizmo Scale by this
 COLORS = {"0": (1.0, 0.25, 0.25), "1": (0.3, 1.0, 0.3), "2": (0.35, 0.55, 1.0), "p": (1.0, 0.9, 0.2), "active": (1.0, 1.0, 1.0)}
@@ -91,6 +94,13 @@ def parts(pivot, axes, L, kinds):
             u, v = axes[i] * L, axes[j] * L
             out["p%d%d" % (i, j)] = np.array([pivot + lo * u + lo * v, pivot + hi * u + lo * v, pivot + hi * u + hi * v,
                                               pivot + lo * u + hi * v, pivot + lo * u + lo * v])
+    if "s" in kinds:                                       # scale (OBJ trims): a small square on each axis, one at the middle
+        h = SCALE_BOX * L
+        for k in range(3):
+            c, a, b = pivot + SCALE_AT * L * axes[k], axes[(k + 1) % 3] * h, axes[(k + 2) % 3] * h
+            out["s%d" % k] = np.array([c - a - b, c + a - b, c + a + b, c - a + b, c - a - b])
+        a, b = axes[0] * h * 1.4, axes[1] * h * 1.4
+        out["sc"] = np.array([pivot - a - b, pivot + a - b, pivot + a + b, pivot - a + b, pivot - a - b])
     return out
 
 
@@ -113,12 +123,12 @@ def hit(shown, project, mouse, tol):
     then the nearest arrow or ring within `tol` pixels (an arrow before a ring at the same distance)."""
     mouse = np.asarray(mouse, dtype=float)[:2]
     scr = {name: np.array([np.array(project(q))[:2] for q in line]) for name, line in shown.items()}
-    for name in sorted(scr):
-        if name[0] == "p" and _inside(mouse, scr[name][:-1]):
+    for name in sorted(scr, key=lambda n: (n[0] != "s", n)):   # a scale square before a move square
+        if name[0] in "ps" and _inside(mouse, scr[name][:-1]):
             return name
     best = None
     for name, s in scr.items():
-        if name[0] == "p":
+        if name[0] in "ps":
             continue
         span = s[:2] if name[0] == "a" else s            # an arrow is hit along its shaft
         d = min(_seg_dist(mouse, a, b) for a, b in zip(span[:-1], span[1:]))
@@ -174,3 +184,22 @@ def drag(part, pivot, axes, ray0, ray1):
     if np.linalg.norm(v0) < 1e-9 or np.linalg.norm(v1) < 1e-9:
         return None
     return rotation(e, math.atan2(e @ np.cross(v0, v1), v0 @ v1)), np.zeros(3)
+
+
+def scale_drag(part, pivot, axes, ray0, ray1):
+    """Factors (3,) along the axes of a drag of a scale part ("s0" - "s2": that axis alone, "sc": all three, by how
+    much farther from the pivot the pointer is across the view) from ray0 to ray1; None when the rays miss."""
+    pivot, axes = np.asarray(pivot, dtype=float), np.asarray(axes, dtype=float)
+    (o0, d0), (o1, d1) = [(np.asarray(o, dtype=float), np.asarray(d, dtype=float)) for o, d in (ray0, ray1)]
+    if part == "sc":
+        h0, h1 = _on_plane(pivot, d0, o0, d0), _on_plane(pivot, d0, o1, d1)
+        if h0 is None or h1 is None or np.linalg.norm(h0 - pivot) < 1e-9:
+            return None
+        return np.full(3, max(float(np.linalg.norm(h1 - pivot) / np.linalg.norm(h0 - pivot)), 0.01))
+    k = int(part[1])
+    s0, s1 = _on_line(pivot, axes[k], o0, d0), _on_line(pivot, axes[k], o1, d1)
+    if s0 is None or s1 is None or abs(s0) < 1e-9:
+        return None
+    f = np.ones(3)
+    f[k] = max(s1 / s0, 0.01)
+    return f

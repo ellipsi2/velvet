@@ -35,10 +35,10 @@ Marvelous Designer(이하 MD) 공식 매뉴얼의 글 609개를 한 줄씩 velve
 
 | 상태 | 개수 |
 |---|---|
-| 만듦 | 206 |
-| 일부 | 60 |
+| 만듦 | 226 |
+| 일부 | 63 |
 | 다름 | 7 |
-| 없음 | 246 |
+| 없음 | 223 |
 | 제외 | 90 |
 | 합계 | 609 |
 
@@ -56,7 +56,7 @@ Marvelous Designer(이하 MD) 공식 매뉴얼의 글 609개를 한 줄씩 velve
 | 단계 | 만듦 | 일부 | 다름 | 없음 | 제외 |
 |---|---|---|---|---|---|
 | 1 | 46 | 15 | 0 | 0 | 0 |
-| 2 | 125 | 20 | 0 | 23 | 0 |
+| 2 | 145 | 23 | 0 | 0 | 0 |
 | 3 | 0 | 0 | 0 | 15 | 0 |
 | 4 | 0 | 1 | 0 | 30 | 0 |
 | 5 | 2 | 6 | 0 | 43 | 0 |
@@ -350,38 +350,38 @@ Marvelous Designer(이하 MD) 공식 매뉴얼의 글 609개를 한 줄씩 velve
 
 | 글 | MD 내용 | 구분 | 단계 | 상태 | velvet 쪽 |
 |---|---|---|---|---|---|
-| [Avatar Measure (above ver 10)](https://support.marvelousdesigner.com/hc/en-us/articles/47358154578585-Avatar-Measure-above-ver-10) | 아바타 둘레·길이·높이 측정(기본/표면 둘레, 기본/표면/직선 길이, 높이), Shift 수직·수평·45°, 패턴 선을 측정 테이프에 붙이기, 우클릭 삭제·대칭 복제·길이 표시 | 의상 고유 | 2 | 없음 | 몸 위의 측정 도구가 없다. 패턴 치수는 bbox() 참조로 몸을 따른다(다름, 실측) |
-| [Create 3D Garment Measure](https://support.marvelousdesigner.com/hc/en-us/articles/47358215823257-Create-3D-Garment-Measure) | 3D 의상 직선·둘레 측정 만들기(Shift로 수직) | 의상 고유 | 2 | 없음 |  |
-| [Edit 3D Garment Measure](https://support.marvelousdesigner.com/hc/en-us/articles/47358256302617-Edit-3D-Garment-Measure) | 3D 의상 측정 편집: 이름, 길이, 끝 사각형 폭, 원 지름 | 의상 고유 | 2 | 없음 |  |
-| [Circumference Avatar Tape  (ver. 5.1.4)](https://support.marvelousdesigner.com/hc/en-us/articles/47358245043225-Circumference-Avatar-Tape-ver-5-1-4) | (5.1.4) 아바타 둘레 테이프: 클릭 세 번으로 둘레 기준선 | 의상 고유 | 2 | 없음 |  |
-| [Linear Avatar Tape  (ver. 5.1.4)](https://support.marvelousdesigner.com/hc/en-us/articles/47358281835673-Linear-Avatar-Tape-ver-5-1-4) | (5.1.4) 아바타 직선 테이프: 클릭, 더블클릭으로 끝, Shift 안내선 | 의상 고유 | 2 | 없음 |  |
-| [Delete Avatar Tape  (ver. 5.1.4)](https://support.marvelousdesigner.com/hc/en-us/articles/47358298422553-Delete-Avatar-Tape-ver-5-1-4) | (5.1.4) 아바타 테이프 선택(노랑) 후 Delete로 삭제 | 의상 고유 | 2 | 없음 |  |
-| [AVATAR CREATING MEASUREMENT: Basic/Surface Circumference Measurement](https://support.marvelousdesigner.com/hc/en-us/articles/47358339770905-AVATAR-CREATING-MEASUREMENT-Basic-Surface-Circumference-Measurement) | 아바타 기본/표면 둘레 측정: 두 점 클릭 후 마우스로 각도 정하고 클릭(보라색 임시선) | 의상 고유 | 2 | 없음 |  |
-| [AVATAR CREATING MEASUREMENT: Height Measurement](https://support.marvelousdesigner.com/hc/en-us/articles/47358356629785-AVATAR-CREATING-MEASUREMENT-Height-Measurement) | 아바타 높이 측정: 점 클릭, 바닥 사각형(연두)과 초록 선 | 의상 고유 | 2 | 없음 |  |
-| [AVATAR CREATING MEASUREMENT: Basic/Surface Tape Measurement](https://support.marvelousdesigner.com/hc/en-us/articles/47358321062041-AVATAR-CREATING-MEASUREMENT-Basic-Surface-Tape-Measurement) | 아바타 기본/표면 길이 측정: 여러 점 클릭, 더블클릭으로 끝 | 의상 고유 | 2 | 없음 |  |
-| [AVATAR CREATING MEASUREMENT: Edit Measurement](https://support.marvelousdesigner.com/hc/en-us/articles/47358335488537-AVATAR-CREATING-MEASUREMENT-Edit-Measurement) | Avatar Editor 측정 탭: 이름, 기본 길이, 종류, 표면 길이, 정보, 표시 | 의상 고유 | 2 | 없음 |  |
+| [Avatar Measure (above ver 10)](https://support.marvelousdesigner.com/hc/en-us/articles/47358154578585-Avatar-Measure-above-ver-10) | 아바타 둘레·길이·높이 측정(기본/표면 둘레, 기본/표면/직선 길이, 높이), Shift 수직·수평·45°, 패턴 선을 측정 테이프에 붙이기, 우클릭 삭제·대칭 복제·길이 표시 | 의상 고유 | 2 | 만듦 | Garment Avatar 도구 우클릭 ▶ Avatar Measure(`garment_measure.py`, 노드 세 번째 출력 `TAPES`): Basic/Surface Circumference(세 클릭, Shift 수평·수직·45°), Basic/Surface/Straight Tape(클릭, 더블클릭·Enter로 끝, Shift 수평·수직·45°), Height; 클릭 선택(노랑)·Del 삭제, Duplicate Tape Symmetrically(아바타 대칭면 x = 0), 길이는 Edit Measurement... 창과 프롬프트에; 패턴 도구 우클릭 Match Length to Avatar Tape...(고른 선분이 테이프 길이). Shinano 맨살 가슴 둘레 기본 532.5 / 표면 545.8 mm, 가슴→허리 직선 151.4 ≤ 기본 161.3 ≤ 표면 162.0 mm. `tests/test_obj_trim_measure.py` tapes·geometry |
+| [Create 3D Garment Measure](https://support.marvelousdesigner.com/hc/en-us/articles/47358215823257-Create-3D-Garment-Measure) | 3D 의상 직선·둘레 측정 만들기(Shift로 수직) | 의상 고유 | 2 | 만듦 | 3D 도구 Edit 3D ▶ Garment Measure: Straight(두 클릭, 두 번째에 Shift면 수직), Surface Length(클릭, 더블클릭·Enter로 끝, 천 위 측지선), Circumference(세 클릭, 첫 클릭에 Shift면 수평 한 클릭); 점은 패턴 자리로 저장해 드레이핑·시뮬레이션 뒤 Garment Sim 세 번째 출력 `MEASURE`가 다시 잰다. `tests/test_obj_trim_measure.py` state3d·measure3d |
+| [Edit 3D Garment Measure](https://support.marvelousdesigner.com/hc/en-us/articles/47358256302617-Edit-3D-Garment-Measure) | 3D 의상 측정 편집: 이름, 길이, 끝 사각형 폭, 원 지름 | 의상 고유 | 2 | 만듦 | Edit 3D ▶ Edit Garment Measure...: 이름, 길이(직선: 끝점이 선을 따라 천 위로 옮겨져 1 mm 안), 끝 사각형 폭, 원 지름; Delete Garment Measure, 측정 모드에서 Del. `tests/test_obj_trim_measure.py` state3d |
+| [Circumference Avatar Tape  (ver. 5.1.4)](https://support.marvelousdesigner.com/hc/en-us/articles/47358245043225-Circumference-Avatar-Tape-ver-5-1-4) | (5.1.4) 아바타 둘레 테이프: 클릭 세 번으로 둘레 기준선 | 의상 고유 | 2 | 만듦 | Avatar Measure ▶ Basic/Surface Circumference: 피부 위 세 클릭이 평면을 정하고 그 단면 고리(표면)와 볼록 껍질(기본)을 잰다. `tests/test_obj_trim_measure.py` tapes |
+| [Linear Avatar Tape  (ver. 5.1.4)](https://support.marvelousdesigner.com/hc/en-us/articles/47358281835673-Linear-Avatar-Tape-ver-5-1-4) | (5.1.4) 아바타 직선 테이프: 클릭, 더블클릭으로 끝, Shift 안내선 | 의상 고유 | 2 | 만듦 | Avatar Measure ▶ Basic/Surface/Straight Tape: 클릭, 같은 자리 더블클릭(0.35 s) 또는 Enter로 끝, Shift는 다음 구간을 화면에서 수평·수직·45°로 두고 그 아래 피부 점. 표면은 피부 측지선(구 4분의 1 대원 0.05 % 안), 기본은 오목한 곳을 건너는 팽팽한 줄. `tests/test_obj_trim_measure.py` tapes·geometry |
+| [Delete Avatar Tape  (ver. 5.1.4)](https://support.marvelousdesigner.com/hc/en-us/articles/47358298422553-Delete-Avatar-Tape-ver-5-1-4) | (5.1.4) 아바타 테이프 선택(노랑) 후 Delete로 삭제 | 의상 고유 | 2 | 만듦 | 테이프 선 클릭으로 선택(노랑), Delete 키 또는 메뉴 Delete Tape. `tests/test_obj_trim_measure.py` tapes |
+| [AVATAR CREATING MEASUREMENT: Basic/Surface Circumference Measurement](https://support.marvelousdesigner.com/hc/en-us/articles/47358339770905-AVATAR-CREATING-MEASUREMENT-Basic-Surface-Circumference-Measurement) | 아바타 기본/표면 둘레 측정: 두 점 클릭 후 마우스로 각도 정하고 클릭(보라색 임시선) | 의상 고유 | 2 | 만듦 | 두 점 클릭 뒤 세 번째 클릭이 각도를 정한다(그동안 찍은 점을 잇는 보라색 임시선); Shift+첫 클릭은 수평 둘레, Shift+두 번째 클릭은 두 점을 지나 수평·수직·45° 중 가까운 평면. 마우스를 움직이는 동안의 미리보기 대신 클릭으로 정한다. `tests/test_obj_trim_measure.py` tapes |
+| [AVATAR CREATING MEASUREMENT: Height Measurement](https://support.marvelousdesigner.com/hc/en-us/articles/47358356629785-AVATAR-CREATING-MEASUREMENT-Height-Measurement) | 아바타 높이 측정: 점 클릭, 바닥 사각형(연두)과 초록 선 | 의상 고유 | 2 | 만듦 | Avatar Measure ▶ Height: 점 클릭, 그 점에서 바닥(y = 0)까지 선과 바닥의 연두 사각형(15 cm). `tests/test_obj_trim_measure.py` tapes |
+| [AVATAR CREATING MEASUREMENT: Basic/Surface Tape Measurement](https://support.marvelousdesigner.com/hc/en-us/articles/47358321062041-AVATAR-CREATING-MEASUREMENT-Basic-Surface-Tape-Measurement) | 아바타 기본/표면 길이 측정: 여러 점 클릭, 더블클릭으로 끝 | 의상 고유 | 2 | 만듦 | Avatar Measure ▶ Basic/Surface Tape: 여러 점 클릭, 더블클릭으로 끝; 직선 ≤ 기본 ≤ 표면. `tests/test_obj_trim_measure.py` tapes |
+| [AVATAR CREATING MEASUREMENT: Edit Measurement](https://support.marvelousdesigner.com/hc/en-us/articles/47358335488537-AVATAR-CREATING-MEASUREMENT-Edit-Measurement) | Avatar Editor 측정 탭: 이름, 기본 길이, 종류, 표면 길이, 정보, 표시 | 의상 고유 | 2 | 만듦 | Edit Measurement... 창: 이름, 종류, 표시; 기본·표면(·직선) 길이를 창 머리에 보인다. `tests/test_obj_trim_measure.py` tapes |
 | [AVATAR MEASUREMENT SETTING: Open/Save Tape Measure](https://support.marvelousdesigner.com/hc/en-us/articles/47358374612889-AVATAR-MEASUREMENT-SETTING-Open-Save-Tape-Measure) | 측정 테이프를 .mea로 저장·열기 | 의상 고유 | 후 | 없음 | MD 전용 파일 형식. 읽기만 대상이 될 수 있다 ⚑ |
 | [AVATAR MEASUREMENT SETTING: Rearrange Tape Measure](https://support.marvelousdesigner.com/hc/en-us/articles/47358338077209-AVATAR-MEASUREMENT-SETTING-Rearrange-Tape-Measure) | 아바타 크기에 맞춰 측정 테이프 다시 배치(Fit to Avatar) | 의상 고유 | 후 | 없음 |  |
-| [AVATAR MEASUREMENT SETTING: Delete Tape Measure](https://support.marvelousdesigner.com/hc/en-us/articles/47358339438489-AVATAR-MEASUREMENT-SETTING-Delete-Tape-Measure) | Avatar Editor에서 측정 테이프 삭제 | 의상 고유 | 2 | 없음 |  |
-| [AVATAR MEASUREMENT SETTING: Show/Hide Individual Tape Measure](https://support.marvelousdesigner.com/hc/en-us/articles/47358384439961-AVATAR-MEASUREMENT-SETTING-Show-Hide-Individual-Tape-Measure) | 측정 테이프 하나씩 보이기·숨기기(체크 상자) | 의상 고유 | 2 | 없음 |  |
-| [AVATAR MEASUREMENT SETTING: Show/Hide All Tape Measure](https://support.marvelousdesigner.com/hc/en-us/articles/47358371020953-AVATAR-MEASUREMENT-SETTING-Show-Hide-All-Tape-Measure) | 측정 테이프 전부 보이기·숨기기(Display 메뉴) | 의상 고유 | 2 | 없음 |  |
-| [AVATAR MEASUREMENT SETTING: Change Tape Measure Type](https://support.marvelousdesigner.com/hc/en-us/articles/47358372079769-AVATAR-MEASUREMENT-SETTING-Change-Tape-Measure-Type) | 측정 테이프 종류를 기본/표면으로 바꾸기 | 의상 고유 | 2 | 없음 |  |
+| [AVATAR MEASUREMENT SETTING: Delete Tape Measure](https://support.marvelousdesigner.com/hc/en-us/articles/47358339438489-AVATAR-MEASUREMENT-SETTING-Delete-Tape-Measure) | Avatar Editor에서 측정 테이프 삭제 | 의상 고유 | 2 | 만듦 | 메뉴 Delete Tape(Del)로 고른 테이프 삭제(실행 취소 1단계). `tests/test_obj_trim_measure.py` tapes |
+| [AVATAR MEASUREMENT SETTING: Show/Hide Individual Tape Measure](https://support.marvelousdesigner.com/hc/en-us/articles/47358384439961-AVATAR-MEASUREMENT-SETTING-Show-Hide-Individual-Tape-Measure) | 측정 테이프 하나씩 보이기·숨기기(체크 상자) | 의상 고유 | 2 | 만듦 | 메뉴 Show / Hide Selected Tape, Edit Measurement...의 Show. 숨긴 테이프는 세 번째 출력에서 빠진다. `tests/test_obj_trim_measure.py` tapes |
+| [AVATAR MEASUREMENT SETTING: Show/Hide All Tape Measure](https://support.marvelousdesigner.com/hc/en-us/articles/47358371020953-AVATAR-MEASUREMENT-SETTING-Show-Hide-All-Tape-Measure) | 측정 테이프 전부 보이기·숨기기(Display 메뉴) | 의상 고유 | 2 | 만듦 | Garment Avatar Display ▶ Show Tape Measures 토글, 도구 메뉴 Show All / Hide All Tapes. `tests/test_obj_trim_measure.py` tapes |
+| [AVATAR MEASUREMENT SETTING: Change Tape Measure Type](https://support.marvelousdesigner.com/hc/en-us/articles/47358372079769-AVATAR-MEASUREMENT-SETTING-Change-Tape-Measure-Type) | 측정 테이프 종류를 기본/표면으로 바꾸기 | 의상 고유 | 2 | 만듦 | 메뉴 Change Tape Type: Basic ↔ Surface(직선 테이프는 Basic으로), 길이가 그 종류로 다시 계산된다. `tests/test_obj_trim_measure.py` tapes |
 
 ## 11. Trim
 
 | 글 | MD 내용 | 구분 | 단계 | 상태 | velvet 쪽 |
 |---|---|---|---|---|---|
 | [Hook & Loop  (ver. 2026.2)](https://support.marvelousdesigner.com/hc/en-us/articles/65019228314777-Hook-Loop-ver-2026-2) | (2026.2) 벨크로(Hook & Loop): 2D에서 테이프·모양 만들기(드래그, 클릭 대화상자, Shift 45°), 붙일 영역 지정, 시뮬레이션이 붙임, 활성·강도, 스타일, 모양 등록, USD 내보내기 | 의상 고유 | 후 | 없음 | 설치본 2026.1에 없다 |
-| [OBJ TRIM: Simulation Status](https://support.marvelousdesigner.com/hc/en-us/articles/48955485213209-OBJ-TRIM-Simulation-Status) | (2025.0) 3D 부자재 시뮬레이션 상태: 고정(Freeze), 활성(중력), 비활성(충돌 안 함), 상태 색 | 의상 고유 | 2 | 없음 | 3D 부자재(단단한 물체)를 옷에 붙이는 기능이 없다 |
-| [Trim Style Window (2025.0)](https://support.marvelousdesigner.com/hc/en-us/articles/47358155635481-Trim-Style-Window-2025-0) | (2025.0) Object Browser 부자재 스타일: .trm/.obj/.fbx/.zip 추가, 복사, 할당, 3D 창에 끌어 놓고 붙이기 | 의상 고유 | 2 | 없음 |  |
-| [Trims](https://support.marvelousdesigner.com/hc/en-us/articles/47358146261913-Trims) | 부자재: 옷 표면에 붙이기(Glue), 택으로 여러 점에 붙이기, 삭제, 크기 기즈모·수치, 강성(2024.2), 우클릭 메뉴(복사·대칭 붙여넣기·고정/활성/비활성·떼기·그룹·숨기기·USD 레이어), 애니메이션 기록 | 의상 고유 | 2 | 없음 |  |
-| [Trim Style Window (Ver. 2024.1)](https://support.marvelousdesigner.com/hc/en-us/articles/47358161655705-Trim-Style-Window-Ver-2024-1) | (2024.1) 부자재 스타일 창: 추가, 복사, 할당, 안 쓰는 스타일 지우기 | 의상 고유 | 2 | 없음 |  |
-| [Trim Properties (ver. 2024.0)](https://support.marvelousdesigner.com/hc/en-us/articles/47358187139609-Trim-Properties-ver-2024-0) | (2024.0) 부자재 속성: 이름, Skin Offset, 정지·운동 마찰, 축별 크기, 무게, 충돌·충돌 두께, 재질, 폴리곤 줄이기 | 의상 고유 | 2 | 없음 |  |
-| [OBJ Trim Properties](https://support.marvelousdesigner.com/hc/en-us/articles/47358224060953-OBJ-Trim-Properties) | OBJ 부자재 속성: 이름, 크기, 무게(시뮬레이션 반영), 충돌·두께, 재질, 폴리곤 줄이기(2024.1) | 의상 고유 | 2 | 없음 |  |
-| [Copy/Paste](https://support.marvelousdesigner.com/hc/en-us/articles/47358271173017-Copy-Paste) | 패턴·내부선 복사·붙여넣기(Ctrl+C/V): 커서를 따라오는 복제본, Shift 수직·수평·45°, 우클릭으로 간격·개수·위치 입력, 프로그램 사이 복사 | 의상 고유 | 2 | 일부 | 패턴 도구 Ctrl+C / Ctrl+V(Ctrl+R 대칭): 고른 패널을 포인터 자리에 새 id·번호 이름으로(내부 도형·테이프·접기·단추·탑스티치 포함); 3D 도구 Ctrl+C/V/R(2C). 커서를 따라오는 사본, Shift 고정, 간격·개수 창, 프로그램 사이 복사, 내부선만 복사는 없다. `tests/test_button_topstitch_shirt.py` state |
-| [OBJ TRIM: Transform OBJ Trims](https://support.marvelousdesigner.com/hc/en-us/articles/47358265255833-OBJ-TRIM-Transform-OBJ-Trims) | OBJ 부자재 크기 바꾸기: 크기 기즈모 축·가운데 사각형, 속성 수치와 비율 유지 | 의상 고유 | 2 | 없음 |  |
-| [OBJ TRIM: Glue OBJ Trim](https://support.marvelousdesigner.com/hc/en-us/articles/47358285834137-OBJ-TRIM-Glue-OBJ-Trim) | OBJ를 부자재로 가져와 옷에 붙이기(Glue), Esc 취소, 함께 시뮬레이션, 우클릭 삭제 | 의상 고유 | 2 | 없음 |  |
-| [OBJ TRIM: Set OBJ Trim Weight](https://support.marvelousdesigner.com/hc/en-us/articles/47358293814937-OBJ-TRIM-Set-OBJ-Trim-Weight) | OBJ 부자재 무게를 시뮬레이션에 반영 | 의상 고유 | 2 | 없음 |  |
+| [OBJ TRIM: Simulation Status](https://support.marvelousdesigner.com/hc/en-us/articles/48955485213209-OBJ-TRIM-Simulation-Status) | (2025.0) 3D 부자재 시뮬레이션 상태: 고정(Freeze), 활성(중력), 비활성(충돌 안 함), 상태 색 | 의상 고유 | 2 | 만듦 | 3D 도구 Edit 3D ▶ OBJ Trim Status: Active(무게가 발자국 점의 질량에, 충돌, 강성), Freeze(발자국 점을 키네마틱으로 고정), Inactive(무게·충돌·강성 없음); 충돌은 부자재 메시 + Collision Thickness(떨어뜨린 천이 2 cm 높이 부자재 위 23.5 mm에 얹힘, 계산 23.0 mm; Inactive는 통과); 색: Active 스타일 색, Freeze 파랑, Inactive 회색. 솔버 `garment_link.py` trim_fit·trim_pull·trim_contact·trim_body. `tests/test_obj_trim_measure.py` attach·weight·collide |
+| [Trim Style Window (2025.0)](https://support.marvelousdesigner.com/hc/en-us/articles/47358155635481-Trim-Style-Window-2025-0) | (2025.0) Object Browser 부자재 스타일: .trm/.obj/.fbx/.zip 추가, 복사, 할당, 3D 창에 끌어 놓고 붙이기 | 의상 고유 | 2 | 만듦 | Edit 3D ▶ OBJ Trim Styles...: 프리셋(box, sphere, cylinder, torus, cone)·OBJ/FBX/지오메트리 파일 등록(단위 mm/cm/m, Polygon Reduction), 복사, 이름 바꾸기, 초기화, 삭제, Glue에 쓸 스타일 고르기, 고른 부자재에 할당(`garment_objtrim.py`, Garment Sim의 `objtrims`). 끌어 놓기는 대화상자로 대신하고, MD 전용 .trm/.zip은 읽지 않는다. `tests/test_obj_trim_measure.py` styles·state3d |
+| [Trims](https://support.marvelousdesigner.com/hc/en-us/articles/47358146261913-Trims) | 부자재: 옷 표면에 붙이기(Glue), 택으로 여러 점에 붙이기, 삭제, 크기 기즈모·수치, 강성(2024.2), 우클릭 메뉴(복사·대칭 붙여넣기·고정/활성/비활성·떼기·그룹·숨기기·USD 레이어), 애니메이션 기록 | 의상 고유 | 2 | 일부 | Glue, Tack(부자재 점 클릭 뒤 천 클릭, 여러 점의 가중 강체 맞춤), Remove Tacks, 삭제, 크기 기즈모(축별·가운데 사각형)와 Properties... 수치, Stiffness(발자국 강체 유지 0~100), 우클릭 Edit 3D 메뉴의 Copy·Paste·Paste Symmetrically·Freeze/Active/Inactive·Show/Hide·Reset. 그룹, USD 레이어, 애니메이션 기록은 없다. `tests/test_obj_trim_measure.py` attach·transform·state3d·weight |
+| [Trim Style Window (Ver. 2024.1)](https://support.marvelousdesigner.com/hc/en-us/articles/47358161655705-Trim-Style-Window-Ver-2024-1) | (2024.1) 부자재 스타일 창: 추가, 복사, 할당, 안 쓰는 스타일 지우기 | 의상 고유 | 2 | 만듦 | OBJ Trim Styles...: 추가, 복사, 할당, Delete Unused(쓰지 않는 스타일 삭제, Default Trim은 남김). `tests/test_obj_trim_measure.py` styles |
+| [Trim Properties (ver. 2024.0)](https://support.marvelousdesigner.com/hc/en-us/articles/47358187139609-Trim-Properties-ver-2024-0) | (2024.0) 부자재 속성: 이름, Skin Offset, 정지·운동 마찰, 축별 크기, 무게, 충돌·충돌 두께, 재질, 폴리곤 줄이기 | 의상 고유 | 2 | 일부 | OBJ Trim Properties... 창: 이름, Skin Offset, 정지·운동 마찰(천과의 접촉), 축별 크기(mm), 무게(g, 솔버 질량), 충돌 켜기·충돌 두께, Stiffness, Status, 이동·회전; 스타일 창에서 Polygon Reduction. 재질은 스타일 색 하나뿐이다(텍스처 없음). `tests/test_obj_trim_measure.py` styles·state3d |
+| [OBJ Trim Properties](https://support.marvelousdesigner.com/hc/en-us/articles/47358224060953-OBJ-Trim-Properties) | OBJ 부자재 속성: 이름, 크기, 무게(시뮬레이션 반영), 충돌·두께, 재질, 폴리곤 줄이기(2024.1) | 의상 고유 | 2 | 일부 | 이름, 크기, 무게(시뮬레이션에 반영: 100 g이 1 g보다 1 cm 넘게 더 처짐), 충돌·두께, Polygon Reduction(파일 스타일). 재질은 색만이다. `tests/test_obj_trim_measure.py` state3d·weight |
+| [Copy/Paste](https://support.marvelousdesigner.com/hc/en-us/articles/47358271173017-Copy-Paste) | 패턴·내부선 복사·붙여넣기(Ctrl+C/V): 커서를 따라오는 복제본, Shift 수직·수평·45°, 우클릭으로 간격·개수·위치 입력, 프로그램 사이 복사 | 의상 고유 | 2 | 일부 | 패턴 도구 Ctrl+C / Ctrl+V(Ctrl+R 대칭): 고른 패널을 포인터 자리에 새 id·번호 이름으로(내부 도형·테이프·접기·단추·탑스티치 포함); 3D 도구 Ctrl+C/V/R(2C); OBJ 부자재 Copy·Paste(포인터 자리)·Paste Symmetrically(2D-2). 커서를 따라오는 사본, Shift 고정, 간격·개수 창, 프로그램 사이 복사, 내부선만 복사는 없다. `tests/test_button_topstitch_shirt.py` state, `tests/test_obj_trim_measure.py` transform·state3d |
+| [OBJ TRIM: Transform OBJ Trims](https://support.marvelousdesigner.com/hc/en-us/articles/47358265255833-OBJ-TRIM-Transform-OBJ-Trims) | OBJ 부자재 크기 바꾸기: 크기 기즈모 축·가운데 사각형, 속성 수치와 비율 유지 | 의상 고유 | 2 | 만듦 | Select / Transform OBJ Trim: 기즈모 화살표·평면 사각형·회전 고리, 축 위 크기 사각형(그 축만)과 가운데 사각형(셋 다), Divided Gizmo Q 크기·W 이동·E 회전; Properties...의 크기 수치, `set_size` 비율 유지. `tests/test_obj_trim_measure.py` transform·state3d |
+| [OBJ TRIM: Glue OBJ Trim](https://support.marvelousdesigner.com/hc/en-us/articles/47358285834137-OBJ-TRIM-Glue-OBJ-Trim) | OBJ를 부자재로 가져와 옷에 붙이기(Glue), Esc 취소, 함께 시뮬레이션, 우클릭 삭제 | 의상 고유 | 2 | 만듦 | Edit 3D ▶ Glue OBJ Trim: 옷 클릭 자리(패턴 좌표)에 현재 스타일을 붙이고 천을 따라 움직인다(두 번째 출력 `TRIM`); Esc는 진행 중인 Tack·측정 취소, 함께 시뮬레이션, Del·메뉴 삭제. `tests/test_obj_trim_measure.py` attach·state3d·weight |
+| [OBJ TRIM: Set OBJ Trim Weight](https://support.marvelousdesigner.com/hc/en-us/articles/47358293814937-OBJ-TRIM-Set-OBJ-Trim-Weight) | OBJ 부자재 무게를 시뮬레이션에 반영 | 의상 고유 | 2 | 만듦 | Properties...의 Weight(g)가 발자국 점 질량에 더해진다(Active만). 두 변을 잡아 건 30 cm 천의 한가운데가 1 g 83.1 mm, 100 g 109.8 mm 처지고, Inactive 100 g은 0 g(80.7 mm)과 같다; Freeze는 발자국이 0.1 mm 안에 고정(GPU 실측). `tests/test_obj_trim_measure.py` weight |
 
 ## 12. Scene and Props
 

@@ -85,6 +85,20 @@ BUCKLE_CURV = 20.0                                          # 1/m: the buckling 
 # buttonhole's Bind Position b on the other panel.  b is held on the button's line, along a's front normal times sign,
 # between gmin and gmax (the layers' collision thicknesses, plus the thread length): a spring of k N/m on the error
 # (button_force), whose rest length closes at CLOSE as a seam's does.
+# OBJ trims (garment_objtrim.solver_arrays, optional in the npz; their weight is in point_mass_add): trim_points (Q,) the
+# cloth points of each trim's footprint, trim_rest (Q,3) where they lie in the trim's space, trim_ranges (C,2) each
+# trim's [start, end) in them, trim_params (C,8) [k N/m a point, freeze, collide, collision thickness, static and
+# kinetic friction, 0, 0], trim_spheres (S,4) centre (trim space) and radius of the spheres covering a colliding trim,
+# trim_sphere_cluster (S,) their trim, trim_mesh_points / trim_mesh_tris / trim_mesh_ranges (C,4) each colliding trim's
+# mesh in trim space, trim_point_cluster (N,) the trim each cloth point lies under (not collided with it),
+# point_fixed (F,) the points of Freeze trims (kinematic: they stay).  Each
+# nonlinear iteration fits each footprint's rigid motion (trim_fit: centroid and the rotation of the polar
+# decomposition, wp.svd3) and pulls its points to it (trim_pull, Stiffness); a colliding trim's mesh pushes the cloth
+# that is not under it (trim_contact: the cloth point in trim space against the mesh, with the trim's friction; the push
+# goes back to its footprint) and its spheres are pushed out of the body and the ground (trim_body).
+TRIM_KC = 1.0e3                                             # N/m: a cloth point against a trim's sphere
+TRIM_KB = 1.0e4                                             # N/m: a trim's sphere against the body or the ground (shared by its footprint)
+TRIM_DMAX = 0.01                                            # m: a trim contact's depth is held to this
 FOLD_UNIT = 5.0                                             # N/m at the wings per unit of an internal line's Fold Strength (MD 0 - 20: 100 N/m at 20, the seams' strongest)
 DEFAULT_FABRIC = "Default_Fabric"
 # Fabric List (575): more fabrics than Default_Fabric, each with the values of FABRIC; a panel names its fabric (Garment
@@ -565,6 +579,147 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False, frames=0, every=
                 wp.atomic_sub(hx, b, x[n] * tk)
                 wp.atomic_sub(hx, n, x[b] * tk)
 
+    @wp.kernel
+    def trim_fit(q: wp.array(dtype=wp.vec3), qp: wp.array(dtype=wp.vec3), tp: wp.array(dtype=wp.int32), rest: wp.array(dtype=wp.vec3),
+                 ranges: wp.array2d(dtype=wp.int32), rbar: wp.array(dtype=wp.vec3), dt: float,
+                 tR: wp.array(dtype=wp.mat33), txb: wp.array(dtype=wp.vec3), tv: wp.array(dtype=wp.vec3)):
+        # OBJ trim: the rigid motion that fits its footprint now (Mueller et al. 2005's shape matching: the centroid
+        # and the rotation of the polar decomposition of sum (x - xb)(r - rb)^T), and the footprint's velocity
+        c = wp.tid()
+        s = ranges[c, 0]
+        e = ranges[c, 1]
+        xb = wp.vec3(0.0)
+        xpb = wp.vec3(0.0)
+        for j in range(s, e):
+            xb = xb + q[tp[j]]
+            xpb = xpb + qp[tp[j]]
+        m = float(e - s)
+        xb = xb / m
+        xpb = xpb / m
+        A = wp.mat33(0.0)
+        for j in range(s, e):
+            A = A + wp.outer(q[tp[j]] - xb, rest[j] - rbar[c])
+        U = wp.mat33()
+        sig = wp.vec3()
+        V = wp.mat33()
+        wp.svd3(A, U, sig, V)
+        R = wp.mul(U, wp.transpose(V))
+        if wp.determinant(R) < 0.0:                          # a reflection: turn the axis of the smallest singular value round
+            dv = wp.vec3(-1.0, 1.0, 1.0)
+            if sig[1] <= sig[0] and sig[1] <= sig[2]:
+                dv = wp.vec3(1.0, -1.0, 1.0)
+            if sig[2] <= sig[0] and sig[2] <= sig[1]:
+                dv = wp.vec3(1.0, 1.0, -1.0)
+            R = wp.mul(wp.mul(U, wp.diag(dv)), wp.transpose(V))
+        tR[c] = R
+        txb[c] = xb
+        tv[c] = (xb - xpb) / dt
+
+    @wp.kernel
+    def trim_pull(q: wp.array(dtype=wp.vec3), flags: wp.array(dtype=wp.int32), tp: wp.array(dtype=wp.int32), tc: wp.array(dtype=wp.int32),
+                  rest: wp.array(dtype=wp.vec3), rbar: wp.array(dtype=wp.vec3), params: wp.array2d(dtype=float),
+                  tR: wp.array(dtype=wp.mat33), txb: wp.array(dtype=wp.vec3), first: int, active: int,
+                  rhs: wp.array(dtype=wp.vec3), diags: wp.array(dtype=float)):
+        # each footprint point pulled to where the trim's rigid fit puts it (Stiffness)
+        j = wp.tid()
+        p = tp[j]
+        if (flags[p] & active) == 0:
+            return
+        c = tc[j]
+        k = params[c, 0]
+        if k <= 0.0:
+            return
+        target = wp.mul(tR[c], rest[j] - rbar[c]) + txb[c]
+        wp.atomic_add(rhs, p, (target - q[p]) * k)
+        if first != 0:
+            wp.atomic_add(diags, p, k)
+
+    @wp.func
+    def trim_share(tp: wp.array(dtype=wp.int32), flags: wp.array(dtype=wp.int32), s: int, e: int, f: wp.vec3, H: wp.mat33, active: int,
+                   rhs: wp.array(dtype=wp.vec3), hd: wp.array(dtype=wp.mat33)):
+        # a force on a trim: shared by its footprint's points (a rigid piece)
+        m = float(e - s)
+        for j in range(s, e):
+            p = tp[j]
+            if (flags[p] & active) != 0:
+                wp.atomic_add(rhs, p, f / m)
+                wp.atomic_add(hd, p, H / m)
+        return 0
+
+    @wp.kernel
+    def trim_body(tp: wp.array(dtype=wp.int32), flags: wp.array(dtype=wp.int32), ranges: wp.array2d(dtype=wp.int32), rbar: wp.array(dtype=wp.vec3),
+                  params: wp.array2d(dtype=float), sph: wp.array2d(dtype=float), sc: wp.array(dtype=wp.int32),
+                  tR: wp.array(dtype=wp.mat33), txb: wp.array(dtype=wp.vec3), ground: int, gh: float, body: int, mesh: wp.uint64,
+                  active: int, rhs: wp.array(dtype=wp.vec3), hd: wp.array(dtype=wp.mat33)):
+        # a colliding trim's sphere out of the ground and the body
+        i = wp.tid()
+        c = sc[i]
+        if params[c, 1] != 0.0:
+            return
+        w = wp.mul(tR[c], wp.vec3(sph[i, 0], sph[i, 1], sph[i, 2]) - rbar[c]) + txb[c]
+        r = sph[i, 3] + params[c, 3]
+        s = ranges[c, 0]
+        e = ranges[c, 1]
+        if ground != 0:
+            depth = gh + r - w[1]
+            if depth > 0.0:
+                n = wp.vec3(0.0, 1.0, 0.0)
+                trim_share(tp, flags, s, e, n * (TRIM_KB * wp.min(depth, TRIM_DMAX)), wp.outer(n, n) * TRIM_KB, active, rhs, hd)
+        if body != 0:
+            hit = wp.mesh_query_point_sign_normal(mesh, w, r + 0.05)
+            if hit.result:
+                cp = wp.mesh_eval_position(mesh, hit.face, hit.u, hit.v)
+                d = w - cp
+                dist = wp.length(d)
+                if dist > 1.0e-9:
+                    n = d / dist * hit.sign
+                    depth = r - dist * hit.sign
+                    if depth > 0.0:
+                        trim_share(tp, flags, s, e, n * (TRIM_KB * wp.min(depth, TRIM_DMAX)), wp.outer(n, n) * TRIM_KB, active, rhs, hd)
+
+    @wp.kernel
+    def trim_contact(q: wp.array(dtype=wp.vec3), qp: wp.array(dtype=wp.vec3), flags: wp.array(dtype=wp.int32), radius: wp.array(dtype=float),
+                     pcl: wp.array(dtype=wp.int32), tp: wp.array(dtype=wp.int32), ranges: wp.array2d(dtype=wp.int32), rbar: wp.array(dtype=wp.vec3),
+                     params: wp.array2d(dtype=float), c: int, mesh: wp.uint64,
+                     tR: wp.array(dtype=wp.mat33), txb: wp.array(dtype=wp.vec3), tv: wp.array(dtype=wp.vec3), dt: float, active: int,
+                     rhs: wp.array(dtype=wp.vec3), hd: wp.array(dtype=wp.mat33)):
+        # a cloth point (not under the trim) out of trim c's mesh plus its collision thickness, with the trim's
+        # friction; the opposite force on the trim (its footprint), unless it is frozen
+        i = wp.tid()
+        if pcl[i] == c:
+            return
+        R = tR[c]
+        xl = wp.mul(wp.transpose(R), q[i] - txb[c]) + rbar[c]
+        r = params[c, 3] + radius[i]
+        hit = wp.mesh_query_point_sign_normal(mesh, xl, r + 0.02)
+        if not hit.result:
+            return
+        cp = wp.mesh_eval_position(mesh, hit.face, hit.u, hit.v)
+        d = xl - cp
+        dist = wp.length(d)
+        nl = wp.mesh_eval_face_normal(mesh, hit.face)
+        if dist > 1.0e-9:
+            nl = d / dist * hit.sign
+        depth = r - dist * hit.sign
+        if depth <= 0.0:
+            return
+        n = wp.mul(R, nl)
+        fn = TRIM_KC * wp.min(depth, TRIM_DMAX)
+        f = n * fn
+        u = (q[i] - qp[i]) / dt - tv[c]
+        ut = u - n * wp.dot(n, u)
+        un = wp.length(ut)
+        mu = params[c, 5]
+        if un < 0.01:
+            mu = params[c, 4]
+        f = f - ut * (mu * fn / wp.max(un, 0.01))           # Coulomb, linear below 1 cm/s
+        H = wp.outer(n, n) * TRIM_KC
+        if (flags[i] & active) != 0:
+            wp.atomic_add(rhs, i, f)
+            wp.atomic_add(hd, i, H)
+        if params[c, 1] == 0.0:
+            trim_share(tp, flags, ranges[c, 0], ranges[c, 1], -f, H, active, rhs, hd)
+
     ctl, tgt, sew = control(prefix)
     swp = props_file(prefix) if os.path.exists(prefix + ".swp") else None
     state = {"beat": -1, "beat_time": time.time(), "frames": 0, "times": [], "resets": 0}
@@ -606,6 +761,22 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False, frames=0, every=
         if len(blinks):                                     # buttons (garment_trim): links of points of this mesh only
             bi = blinks[:, [0, 1, 2, 6, 7, 8]]
             blinks = blinks[(bi >= 0).all(axis=1) & (bi < nv).all(axis=1)]
+        # OBJ trims (garment_objtrim): footprints of points of this mesh only
+        tpts = np.asarray(d["trim_points"], dtype=np.int64) if "trim_points" in d else np.zeros(0, dtype=np.int64)
+        tranges = np.asarray(d["trim_ranges"], dtype=np.int64).reshape(-1, 2) if "trim_ranges" in d else np.zeros((0, 2), dtype=np.int64)
+        if len(tpts) and ((tpts < 0) | (tpts >= nv)).any():
+            tpts, tranges = np.zeros(0, dtype=np.int64), np.zeros((0, 2), dtype=np.int64)
+        trest = np.asarray(d["trim_rest"], dtype=np.float32).reshape(-1, 3) if len(tranges) else np.zeros((0, 3), dtype=np.float32)
+        tparams = np.asarray(d["trim_params"], dtype=np.float32).reshape(-1, 8) if len(tranges) else np.zeros((0, 8), dtype=np.float32)
+        tsph = np.asarray(d["trim_spheres"], dtype=np.float32).reshape(-1, 4) if len(tranges) and "trim_spheres" in d else np.zeros((0, 4), dtype=np.float32)
+        tsc = np.asarray(d["trim_sphere_cluster"], dtype=np.int32) if len(tsph) else np.zeros(0, dtype=np.int32)
+        tmP = np.asarray(d["trim_mesh_points"], dtype=np.float32).reshape(-1, 3) if len(tranges) and "trim_mesh_points" in d else np.zeros((0, 3), dtype=np.float32)
+        tmT = np.asarray(d["trim_mesh_tris"], dtype=np.int32).reshape(-1, 3) if len(tmP) else np.zeros((0, 3), dtype=np.int32)
+        tmr = np.asarray(d["trim_mesh_ranges"], dtype=np.int64).reshape(-1, 4) if len(tmP) else np.zeros((0, 4), dtype=np.int64)
+        tunder = np.asarray(d["trim_point_cluster"], dtype=np.int32) if len(tranges) and "trim_point_cluster" in d and len(d["trim_point_cluster"]) == nv \
+            else np.full(nv, -1, dtype=np.int32)
+        fixed = np.asarray(d["point_fixed"], dtype=np.int64) if "point_fixed" in d else np.zeros(0, dtype=np.int64)
+        fixed = fixed[(fixed >= 0) & (fixed < nv)]
         t2 = uv[uvidx]
         area = ((t2[:, 1, 0] - t2[:, 0, 0]) * (t2[:, 2, 1] - t2[:, 0, 1]) - (t2[:, 2, 0] - t2[:, 0, 0]) * (t2[:, 1, 1] - t2[:, 0, 1])) / 2.0
         valid = area > 0.0                                  # as add_cloth_mesh keeps them (degenerate triangles dropped)
@@ -693,6 +864,28 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False, frames=0, every=
         hinge_arr, nh = wp.array(hinge_np, dtype=float), len(hinges)
         nk = len(blinks)
         blink_arr = wp.array(blinks if nk else np.zeros((1, 16), dtype=np.float32), dtype=float)
+        ntc, ntq, nts = len(tranges), len(tpts), len(tsph)   # OBJ trims: footprints, their points, collision spheres
+        if ntc:
+            tcl_np = np.zeros(ntq, dtype=np.int32)
+            pcl_np = tunder.copy()                          # the cloth under each trim (and its footprint) is not collided with it
+            rbar_np = np.zeros((ntc, 3), dtype=np.float32)
+            for c_, (s_, e_) in enumerate(tranges):
+                tcl_np[s_:e_] = c_
+                pcl_np[tpts[s_:e_]] = c_
+                rbar_np[c_] = trest[s_:e_].mean(axis=0)
+            t_pts, t_cl, t_rest = wp.array(tpts.astype(np.int32), dtype=wp.int32), wp.array(tcl_np, dtype=wp.int32), wp.array(trest, dtype=wp.vec3)
+            t_ranges, t_rbar = wp.array(tranges.astype(np.int32), dtype=wp.int32), wp.array(rbar_np, dtype=wp.vec3)
+            t_params, t_pcl = wp.array(tparams, dtype=float), wp.array(pcl_np, dtype=wp.int32)
+            t_sph = wp.array(tsph if nts else np.zeros((1, 4), dtype=np.float32), dtype=float)
+            t_sc = wp.array(tsc if nts else np.zeros(1, dtype=np.int32), dtype=wp.int32)
+            t_R, t_xb, t_v = wp.zeros(ntc, dtype=wp.mat33), wp.zeros(ntc, dtype=wp.vec3), wp.zeros(ntc, dtype=wp.vec3)
+            # the colliding trims' meshes (trim space): [(trim, wp.Mesh)]
+            t_meshes = [(c_, wp.Mesh(points=wp.array(tmP[v0:v1], dtype=wp.vec3), indices=wp.array(tmT[f0:f1].reshape(-1), dtype=wp.int32)))
+                        for c_, (v0, v1, f0, f1) in enumerate(tmr) if c_ < ntc and f1 > f0 and v1 > v0 and tparams[c_, 2] > 0
+                        and tmT[f0:f1].max() < v1 - v0]
+            # the body as a Warp mesh for the trims' spheres (winding as Newton's body shape: counter-clockwise outside)
+            t_mesh = wp.Mesh(points=wp.array(d["body_vertices"].astype(np.float32), dtype=wp.vec3),
+                             indices=wp.array(d["body_indices"][:, [0, 2, 1]].reshape(-1).astype(np.int32), dtype=wp.int32)) if cfg["avatarcollide"] and nts else None
         blen = wp.full(max(nk, 1), 1.0e9, dtype=float)      # the links' rest lengths (closing as the seams')
         model.soft_contact_ke, model.soft_contact_kd = ke, 1.0e-5
         model.set_gravity((0.0, cfg["gravity"], 0.0))
@@ -767,6 +960,17 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False, frames=0, every=
             wp.launch(seam_extra, dim=MAXP, inputs=[q, solver._particle_flags, pa, pb, count, props, int(it == 0), ACTIVE], outputs=[rhs, diags])
             wp.launch(pull_force, dim=MAXG, inputs=[q, solver._particle_flags, sidx, sanchor, sk, scount,
                                                     int(it == 0), ACTIVE], outputs=[rhs, diags])
+            if ntc:                                         # OBJ trims: fit, hold, collide
+                wp.launch(trim_fit, dim=ntc, inputs=[q, x_prev, t_pts, t_rest, t_ranges, t_rbar, dt], outputs=[t_R, t_xb, t_v])
+                wp.launch(trim_pull, dim=ntq, inputs=[q, solver._particle_flags, t_pts, t_cl, t_rest, t_rbar, t_params, t_R, t_xb,
+                                                      int(it == 0), ACTIVE], outputs=[rhs, diags])
+                if nts:
+                    wp.launch(trim_body, dim=nts, inputs=[t_pts, solver._particle_flags, t_ranges, t_rbar, t_params, t_sph, t_sc, t_R, t_xb,
+                                                          int(cfg["ground"]), float(cfg["groundheight"]), int(t_mesh is not None),
+                                                          t_mesh.id if t_mesh is not None else wp.uint64(0), ACTIVE], outputs=[rhs, hd])
+                for c_, m_ in t_meshes:
+                    wp.launch(trim_contact, dim=n, inputs=[q, x_prev, solver._particle_flags, radius, t_pcl, t_pts, t_ranges, t_rbar, t_params,
+                                                           c_, m_.id, t_R, t_xb, t_v, dt, ACTIVE], outputs=[rhs, hd])
             if nh:
                 wp.launch(hinge_force, dim=nh, inputs=[q, solver._particle_flags, hinge_arr, nh, int(it == 0), ACTIVE], outputs=[rhs, diags])
             if nk:
@@ -819,6 +1023,9 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False, frames=0, every=
                     wp.launch(gc_.air_damping, dim=n, inputs=[s1.particle_qd, solver._particle_flags, ACTIVE, damp])
                 (s0, s1) = (s1, s0)
         flags0 = model.particle_flags.numpy().copy()
+        if len(fixed):                                      # Freeze OBJ trims: their footprints stay where they are
+            flags0[fixed] &= ~ACTIVE
+            model.particle_flags.assign(flags0)
 
         hdr = np.memmap("%s_%d.hdr" % (prefix, gen), dtype=np.int32, mode="w+", shape=(HDR,))
         pos = np.memmap("%s_%d.pos" % (prefix, gen), dtype=np.float32, mode="w+", shape=(n, 3))
@@ -849,6 +1056,11 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False, frames=0, every=
             print("buttons: %d points carry %.2f g of buttons (at most %.3f g a point), %d fastened (gap %s m, thread slack %s m)" % (
                 int((madd > 0).sum()), float(madd.sum() * 1000), float(madd.max(initial=0.0) * 1000), nk,
                 sorted({round(float(x), 4) for x in blinks[:, 12]}) if nk else [], sorted({round(float(x), 4) for x in blinks[:, 13] - blinks[:, 12]}) if nk else []), flush=True)
+        if ntc or len(fixed):
+            print("trims: %d OBJ trims (%d active, %d frozen), %d footprint points, %d colliding meshes (%d triangles), %d cloth points under "
+                  "them, %d spheres against the body, stiffness %s N/m a point, %d points fixed" % (
+                      ntc, int((tparams[:, 1] == 0).sum()), int((tparams[:, 1] != 0).sum()), ntq, len(t_meshes) if ntc else 0, len(tmT),
+                      int((tunder >= 0).sum()), nts, sorted({round(float(x), 1) for x in tparams[:, 0]}), len(fixed)), flush=True)
         bA, bB = blinks[:, [0, 1, 2]].astype(np.int64), blinks[:, [6, 7, 8]].astype(np.int64)
 
         def button_gap(P):

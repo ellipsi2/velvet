@@ -1299,6 +1299,8 @@ class State(gts.Trim2D):
             self._delete()
         elif item == "length":
             self._change_length()
+        elif item == "matchtape":
+            self.match_tape()
         elif item == "flatten":
             n = gp.drop_curve_points(self.panels, self.sel_pts)
             if n:
@@ -1767,6 +1769,33 @@ class State(gts.Trim2D):
         finally:
             self.preview = []
             self._redraw()
+
+    def match_tape(self, ui=None):
+        """MD's Avatar Measure, a pattern line on a tape measure: the selected segment takes the length of a tape of a
+        Garment Avatar (garment_measure; the end corner moves, Lock Curve Points as Change Length's).  -> (tape name,
+        new length) or None."""
+        import garment_measure
+        ui = ui or hou.ui
+        hit = self._selected_edge()
+        if hit is None:
+            self._say("Select one segment", "Match Length to Avatar Tape: right-click one segment (Z), then this")
+            return None
+        tapes = garment_measure.all_tapes()
+        if not tapes:
+            self._say("No tape measures", "make a tape measure on a Garment Avatar first (its tool: Basic / Surface Tape, Circumference, Height)")
+            return None
+        rows = ["%s / %s (%s %s): %.1f mm" % (n.name(), t["name"], t["type"].title(), garment_measure.KIND_NAMES[t["kind"]], L * 1000) for n, t, L in tapes]
+        got = ui.selectFromList(rows, exclusive=True, title="Match Length to Avatar Tape", message="The segment takes this tape's length")
+        if not got:
+            return None
+        node, tape, length = tapes[got[0]]
+        pi, run = hit
+        old = gp.edge_length(self.panels[pi], run)
+        gp.set_length(self.panels[pi], run, float(length), "start", self.keep_curve)
+        self._commit("match length to avatar tape")
+        new = gp.edge_length(self.panels[pi], run)
+        self._say("%.1f mm" % (new * 1000), "the segment was %.1f mm, now %s's %.1f mm" % (old * 1000, tape["name"], new * 1000))
+        return tape["name"], new
 
     # ---- Linked Editing
     def _selected_names(self):
@@ -3679,6 +3708,7 @@ def createViewerStateTemplate():
     menu.addActionItem("delete", "Delete (Del)")
     menu.addActionItem("flatten", "Delete All Curve Points")
     menu.addActionItem("length", "Change Length...")
+    menu.addActionItem("matchtape", "Match Length to Avatar Tape...")
     menu.addActionItem("split", "Split Line...")
     menu.addActionItem("scdistance", "Moving Distance... (Create Smooth Curve)")
     menu.addSeparator()
