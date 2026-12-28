@@ -82,8 +82,10 @@ def cook(py):
             raise hou.NodeWarning("The panels changed after the last simulation: this is the new mesh on the old shape. Press Simulate.")
         return
     n = geo.intrinsicValue("pointcount")
-    import garment_objtrim
-    if S.dirty or settings != S.settings or fabric_list(asset) != S.fabrics or garment_objtrim.key(asset) != S.objkey:   # (OBJ trims: glued, moved, status)
+    import garment_objtrim, garment_zipper
+    zkey = garment_zipper.key(asset)
+    if S.dirty or settings != S.settings or fabric_list(asset) != S.fabrics or garment_objtrim.key(asset) != S.objkey \
+            or garment_zipper.genkey(asset) != S.zgen:     # (OBJ trims: glued, moved, status; zippers: Freeze, tapes)
         S.dirty = False
         S.objkey = garment_objtrim.key(asset)
         try:
@@ -91,10 +93,16 @@ def cook(py):
         except ValueError as e:
             S.error = str(e).partition("|")[0]
             return
+        S.zgen, S.zkey, S.zinfo = garment_zipper.genkey(asset), zkey, info.get("zipper")
         if info["key"] != S.key:
             _generation(S, info, geo)
         elif info["seamkey"] != S.seamkey:
             _sew(S, info)
+    elif zkey != S.zkey and S.zinfo is not None:            # a zipper's slider, status or weight: its pairs and weight at once
+        S.zkey = zkey
+        pairs, props, seam_of, zm = garment_zipper.live(S.zinfo, garment_zipper.load(asset))
+        _sew(S, {"pairs": pairs, "seam_props": props, "seam_of": seam_of, "zmass": zm,
+                 "seamkey": zlib.crc32(pairs.tobytes()) ^ zlib.crc32(props.tobytes()) ^ zlib.crc32(zm.tobytes())})
     if S.client is not None:
         P = S.client.read()
         if P is not None and len(P) == n:
@@ -230,12 +238,24 @@ def _gather(geo, body, node):
             if madd.any():
                 reinf["point_mass_add"] = (reinf["point_mass_add"] + madd).astype(np.float32) if "point_mass_add" in reinf else madd
             reinf.update(ot)
+    # zippers (garment_zipper): their pairs sewn up to the slider, their weight (sent with the seams), the tapes'
+    # stiffening and the Freeze zippers' points fixed
+    import garment_zipper
+    zinfo = garment_zipper.solver_info(geo, node, uv, tris, patch, pairs, np.array(seam_of, dtype=np.int32), props)
+    zmass = np.zeros((0, 2), dtype=np.float32)
+    if zinfo is not None:
+        pairs, props, seam_of, zmass = garment_zipper.live(zinfo, garment_zipper.load(node))
+        if zinfo["tri_scale"] is not None:
+            reinf["tri_scale"] = (np.array(reinf["tri_scale"], dtype=np.float32) * zinfo["tri_scale"]).astype(np.float32) if "tri_scale" in reinf else zinfo["tri_scale"]
+        if len(zinfo["point_fixed"]):
+            reinf["point_fixed"] = np.union1d(reinf.get("point_fixed", np.zeros(0, dtype=np.int32)), zinfo["point_fixed"]).astype(np.int32)
     rkey =zlib.crc32(b"".join(np.ascontiguousarray(reinf[k]).tobytes() for k in sorted(reinf)))
     return dict({"P": P.copy(), "tris": tris, "uv": uv.copy(), "bodyP": bodyP, "bodytris": bodytris, "pairs": pairs, "seam_props": props,
             "seam_table": raw, "seam_lines": lines,
             "patch": patch, "thickness": thick,
             "fabrics": fabrics, "fabric_table": table, "point_fabric": point_fabric, "tri_fabric": tri_fabric.astype(np.int32), "unknown_fabrics": unknown,
-            "seam_of": np.array(seam_of, dtype=np.int32), "settings": settings, "seamkey": zlib.crc32(pairs.tobytes()) ^ zlib.crc32(props.tobytes()),
+            "seam_of": np.array(seam_of, dtype=np.int32), "settings": settings, "zmass": zmass, "zipper": zinfo,
+            "seamkey": zlib.crc32(pairs.tobytes()) ^ zlib.crc32(props.tobytes()) ^ zlib.crc32(zmass.tobytes()),
             "key": "%d %08x %08x %d %08x %08x %08x %08x %08x %s" % (len(P), zlib.crc32(uv.tobytes()), zlib.crc32(tris.tobytes()), len(bodyP), zlib.crc32(bodyP.tobytes()),
                                                                    zlib.crc32(thick.tobytes()), zlib.crc32(table.tobytes()), zlib.crc32(point_fabric.tobytes()), rkey,
                                                                    sorted(settings.items()))}, **reinf)
@@ -433,7 +453,7 @@ def reset_fabric(node):
 
 def _sew(S, info):
     """Other seams on the same mesh: the running solver takes them as they are."""
-    S.dropped = garment_link.write_sew(S.sew, info["pairs"], S.gen, info.get("seam_props"), S.swp)
+    S.dropped = garment_link.write_sew(S.sew, info["pairs"], S.gen, info.get("seam_props"), S.swp, info.get("zmass"), S.zms)
     S.seamkey, S.pairs, S.seam_of = info["seamkey"], info["pairs"], info["seam_of"]
     S.sews += 1
     now, at = time.perf_counter(), getattr(hou.session, "_garment_edit_at", None)   # when the sewing tool took the click or key
@@ -458,6 +478,8 @@ def _generation(S, info, geo, first=False):
     S.fabrics = info.get("fabrics")
     import garment_objtrim
     S.objkey = garment_objtrim.key(S.node)
+    import garment_zipper
+    S.zgen, S.zkey, S.zinfo = garment_zipper.genkey(S.node), garment_zipper.key(S.node), info.get("zipper")
     if info.get("unknown_fabrics"):
         _say(S.node, "Unknown fabric", "panels name fabrics the Fabric List does not have (simulated as Default_Fabric): %s" % ", ".join(info["unknown_fabrics"]), warn=True)
     S.tris, S.patch, S.uv = info["tris"], info["patch"], info["uv"]   # for the pinch: the mesh's triangles, panel and pattern position of each point
@@ -471,6 +493,7 @@ class _Session(object):
     def __init__(self):
         self.client = self.error = self.ready = self.timer = self.mesh = self.key = self.seamkey = self.asked = self.waiting = None
         self.tris = self.patch = self.uv = self.fabrics = self.swp = self.objkey = None
+        self.zms = self.zgen = self.zkey = self.zinfo = None   # zippers (garment_zipper): weight file, model key, live key, ladders
         self.events = collections.deque(maxlen=400)        # (time, what): what was sent to the solver and when it showed (for measuring)
         self.cooks = self.draws = self.ngrab = self.gen = self.dropped = self.sews = 0
         self.seen, self.dirty, self.resting, self.settings = -1, False, False, None
@@ -519,6 +542,7 @@ def start(node, flat=False):
     S.node, S.prefix, S.t0 = node, os.path.join(folder, "%d_%s" % (os.getpid(), time.strftime("%H%M%S"))).replace("\\", "/"), time.perf_counter()
     S.ctl, S.tgt, S.sew = garment_link.control(S.prefix, create=True)
     S.swp = garment_link.props_file(S.prefix, create=True)
+    S.zms = garment_link.zmass_file(S.prefix, create=True)
     _generation(S, info, src, first=True)
     # Houdini sets PYTHONHOME / PYTHONPATH for its own Python; a child Python that inherits them loads Houdini's
     # standard library and fails ("DLL load failed while importing _ctypes")

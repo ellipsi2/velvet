@@ -30,6 +30,12 @@ The two sewing tools of Marvelous Designer's 2D window, as its manual describes 
     takes the last pick back, Esc forgets them all, Enter sews what is picked.
   Edit Sewing Line Length: drag an end of a selected seam's half along its edge (the lengths show next to it); right
     mouse button > Sewing Line Length... moves it by a distance or gives the half a total length.
+  Create Zippers (MD: Zipper; garment_zipper): click where one side of the zipper starts (its bottom) on an outline,
+    then where it ends (a click or a double click; Shift keeps the side open for more stretches, on other panels
+    too); then the other side the same way, its end snapping to the blue guide point where it is as long as the
+    first.  Esc forgets it, Delete takes the last pick back.  Edit Zipper (Edit Sewing): dragging an end of a
+    selected zipper's side moves the other side's end with it (the blue guide point shows where), so both stay as
+    long.
   Polygon Lasso Selection, Invert Selection, Hide Sewing / Show All Sewing (a hidden seam still sews, it is not drawn
   or picked), Merge (the two panels of the selected seam become one) are in the menu.
   Right mouse button: the same commands as a menu (a right click on a sewn edge selects that seam first), plus
@@ -79,9 +85,10 @@ GUIDES = (  # key, colour, width, dotted; drawn in this order
 PICK = 8.0                                    # pixels: how near a click has to be to a sewn edge to take it
 DOUBLE = 0.4                                  # seconds between the two clicks of a double click (Polygon Lasso)
 TOOLS = (("sew", "Segment Sewing"), ("free", "Free Sewing"), ("edit", "Edit Sewing"), ("mnsew", "M:N Segment Sewing"), ("mnfree", "M:N Free Sewing"),
-         ("pleatsew", "Pleats Sewing"))
+         ("pleatsew", "Pleats Sewing"), ("zipper", "Create Zippers"))
 MN = ("mnsew", "mnfree")                      # M:N Segment / Free Sewing (garment_pleats.sew_mn): Enter ends M, Enter again sews N
-FREE_LIKE = ("free", "mnfree", "pleatsew")    # stretches picked by their start and end
+FREE_LIKE = ("free", "mnfree", "pleatsew", "zipper")   # stretches picked by their start and end
+GUIDED = ("free", "zipper")                   # the second side's blue guide point: as long as the first
 END_PICK = 10.0                               # pixels: a press this near an end of a selected seam drags that end (Edit Sewing Line Length)
 SNAP = 10.0                                   # pixels within which Snap to Pattern takes an end or middle of an edge
 SAMPLES = 16                                  # lines drawn per seam in the garment view
@@ -186,6 +193,7 @@ class State(object):
         self.chain = None                                  # Free / 1:N Sewing being made: {"sides": [[stretches], [..]], "side", "start"}
         self.lasso, self.length_end, self.at = None, None, None   # Polygon Lasso points; the seam end of Sewing Line Length; pointer
         self.presses = (None, None)                        # (time, where) of the press before this one and of this one (double click)
+        self.zip_guide = self.zip_guide_at = None          # Edit Zipper: the blue guide point of the other side while an end is dragged
 
     def _log(self, *what):
         """Trace of what this tool saw, kept in the session so a failed click can be read afterwards:
@@ -420,6 +428,8 @@ class State(object):
                     len(c["sides"][0]), self._side_len(0) * 1000, "segments" if self.tool == "mnsew" else "stretches"))
             elif self.tool == "pleatsew":
                 self._say("Now the pleats", "side 1: %.1f mm.  Click where the sewing starts on the pleated pattern, then where it ends" % (self._side_len(0) * 1000))
+            elif self.tool == "zipper":
+                self._say("Now the other side", "zipper side 1: %.1f mm.  Click where the other side starts (its bottom), then its end: the blue guide point is as long" % (self._side_len(0) * 1000))
             else:
                 self._say("Now the other side", "side 1: %.1f mm.  Pick the stretches to sew it to (Shift: several, matched by length)" % (self._side_len(0) * 1000))
             return
@@ -439,6 +449,10 @@ class State(object):
             with hou.undos.group("Garment Sew: %s" % dict(TOOLS).get(self.tool, "1:N Segment Sewing") if self.tool != "sew" else "Garment Sew: 1:N Segment Sewing"):
                 if self.tool in MN:
                     made = garment_pleats.sew_mn(self.node, geo, A, B)
+                elif self.tool == "zipper":
+                    import garment_zipper
+                    zid = garment_zipper.create(self.node, geo, A, B)
+                    made = garment_zipper.rows_of(self.node, zid)
                 elif self.tool == "pleatsew":
                     pat = self._pattern()
                     panels = gp.load(pat)[0] if pat is not None else []
@@ -448,7 +462,7 @@ class State(object):
                     made = garment_pleats.pleats_sew(self.node, geo, panels, A, B)
                 else:
                     made = gp.sew_chains(self.node, geo, A, B, groups)
-                mirrored = self._mirror_seams()
+                mirrored = self._mirror_seams() if self.tool != "zipper" else 0
         except ValueError as e:
             self.chain = None
             self._say("Not sewn", str(e))
@@ -457,6 +471,10 @@ class State(object):
         self.chain = None
         self._refresh()
         la, lb = gp.chain_len(geo, A), gp.chain_len(geo, B)
+        if self.tool == "zipper":
+            self._say("Zipper created", "a zipper of %.1f mm (side 2: %.1f mm), seams %s; Garment Sim's 3D tool (Edit 3D > Zipper) moves its slider.  %s" % (
+                la * 1000, lb * 1000, ", ".join(str(n) for n in made), _hint()))
+            return made
         self._say("Sewn: %d seams" % len(made) if len(made) > 1 else "Sewn", "%d stretch%s (%.1f mm) to %d (%.1f mm): seams %s%s.  %s" % (
             len(c["sides"][0]), "es" if len(c["sides"][0]) > 1 else "", la * 1000, len(c["sides"][1]), lb * 1000,
             ", ".join(str(n) for n in made), " (and their mirror images)" if mirrored else "", _hint()))
@@ -497,35 +515,36 @@ class State(object):
         c["start"] = None
         self._click_chain(group, shift)
 
-    def _direction(self):
-        """Free Sewing: +1 when the stretch from the start toward the pointer runs along the edges, else -1."""
+    def _direction(self, toward=None):
+        """Free Sewing: +1 when the stretch from the start toward the pointer (or `toward`) runs along the edges, else -1."""
         import garment_pattern as gp
         c = self.chain
-        if c is None or c["start"] is None or self.at is None:
+        toward = self.at if toward is None else toward
+        if c is None or c["start"] is None or toward is None:
             return 1
-        g = gp.walk(self._edges(), c["start"], self.at)
+        g = gp.walk(self._edges(), c["start"], toward)
         return 1 if not g or g[0][2] >= g[0][1] else -1
 
     def _to_guide(self, at):
         """Free Sewing, the second side: a place within PICK pixels of the blue guide point is the guide point."""
         c = self.chain
-        if at is None or self.tool != "free" or c is None or c["side"] != 1 or c["start"] is None:
+        if at is None or self.tool not in GUIDED or c is None or c["side"] != 1 or c["start"] is None:
             return at
-        end = self._guide_end()
+        end = self._guide_end(toward=at)                   # toward where the pointer is now (self.at is the last place)
         if end is None:
             return at
         src = self._edges()
         p, g = _fracs(src.prim(at[0]), [at[1]])[0], _fracs(src.prim(end[0]), [end[1]])[0]
         return end if (p - g).length() <= self._pick_radius() else at
 
-    def _guide_end(self, length=None):
+    def _guide_end(self, length=None, toward=None):
         """Where the stretch being picked ends when it is `length` long (default: as long as side 1): (prim, t)."""
         import garment_pattern as gp
         c = self.chain
         if c is None or c["start"] is None:
             return None
         L = self._side_len(0) if length is None else length
-        return gp.point_along(self._edges(), c["start"], self._direction(), L) if L > 0 else None
+        return gp.point_along(self._edges(), c["start"], self._direction(toward), L) if L > 0 else None
 
     def free_length(self, ui=None):
         """Right mouse button > Free Sewing Length...: the stretch being picked ends this many mm from its start.
@@ -678,8 +697,13 @@ class State(object):
         pat = self._pattern()
         panels = gp.load(pat)[0] if pat is not None else None
         mirror = gp.mirror_of_seam(self.node, panels, seam) if panels is not None else None
-        with hou.undos.group("Garment Sew: sewing line length"):
+        zipper = self.seams[seam].get("zipper", 0) > 0
+        with hou.undos.group("Garment Sew: %s" % ("Edit Zipper" if zipper else "sewing line length")):
             self.node.parmTuple("range%s%d" % ("ab"[side], seam + 1)).set(tuple(round(v, 6) for v in rng))
+            if zipper:                                     # Edit Zipper: the other side's end follows, both as long
+                import garment_zipper
+                garment_zipper.match_length(self.node, seam + 1, side, which)
+                mirror = None
             if mirror is not None:
                 self.node.parmTuple("range%s%d" % ("ab"[side], mirror + 1)).set((round(1 - rng[1], 6), round(1 - rng[0], 6)))
         self.length_end = (seam, side, which)
@@ -1156,6 +1180,10 @@ class State(object):
         elif tool == "mnfree":
             self.selected, self.multi = None, set()
             self._say("M:N Free Sewing", "M:N Free Sewing: click the start and end of each of the M stretches, Enter; the same for N, Enter sews them.  Delete: back, Esc: cancel")
+        elif tool == "zipper":
+            self.selected, self.multi = None, set()
+            self._say("Create Zippers", "Create Zippers: click where one side starts (its bottom) on an outline and where it ends (Shift: more stretches), "
+                      "then the other side up to the blue guide point.  Esc cancels, Delete takes the last pick back")
         elif tool == "pleatsew":
             self.selected, self.multi = None, set()
             self._say("Pleats Sewing", "Pleats Sewing: click where the sewing starts and ends on the other pattern, then on the pleats: each pleat's visible segment is sewn, its folded ones close")
@@ -1587,7 +1615,8 @@ class State(object):
                                    "panels": (pa.attribValue("panel"), src.prim(b).attribValue("panel")),
                                    "len": (pa.intrinsicValue("measuredperimeter") * (ra[1] - ra[0]), src.prim(b).intrinsicValue("measuredperimeter") * (rb[1] - rb[0])),
                                    "hidden": bool(hidden is not None and hidden.eval()),
-                                   "name": node.evalParm("sname%d" % (s + 1)) if node.parm("sname%d" % (s + 1)) else ""})
+                                   "name": node.evalParm("sname%d" % (s + 1)) if node.parm("sname%d" % (s + 1)) else "",
+                                   "zipper": node.evalParm("zipper%d" % (s + 1)) if node.parm("zipper%d" % (s + 1)) else 0})
                 for n, r in ((a, ra), (b, rb)):
                     self.seam_of.setdefault(n, s)
                     self.on_edge.setdefault(n, []).append((r[0], r[1], s))
@@ -1647,6 +1676,15 @@ class State(object):
             n = s["prims"][d["side"]]
             selected.append((n, tuple(rng)))
             L = src.prim(n).intrinsicValue("measuredperimeter") * (rng[1] - rng[0])
+            if s.get("zipper", 0) > 0:                     # Edit Zipper: the blue guide point where the other side is as long
+                import garment_zipper
+                g = garment_zipper.guide_point(self.node, d["seam"] + 1, d["side"], d["which"], d["t"])
+                if g is not None:
+                    other_side, t_o = g
+                    q = _fracs(src.prim(s["prims"][other_side]), [t_o])[0]
+                    k2 = 6.0 * self._pick_radius() / PICK
+                    self.zip_guide = [[q + hou.Vector3(k2, 0, 0), q + hou.Vector3(0, k2, 0), q + hou.Vector3(-k2, 0, 0), q + hou.Vector3(0, -k2, 0), q + hou.Vector3(k2, 0, 0)]]
+                    self.zip_guide_at = (s["prims"][other_side], t_o)
             if ui_event is not None:
                 at = tuple(self.scene_viewer.curViewport().mapToScreen(_fracs(src.prim(n), [d["t"]])[0]))
                 other = s["len"][1 - d["side"]]
@@ -1666,7 +1704,9 @@ class State(object):
             k = 5.0 / max((vp.mapToScreen(hou.Vector3(1, 0, 0)) - vp.mapToScreen(hou.Vector3(0, 0, 0))).length(), 1e-6)
             c = self.snap_at
             mark = [[c + hou.Vector3(k, 0, 0), c + hou.Vector3(0, k, 0), c + hou.Vector3(-k, 0, 0), c + hou.Vector3(0, -k, 0), c + hou.Vector3(k, 0, 0)]]
-        chain, guide, lasso = [], [], []
+        chain, guide, lasso = [], list(getattr(self, "zip_guide", None) or []) if d is not None and d["kind"] == "end" else [], []
+        if d is None or d["kind"] != "end":
+            self.zip_guide = self.zip_guide_at = None
         c = self.chain
         if c is not None and src is not None:              # Free / 1:N Sewing: the stretches picked, the one being picked
             chain = [(e, (t0, t1)) for side in c["sides"] for g in side for e, t0, t1 in g]
@@ -1742,6 +1782,7 @@ def createViewerStateTemplate():
     menu.addRadioStripItem("tool", "mnsew", "M:N Segment Sewing")
     menu.addRadioStripItem("tool", "mnfree", "M:N Free Sewing")
     menu.addRadioStripItem("tool", "pleatsew", "Pleats Sewing")
+    menu.addRadioStripItem("tool", "zipper", "Create Zippers")
     menu.addSeparator()
     menu.addActionItem("freelength", "Free Sewing Length...")
     menu.addActionItem("seamlength", "Sewing Line Length...")

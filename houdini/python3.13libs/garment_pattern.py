@@ -1483,15 +1483,26 @@ def split_chains(A, B, groups=None):
     equal_a = bool(ga and gb and len(gb) == 1 and len(ga) > 1)
     equal_b = bool(ga and gb and len(ga) == 1 and len(gb) > 1)
     ma, mb = marks(A, ga if equal_a else None), marks(B, gb if equal_b else None)
-    cuts = sorted(set(round(x, 9) for x in ma + mb))
+    tol = 1e-6                                         # marks of both sides closer than this are one cut (float noise)
+    cuts = []
+    for x in sorted(ma + mb):
+        if not cuts or x - cuts[-1] > tol:
+            cuts.append(x)
+    cuts[-1] = 1.0
 
     def local(chain, m, u0, u1):
-        j = max(k for k in range(len(chain)) if m[k] <= u0 + 1e-9)
+        j = max(k for k in range(len(chain)) if m[k] <= u0 + tol)
         e, t0, t1, _ = chain[j]
         span = m[j + 1] - m[j]
-        f = lambda u: t0 + (t1 - t0) * ((u - m[j]) / span if span > 0 else 0.0)
+
+        def f(u):
+            if abs(u - m[j]) <= tol:
+                return t0
+            if abs(u - m[j + 1]) <= tol:
+                return t1
+            return t0 + (t1 - t0) * min(max((u - m[j]) / span if span > 0 else 0.0, 0.0), 1.0)
         return e, f(u0), f(u1)
-    return [local(A, ma, u0, u1) + local(B, mb, u0, u1) for u0, u1 in zip(cuts, cuts[1:]) if u1 - u0 > 1e-9]
+    return [local(A, ma, u0, u1) + local(B, mb, u0, u1) for u0, u1 in zip(cuts, cuts[1:])]
 
 
 def add_pieces(sew, geo, pieces):

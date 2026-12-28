@@ -43,20 +43,22 @@ def solve_until_rest(sim, idle=60, on_line=None, trace=False, frames=0):
     return info, r["P"], r["hdr"], r["ended"]
 
 
-def run(info, idle=60, on_line=None, trace=False, frames=0, every=0):
+def run(info, idle=60, on_line=None, trace=False, frames=0, every=0, until_rest=True):
     """Run the solver process on a model (the dict _gather gives, or one made up with the same keys) until it rests,
-    ends after `frames`, or has no heartbeat for `idle` s.  every: it prints its progress line every this many frames.
+    ends after `frames`, or has no heartbeat for `idle` s (until_rest False: it goes on after resting, printing "resting
+    at frame", until a quit request, `frames` or no heartbeat).  every: it prints its progress line every this many frames.
     -> {"P": last frame (N,3), "hdr": its header, "ended": the solver's last line, "ready": its "solver ready" line,
     "out": everything it printed}."""
     prefix = os.path.join(tempfile.mkdtemp(prefix="velvet_drape_"), "s").replace("\\", "/")
     gs.write_model(prefix + "_0.npz", info)
     ctl, tgt, sew = gl.control(prefix, create=True)
     swp = gl.props_file(prefix, create=True)
-    gl.write_sew(sew, info["pairs"], 0, info.get("seam_props"), swp)
+    zms = gl.zmass_file(prefix, create=True)             # the zippers' weight (garment_zipper)
+    gl.write_sew(sew, info["pairs"], 0, info.get("seam_props"), swp, info.get("zmass"), zms)
     gl.write_generation(ctl, 0)
     ctl.flush(); sew.flush(); swp.flush()
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith("PYTHON")}   # as garment_shape.start
-    cmd = [gs.python_exe(), gl.__file__, prefix, "--until-rest", "--idle", str(idle)] + (["--trace"] if trace else []) + (["--frames", str(frames)] if frames else []) \
+    cmd = [gs.python_exe(), gl.__file__, prefix] + (["--until-rest"] if until_rest else []) + ["--idle", str(idle)] + (["--trace"] if trace else []) + (["--frames", str(frames)] if frames else []) \
         + (["--every", str(every)] if every else [])
     if on_line is None:
         run = subprocess.run(cmd, env=env, capture_output=True, text=True, creationflags=subprocess.CREATE_NO_WINDOW)

@@ -1,0 +1,44 @@
+Setting breakpad minidump AppID = 502570
+SteamInternal_SetMinidumpSteamID:  Caching Steam ID:  76561198063657916 [API loaded no]
+N 0.290 R 0.000 D 0.040: solver ended (at rest): 303 frames in 15.0 s = 20.2 frames/s, step median 38.0 ms; seams 0.03 mm, stretch 1.201, inside 0 (deepest 0.0 mm at front_r [0.124 0.32 ]), 11 edges through faces (28 s)
+   front_r cf             at [-0.028  1.07   0.064], skin +37.1 mm
+   front_r corner         at [-0.032  1.054  0.052], skin +17.2 mm
+   front_l cf             at [0.011 1.078 0.056], skin +34.5 mm
+   front_l corner         at [-0.002  1.081  0.07 ], skin +35.0 mm
+   collar end 0 bottom    at [0.011 1.078 0.056], skin +34.5 mm
+   collar end 0 top       at [0.047 1.076 0.069], skin +45.9 mm
+   collar end 1 bottom    at [-0.028  1.07   0.064], skin +37.1 mm
+   collar end 1 top       at [-0.067  1.073  0.08 ], skin +55.0 mm
+N 0.290 R 0.000 D 0.040: solver ended (frame limit): 2400 frames in 108.0 s = 22.2 frames/s, step median 41.4 ms; seams 0.28 mm, stretch 1.206, inside 0 (deepest 0.0 mm at front_r [0.1   0.373]), 19 edges through faces (118 s)
+   | generation 0 frame 2100, last 300 frames 41.1 ms median, 0 grabbed, 137 seam pairs (widest 0.0001 m), edge max 1.21, y 0.740..1.133, moved 8.0e-04 m (point 712)  <- front_l [0.28  0.293] at [0.068 1.049 0.041], skin +14.6 mm
+   | generation 0 frame 2200, last 300 frames 41.1 ms median, 0 grabbed, 137 seam pairs (widest 0.0002 m), edge max 1.19, y 0.740..1.133, moved 7.1e-04 m (point 706)  <- front_l [0.224 0.301] at [0.028 1.075 0.042], skin +23.6 mm
+   | generation 0 frame 2300, last 300 frames 41.1 ms median, 0 grabbed, 137 seam pairs (widest 0.0002 m), edge max 1.20, y 0.740..1.133, moved 1.2e-03 m (point 711)  <- front_l [0.269 0.312] at [0.054 1.065 0.033], skin +15.0 mm
+   | generation 0 frame 2400, last 300 frames 41.2 ms median, 0 grabbed, 137 seam pairs (widest 0.0002 m), edge max 1.21, y 0.740..1.133, moved 1.2e-03 m (point 711)  <- front_l [0.269 0.312] at [0.054 1.065 0.033], skin +15.0 mm
+   | generation 0 ended after 108.0 s: frame limit
+   | solver ended (frame limit): 2400 frames in 108.0 s = 22.2 frames/s, step median 41.4 ms
+   front_r cf             at [-0.026  1.06   0.067], skin +31.7 mm
+   front_r corner         at [-0.029  1.041  0.06 ], skin +12.4 mm
+   front_l cf             at [0.005 1.063 0.041], skin +13.2 mm
+   front_l corner         at [-0.012  1.069  0.052], skin +26.2 mm
+   collar end 0 bottom    at [0.005 1.063 0.041], skin +13.2 mm
+   collar end 0 top       at [0.023 1.053 0.075], skin +32.5 mm
+   collar end 1 bottom    at [-0.026  1.06   0.067], skin +31.7 mm
+   collar end 1 top       at [-0.069  1.065  0.09 ], skin +55.0 mm
+N 0.290 R 0.000 D 0.040: solver ended (at rest): 728 frames in 33.2 s = 21.9 frames/s, step median 39.6 ms; seams 0.03 mm, stretch 1.180, inside 0 (deepest 0.0 mm at front_l [0.269 0.312]), 9 edges through faces (44 s)
+   front_r cf             at [-0.022  1.065  0.068], skin +36.3 mm
+   front_r corner         at [-0.029  1.05   0.055], skin +16.7 mm
+   front_l cf             at [0.012 1.073 0.052], skin +28.9 mm
+   front_l corner         at [-1.000e-03  1.077e+00  6.700e-02], skin +37.3 mm
+   collar end 0 bottom    at [0.012 1.073 0.052], skin +28.9 mm
+   collar end 0 top       at [0.051 1.066 0.074], skin +41.6 mm
+   collar end 1 bottom    at [-0.022  1.065  0.068], skin +36.3 mm
+   collar end 1 top       at [-0.066  1.074  0.089], skin +60.2 mm
+N 0.290 R 0.000 D 0.040: solver ended (at rest): 614 frames in 28.4 s = 21.6 frames/s, step median 40.0 ms; seams 0.07 mm, stretch 1.240, inside 0 (deepest 0.0 mm at front_l [0.215 0.233]), 14 edges through faces (38 s)
+   front_r cf             at [1.000e-03 1.073e+00 6.400e-02], skin +38.7 mm
+   front_r corner         at [-1.000e-03  1.064e+00  8.200e-02], skin +47.6 mm
+   front_l cf             at [0.035 1.066 0.063], skin +33.6 mm
+   front_l corner         at [0.023 1.08  0.07 ], skin +40.9 mm
+   collar end 0 bottom    at [0.035 1.066 0.063], skin +33.6 mm
+   collar end 0 top       at [0.082 1.049 0.072], skin +38.1 mm
+   collar end 1 bottom    at [1.000e-03 1.073e+00 6.400e-02], skin +38.7 mm
+   collar end 1 top       at [-0.042  1.071  0.075], skin +44.6 mm

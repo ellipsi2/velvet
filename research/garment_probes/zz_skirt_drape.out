@@ -1,0 +1,33 @@
+Setting breakpad minidump AppID = 502570
+SteamInternal_SetMinidumpSteamID:  Caching Steam ID:  76561198063657916 [API loaded no]
+chain 9.1 s; sew errors () warnings (); mesh (); sim ()
+seams 9 zippers {1: [8, 9]}
+points 5742 tris 11026 pairs 140; ladder {1: (21, 0.182)}; zmass 8.73 g; arranged y 0.511..0.882
+start: min distance to skin 0.0759 m, inside 0
+   | zipper weight: 42 points carry 8.73 g (at most 0.864 g a point)
+   | generation 0 frame 300, last 300 frames 60.2 ms median, 0 grabbed, 140 seam pairs (widest 0.0000 m), edge max 1.23, y 0.505..0.883, moved 1.4e-04 m
+   | generation 0 frame 600, last 300 frames 60.5 ms median, 0 grabbed, 140 seam pairs (widest 0.0000 m), edge max 1.22, y 0.507..0.883, moved 7.3e-05 m
+   | generation 0 frame 900, last 300 frames 60.4 ms median, 0 grabbed, 140 seam pairs (widest 0.0000 m), edge max 1.22, y 0.508..0.883, moved 1.0e-04 m
+   | generation 0 frame 1200, last 300 frames 60.3 ms median, 0 grabbed, 140 seam pairs (widest 0.0000 m), edge max 1.22, y 0.508..0.883, moved 2.3e-05 m
+   | generation 0 frame 1500, last 300 frames 60.6 ms median, 0 grabbed, 140 seam pairs (widest 0.0000 m), edge max 1.22, y 0.508..0.883, moved 2.1e-05 m
+   | generation 0 frame 1800, last 300 frames 60.5 ms median, 0 grabbed, 140 seam pairs (widest 0.0000 m), edge max 1.22, y 0.507..0.883, moved 5.5e-05 m
+   | generation 0 frame 2100, last 300 frames 60.8 ms median, 0 grabbed, 140 seam pairs (widest 0.0000 m), edge max 1.22, y 0.507..0.883, moved 2.5e-05 m
+   | generation 0 frame 2400, last 300 frames 60.8 ms median, 0 grabbed, 140 seam pairs (widest 0.0000 m), edge max 1.22, y 0.507..0.883, moved 9.0e-06 m
+   | generation 0 frame 2700, last 300 frames 60.8 ms median, 0 grabbed, 140 seam pairs (widest 0.0000 m), edge max 1.22, y 0.507..0.883, moved 1.4e-05 m
+   | resting at frame 2747 (seam file 2)
+   sent slider 0.5: 129 pairs (closed 140)
+   | zipper weight: 42 points carry 8.73 g (at most 0.764 g a point)
+   | generation 0 frame 3000, last 300 frames 60.5 ms median, 0 grabbed, 129 seam pairs (widest 0.0000 m), edge max 1.20, y 0.488..0.873, moved 7.0e-05 m
+   | generation 0 frame 3300, last 300 frames 60.7 ms median, 0 grabbed, 129 seam pairs (widest 0.0000 m), edge max 1.20, y 0.488..0.872, moved 1.0e-05 m
+   | generation 0 frame 3600, last 300 frames 60.9 ms median, 0 grabbed, 129 seam pairs (widest 0.0000 m), edge max 1.20, y 0.488..0.871, moved 1.8e-05 m
+   | generation 0 frame 3900, last 300 frames 60.3 ms median, 0 grabbed, 129 seam pairs (widest 0.0000 m), edge max 1.20, y 0.487..0.871, moved 2.6e-05 m
+   | generation 0 frame 4200, last 300 frames 60.4 ms median, 0 grabbed, 129 seam pairs (widest 0.0000 m), edge max 1.20, y 0.487..0.870, moved 5.5e-05 m
+   | generation 0 frame 4500, last 300 frames 60.4 ms median, 0 grabbed, 129 seam pairs (widest 0.0000 m), edge max 1.20, y 0.487..0.870, moved 3.8e-06 m
+   | generation 0 frame 4800, last 300 frames 60.6 ms median, 0 grabbed, 129 seam pairs (widest 0.0000 m), edge max 1.20, y 0.487..0.870, moved 1.1e-05 m
+   | generation 0 frame 5100, last 300 frames 60.5 ms median, 0 grabbed, 129 seam pairs (widest 0.0000 m), edge max 1.20, y 0.487..0.869, moved 3.0e-05 m
+   | resting at frame 5279 (seam file 4)
+   | generation 0 ended after 312.3 s: quit request
+ended: solver ended (quit request): 5279 frames in 312.3 s = 16.9 frames/s, step median 60.5 ms
+closed: gap 0.02 mm stretch 1.22 inside 0 deepest 0.00 mm; zipper closed gap 0.02 mm, open mean gap 0.0 mm; y 0.507..0.883
+open: gap 0.02 mm stretch 1.20 inside 0 deepest 0.00 mm; zipper closed gap 0.02 mm, open mean gap 31.1 mm; y 0.486..0.869
+total 326 s

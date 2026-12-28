@@ -1,0 +1,4 @@
+Setting breakpad minidump AppID = 502570
+SteamInternal_SetMinidumpSteamID:  Caching Steam ID:  76561198063657916 [API loaded no]
+old solver ended (at rest): 522 frames in 24.3 s = 21.4 frames/s, step median 38.1 ms seams 0.01 mm stretch 1.330 inside 1 (27 s)
+new solver ended (at rest): 542 frames in 25.1 s = 21.6 frames/s, step median 38.8 ms seams 0.02 mm stretch 1.122 inside 0 (28 s)

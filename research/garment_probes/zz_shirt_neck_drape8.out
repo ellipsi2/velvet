@@ -1,0 +1,46 @@
+Setting breakpad minidump AppID = 502570
+SteamInternal_SetMinidumpSteamID:  Caching Steam ID:  76561198063657916 [API loaded no]
+   starts -15.4 mm off the skin at the nearest
+N 0.290 R 0.000 D 0.040 O 0.020: solver ended (at rest): 408 frames in 18.7 s = 21.8 frames/s, step median 36.6 ms; seams 0.01 mm, stretch 1.064, inside 0 (deepest 0.0 mm at front_r [0.154 0.229]), 0 edges through faces (32 s)
+   tangles: {}
+   front_r cf             at [0.002 1.049 0.072], skin +30.8 mm
+   front_r corner         at [0.022 1.044 0.067], skin +21.4 mm
+   front_l cf             at [0.009 1.05  0.08 ], skin +36.7 mm
+   front_l corner         at [-0.008  1.048  0.091], skin +43.6 mm
+   collar end 0 bottom    at [0.009 1.05  0.08 ], skin +36.7 mm
+   collar end 0 top       at [0.049 1.051 0.093], skin +42.4 mm
+   collar end 1 bottom    at [0.002 1.049 0.072], skin +30.8 mm
+   collar end 1 top       at [-0.038  1.055  0.093], skin +44.6 mm
+   starts -15.4 mm off the skin at the nearest
+N 0.290 R 0.000 D 0.040 O 0.020: solver ended (at rest): 411 frames in 18.8 s = 21.8 frames/s, step median 36.6 ms; seams 0.01 mm, stretch 1.064, inside 0 (deepest 0.0 mm at front_r [0.154 0.229]), 0 edges through faces (28 s)
+   tangles: {}
+   front_r cf             at [0.002 1.049 0.072], skin +30.8 mm
+   front_r corner         at [0.022 1.044 0.068], skin +21.4 mm
+   front_l cf             at [0.009 1.05  0.08 ], skin +36.8 mm
+   front_l corner         at [-0.008  1.048  0.091], skin +43.7 mm
+   collar end 0 bottom    at [0.009 1.05  0.08 ], skin +36.8 mm
+   collar end 0 top       at [0.049 1.051 0.094], skin +42.4 mm
+   collar end 1 bottom    at [0.002 1.049 0.072], skin +30.8 mm
+   collar end 1 top       at [-0.038  1.055  0.093], skin +44.6 mm
+   starts -15.4 mm off the skin at the nearest
+N 0.290 R 0.000 D 0.040 O 0.020: solver ended (at rest): 385 frames in 17.7 s = 21.7 frames/s, step median 36.5 ms; seams 0.01 mm, stretch 1.064, inside 0 (deepest 0.0 mm at front_r [0.154 0.229]), 0 edges through faces (28 s)
+   tangles: {}
+   front_r cf             at [0.002 1.049 0.072], skin +30.9 mm
+   front_r corner         at [0.022 1.044 0.068], skin +21.7 mm
+   front_l cf             at [0.009 1.05  0.081], skin +37.0 mm
+   front_l corner         at [-0.009  1.048  0.092], skin +43.9 mm
+   collar end 0 bottom    at [0.009 1.05  0.081], skin +37.0 mm
+   collar end 0 top       at [0.049 1.051 0.094], skin +42.3 mm
+   collar end 1 bottom    at [0.002 1.049 0.072], skin +30.9 mm
+   collar end 1 top       at [-0.038  1.055  0.093], skin +44.4 mm
+   starts -15.4 mm off the skin at the nearest
+N 0.290 R 0.000 D 0.040 O 0.020: solver ended (at rest): 429 frames in 19.4 s = 22.2 frames/s, step median 35.8 ms; seams 0.01 mm, stretch 1.064, inside 0 (deepest 0.0 mm at front_r [0.154 0.229]), 0 edges through faces (29 s)
+   tangles: {}
+   front_r cf             at [0.002 1.049 0.072], skin +30.8 mm
+   front_r corner         at [0.022 1.044 0.068], skin +21.5 mm
+   front_l cf             at [0.009 1.05  0.081], skin +36.9 mm
+   front_l corner         at [-0.009  1.048  0.091], skin +43.8 mm
+   collar end 0 bottom    at [0.009 1.05  0.081], skin +36.9 mm
+   collar end 0 top       at [0.049 1.051 0.094], skin +42.5 mm
+   collar end 1 bottom    at [0.002 1.049 0.072], skin +30.8 mm
+   collar end 1 top       at [-0.038  1.055  0.093], skin +44.6 mm

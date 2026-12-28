@@ -1,0 +1,42 @@
+Setting breakpad minidump AppID = 502570
+SteamInternal_SetMinidumpSteamID:  Caching Steam ID:  76561198063657916 [API loaded no]
+N 0.290 R 0.030 D 0.040: solver ended (at rest): 481 frames in 22.3 s = 21.6 frames/s, step median 38.6 ms; seams 0.01 mm, stretch 1.253, inside 1 (deepest 1.6 mm at front_l [0.18 0.29]), 13 edges through faces (36 s)
+   tangles: {'front_l through front_l': (6, [[0.2709999978542328, 0.33500000834465027], [0.27399998903274536, 0.3400000035762787], [0.2759999930858612, 0.34599998593330383]]), 'front_r through front_r': (7, [[0.10599999874830246, 0.35899999737739563], [0.2199999988079071, 0.2759999930858612], [0.12999999523162842, 0.3330000042915344]])}
+   front_r cf             at [-0.027  1.095  0.06 ], skin +26.0 mm
+   front_r corner         at [-0.03   1.079  0.048], skin +30.7 mm
+   front_l cf             at [0.015 1.107 0.055], skin +9.4 mm
+   front_l corner         at [-0.     1.122  0.057], skin -1.6 mm
+   collar end 0 bottom    at [0.015 1.107 0.055], skin +9.4 mm
+   collar end 0 top       at [0.056 1.1   0.087], skin +48.8 mm
+   collar end 1 bottom    at [-0.027  1.095  0.06 ], skin +26.0 mm
+   collar end 1 top       at [-0.061  1.086  0.085], skin +60.1 mm
+N 0.290 R 0.030 D 0.040: solver ended (at rest): 387 frames in 18.9 s = 20.5 frames/s, step median 40.3 ms; seams 0.47 mm, stretch 1.260, inside 1 (deepest 2.1 mm at front_l [0.18 0.29]), 15 edges through faces (29 s)
+   tangles: {'collar through front_r': (4, [[0.33899998664855957, 0.009999999776482582], [0.34200000762939453, 0.014999999664723873], [0.35100001096725464, 0.012000000104308128]]), 'front_l through front_l': (6, [[0.25999999046325684, 0.3179999887943268], [0.25999999046325684, 0.3179999887943268], [0.2639999985694885, 0.3240000009536743]]), 'front_r through front_r': (5, [[0.12999999523162842, 0.3330000042915344], [0.12999999523162842, 0.3330000042915344], [0.1340000033378601, 0.35199999809265137]])}
+   front_r cf             at [-0.022  1.086  0.052], skin +31.9 mm
+   front_r corner         at [-0.009  1.069  0.059], skin +31.6 mm
+   front_l cf             at [0.018 1.107 0.044], skin +12.1 mm
+   front_l corner         at [0.002 1.121 0.047], skin -2.1 mm
+   collar end 0 bottom    at [0.018 1.107 0.044], skin +12.1 mm
+   collar end 0 top       at [0.052 1.095 0.083], skin +47.7 mm
+   collar end 1 bottom    at [-0.022  1.086  0.052], skin +31.9 mm
+   collar end 1 top       at [-0.059  1.069  0.077], skin +47.5 mm
+N 0.290 R 0.030 D 0.040: solver ended (at rest): 442 frames in 20.7 s = 21.3 frames/s, step median 39.3 ms; seams 0.57 mm, stretch 1.207, inside 1 (deepest 2.5 mm at front_l [0.18 0.29]), 9 edges through faces (31 s)
+   tangles: {'front_l through front_l': (4, [[0.27399998903274536, 0.3400000035762787], [0.28200000524520874, 0.35499998927116394], [0.2840000092983246, 0.36000001430511475]]), 'front_r through front_r': (5, [[0.09000000357627869, 0.3700000047683716], [0.10999999940395355, 0.37700000405311584], [0.11299999803304672, 0.3709999918937683]])}
+   front_r cf             at [-0.019  1.081  0.053], skin +34.5 mm
+   front_r corner         at [-0.004  1.067  0.06 ], skin +31.5 mm
+   front_l cf             at [0.019 1.109 0.047], skin +9.8 mm
+   front_l corner         at [0.003 1.121 0.049], skin -2.5 mm
+   collar end 0 bottom    at [0.019 1.109 0.047], skin +9.8 mm
+   collar end 0 top       at [0.059 1.105 0.081], skin +43.9 mm
+   collar end 1 bottom    at [-0.019  1.081  0.053], skin +34.5 mm
+   collar end 1 top       at [-0.059  1.067  0.072], skin +42.8 mm
+N 0.290 R 0.030 D 0.040: solver ended (at rest): 616 frames in 28.1 s = 21.9 frames/s, step median 38.9 ms; seams 0.02 mm, stretch 1.222, inside 1 (deepest 1.4 mm at front_l [0.18 0.29]), 9 edges through faces (38 s)
+   tangles: {'front_l through front_l': (8, [[0.25999999046325684, 0.3179999887943268], [0.25999999046325684, 0.3179999887943268], [0.2639999985694885, 0.3240000009536743]]), 'front_r through front_r': (1, [[0.2199999988079071, 0.2759999930858612]])}
+   front_r cf             at [-0.021  1.099  0.059], skin +20.1 mm
+   front_r corner         at [-0.026  1.083  0.047], skin +32.2 mm
+   front_l cf             at [0.019 1.108 0.047], skin +11.1 mm
+   front_l corner         at [0.003 1.122 0.051], skin -1.4 mm
+   collar end 0 bottom    at [0.019 1.108 0.047], skin +11.1 mm
+   collar end 0 top       at [0.055 1.086 0.082], skin +55.2 mm
+   collar end 1 bottom    at [-0.021  1.099  0.059], skin +20.1 mm
+   collar end 1 top       at [-0.059  1.092  0.081], skin +52.3 mm

@@ -24,7 +24,11 @@ Files of the whole session, made by Houdini before the solver starts:
                     generation, pos (K,3) where they go; written before ctl[5] becomes k
   <prefix>.tgt  float32[MAXG,4]  Houdini -> solver.  target position and weight (0..1) per grabbed point
   <prefix>.sew  int32[4+2*MAXP]  Houdini -> solver.  [0] write counter, [1] number of pairs, [2] generation the point
-                    numbers belong to, [4:] the pairs
+                    numbers belong to, [3] rows of the .zms file, [4:] the pairs
+  <prefix>.zms  float32[MAXZ,2]  Houdini -> solver, written inside the same write counter as .sew (count in .sew [3]):
+                    the zippers' weight, [point, kg] rows added to those points' mass (garment_zipper.live: teeth and
+                    tapes along each zipper, its slider and puller where the slider is now, its stoppers).  Missing:
+                    no zipper weight.
   <prefix>.swp  float32[MAXP,16]  Houdini -> solver, written inside the same write counter as .sew: each pair's Seamline
                     Property (PROPS names the columns; garment_shape._seam_props makes them): the fold hinge (a
                     triangle of each side at the pair's point, counter-clockwise in pattern space, so its normal is the
@@ -116,6 +120,7 @@ PRESETS = {"normal": {"timestep": 1.0 / 60.0, "substeps": 10, "iterations": 4, "
            "animation": {"timestep": 1.0 / 60.0, "substeps": 20, "iterations": 4, "cgiterations": 10, "nonlinear": 1, "airdamping": 0.5},
            "fitting": {"timestep": 1.0 / 60.0, "substeps": 10, "iterations": 10, "cgiterations": 20, "nonlinear": 1, "airdamping": 2.0}}
 MAXP = 4096                                                 # seam point pairs; more are not sewn (garment_shape warns)
+MAXZ = 2 * MAXP                                             # zipper weight rows (.zms)
 HDR, CTL, SEW = 16, 8 + MAXG, 4 + 2 * MAXP
 # Seamline Property per seam pair (the .swp file), column names: ua va ia / ub vb ib the triangle of side a / b on the
 # seam segment from this pair's point to the next (the other two points counter-clockwise in pattern space, and the one
@@ -141,6 +146,11 @@ def no_props(n):
 def props_file(prefix, create=False):
     """The .swp file of a session (seam properties of the pairs of .sew)."""
     return np.memmap(prefix + ".swp", dtype=np.float32, mode="w+" if create else "r+", shape=(MAXP, NPROP))
+
+
+def zmass_file(prefix, create=False):
+    """The .zms file of a session (the zippers' weight on points, garment_zipper)."""
+    return np.memmap(prefix + ".zms", dtype=np.float32, mode="w+" if create else "r+", shape=(MAXZ, 2))
 
 
 def control(prefix, create=False):
@@ -216,15 +226,23 @@ def send(ctl, tgt, idx, targets, weights=None, quit=False):
     ctl[0] += 1
 
 
-def write_sew(sew, pairs, gen, props=None, swp=None):
+def write_sew(sew, pairs, gen, props=None, swp=None, zmass=None, zms=None):
     """Houdini side: the seams of generation gen are these point pairs (K,2), with their Seamline Property (K, NPROP)
-    in the .swp file `swp` (None: no fold, tension or sublayer).  Returns how many were dropped."""
+    in the .swp file `swp` (None: no fold, tension or sublayer), and the zippers' weight (M,2) [point, kg] in the .zms
+    file `zms` (None: none).  Returns how many pairs were dropped."""
     pairs = np.asarray(pairs, dtype=np.int32).reshape(-1, 2)
     n = min(len(pairs), MAXP)
     sew[0] += 1
     if swp is not None:
         swp[:n] = np.asarray(props, dtype=np.float32).reshape(-1, NPROP)[:n] if props is not None and len(props) >= n else no_props(n)
         swp.flush()
+    m = 0
+    if zms is not None:
+        zm = np.asarray(zmass if zmass is not None else np.zeros((0, 2)), dtype=np.float32).reshape(-1, 2)
+        m = min(len(zm), MAXZ)
+        zms[:m] = zm[:m]
+        zms.flush()
+    sew[3] = m
     sew[1], sew[2] = n, gen
     sew[4:4 + 2 * n] = pairs[:n].reshape(-1)
     sew[0] += 1
@@ -751,6 +769,7 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False, frames=0, every=
 
     ctl, tgt, sew = control(prefix)
     swp = props_file(prefix) if os.path.exists(prefix + ".swp") else None
+    zms = zmass_file(prefix) if os.path.exists(prefix + ".zms") else None
     state = {"beat": -1, "beat_time": time.time(), "frames": 0, "times": [], "resets": 0}
 
     def run(gen):
@@ -852,6 +871,7 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False, frames=0, every=
         if cfg["ground"]:
             b.add_ground_plane(height=cfg["groundheight"])
         model = b.finalize()
+        base_mass = model.particle_mass.numpy().astype(np.float64).copy()   # the cloth's own (the zippers' weight comes with the seams)
         # Bending of each edge (Style3D's: model.edge_bending_properties[:, 0], read when the solver is made): times the
         # larger reinforcement of its two triangles; with buckling (its first point's fabric), Style3D keeps Buckling
         # Stiffness of it and buckle_force adds the rest, saturated at the buckling angle
@@ -1125,6 +1145,7 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False, frames=0, every=
         pairs = np.zeros((0, 2), dtype=np.int32)
         pins = target = anchors = np.zeros((0, 3), dtype=np.float32)
         frame, cseq, sseq, gate, still, why, reset = 0, -1, -1, 0, 0, None, None
+        zmass_on = False
         gravity = True
         while why is None:
             c = stable(ctl, lambda: (ctl[:8].copy(), ctl[8:8 + int(ctl[2])].copy(), tgt[:int(ctl[2])].copy()))
@@ -1179,7 +1200,8 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False, frames=0, every=
                 why = "no heartbeat for %.0f s" % idle; break
             if int(sew[0]) != sseq:                         # the seams changed
                 v = stable(sew, lambda: (int(sew[0]), int(sew[2]), sew[4:4 + 2 * int(sew[1])].copy(),
-                                         np.array(swp[:int(sew[1])]) if swp is not None else no_props(int(sew[1]))))
+                                         np.array(swp[:int(sew[1])]) if swp is not None else no_props(int(sew[1])),
+                                         np.array(zms[:int(sew[3])]) if zms is not None else np.zeros((0, 2), dtype=np.float32)))
                 if v is not None and v[1] == gen:
                     sseq, pairs = v[0], v[2].reshape(-1, 2)
                     ok = (pairs >= 0).all(axis=1) & (pairs < n).all(axis=1)
@@ -1208,6 +1230,15 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False, frames=0, every=
                         while root[r] != r: r = root[r]
                         root[i] = r
                     weld.assign(root.astype(np.int32))
+                    zm = v[4]                               # the zippers' weight (garment_zipper): on top of the cloth's own mass
+                    zi = zm[:, 0].astype(np.int64) if len(zm) else np.zeros(0, dtype=np.int64)
+                    zok = (zi >= 0) & (zi < n)
+                    zadd = np.zeros(n)
+                    np.add.at(zadd, zi[zok], zm[zok, 1].astype(np.float64))
+                    if zadd.any() or zmass_on:
+                        model.particle_mass.assign((base_mass + zadd).astype(np.float32))
+                        zmass_on = bool(zadd.any())
+                        print("zipper weight: %d points carry %.2f g (at most %.3f g a point)" % (int((zadd > 0).sum()), float(zadd.sum() * 1000), float(zadd.max(initial=0.0) * 1000)), flush=True)
                     length.fill_(1.0e9)
                     blen.fill_(1.0e9)
                     gate, woke = GATE, True
@@ -1218,6 +1249,7 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False, frames=0, every=
                     why = "at rest"; break
                 if not hdr[8]:
                     hdr[0] += 1; hdr[8] = 1; hdr[0] += 1
+                    print("resting at frame %d (seam file %d)" % (frame, sseq), flush=True)
                 time.sleep(0.01)
                 continue
             t0 = time.perf_counter()
@@ -1265,8 +1297,9 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False, frames=0, every=
             if FRAMES and frame >= FRAMES:
                 why = "frame limit"
             if frame % EVERY == 0:
-                print("generation %d frame %d, last 300 frames %.1f ms median, %d grabbed, %d seam pairs (widest %.4f m), edge max %.2f, y %.3f..%.3f, moved %.1e m" % (
-                    gen, frame, float(np.median(state["times"][-300:])), len(grab), len(pairs), widest, edge.max(), P[:, 1].min(), P[:, 1].max(), motion), flush=True)
+                print("generation %d frame %d, last 300 frames %.1f ms median, %d grabbed, %d seam pairs (widest %.4f m), edge max %.2f, y %.3f..%.3f, moved %.1e m (point %d)" % (
+                    gen, frame, float(np.median(state["times"][-300:])), len(grab), len(pairs), widest, edge.max(), P[:, 1].min(), P[:, 1].max(), motion,
+                    int(np.abs(P - before).max(axis=1).argmax())), flush=True)
             spare = 1.0 / FPS - (time.perf_counter() - t0)   # no faster than the display: the GPU is shared with Houdini
             if spare > 0:
                 time.sleep(spare)

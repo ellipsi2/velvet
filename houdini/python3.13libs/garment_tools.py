@@ -56,7 +56,7 @@ addprimattrib(0, "st0", fnone); addprimattrib(0, "st1", fnone);
 addprimattrib(0, "sseam", inone); addprimattrib(0, "sidx", inone); addprimattrib(0, "sside", inone); addprimattrib(0, "ssegs", inone); addprimattrib(0, "srev", inone);
 int np = nprimitives(0);
 int RA[], RB[], RI[], RN[], RV[]; float A0[], A1[], B0[], B1[];   // the seams made: edges, entry, segments, reverse, stretches
-float props[]; string names[];
+float props[]; string names[]; int zips[], zsegs[];
 int k = 0;                                            // seams made so far: `seam` counts those, `seamidx` is the entry in Seams
 for (int i = 0; i < ns; i++) {
     int ea = chi(sprintf("../edgea%d", i + 1)), eb = chi(sprintf("../edgeb%d", i + 1));
@@ -108,6 +108,8 @@ for (int i = 0; i < ns; i++) {
     append(props, chf(sprintf("../ratio%d", i + 1))); append(props, float(chi(sprintf("../sublayer%d", i + 1))));
     append(props, float(chi(sprintf("../hidden%d", i + 1)))); append(props, float(chi(sprintf("../pressed%d", i + 1))));
     append(names, chs(sprintf("../sname%d", i + 1)));
+    // Zipper (garment_zipper): its id (0: a seam) and 2 x its order along the zipper (+1: it runs against its edge)
+    append(zips, chi(sprintf("../zipper%d", i + 1))); append(zsegs, chi(sprintf("../zipseg%d", i + 1)));
     k++;
 }
 for (int p = 0; p < np; p++) {
@@ -135,6 +137,8 @@ setdetailattrib(0, "numseams", k);
 setdetailattrib(0, "edgelen", edgelen);
 setdetailattrib(0, "seamprops", props);
 setdetailattrib(0, "seamnames", names);
+setdetailattrib(0, "seamzip", zips);
+setdetailattrib(0, "seamzseg", zsegs);
 '''
 
 VEX_RESAMPLE = VEX_SPACING + '''
@@ -271,6 +275,11 @@ for (int p = 0; p < nprimitives(1); p++) {
 if (hasdetailattrib(1, "seamprops")) {
     float sp[] = detail(1, "seamprops"); string sn[] = detail(1, "seamnames");
     setdetailattrib(0, "seamprops", sp); setdetailattrib(0, "seamnames", sn);
+}
+// the zippers' seams (Garment Sew: zipper#, zipseg#; garment_zipper.ladders)
+if (hasdetailattrib(1, "seamzip")) {
+    int sz[] = detail(1, "seamzip"); int sg[] = detail(1, "seamzseg");
+    setdetailattrib(0, "seamzip", sz); setdetailattrib(0, "seamzseg", sg);
 }
 // the panels' reinforcement and texture (Garment Pattern: garment_fabric.extra_of) for the mesh and the solver
 if (hasdetailattrib(1, "garment_extra")) { string ge = detail(1, "garment_extra"); setdetailattrib(0, "garment_extra", ge); }
@@ -623,6 +632,10 @@ def build_hdas():
                                                  help="MD's Press: the seam is Turned and pressed flat, its fold spring garment_link.PRESS_K times a Turned seam's."))
     seams.addParmTemplate(hou.IntParmTemplate("mngroup#", "M:N Group", 1, default_value=(0,), min=0, max=100,
                                               help="The seams made by one M:N Segment / Free Sewing or Pleats Sewing share a number (0: none); Edit Sewing selects them as one."))
+    seams.addParmTemplate(hou.IntParmTemplate("zipper#", "Zipper", 1, default_value=(0,), min=0, max=1000,
+                                              help="The seam is a piece of zipper with this id (0: a seam; garment_zipper): Garment Sim's zipper slider opens and closes its pairs."))
+    seams.addParmTemplate(hou.IntParmTemplate("zipseg#", "Zipper Piece", 1, default_value=(0,), min=0, max=10000,
+                                              help="2 x the order of this piece along its zipper (from its bottom), + 1 when the piece runs against its edge."))
     ptg.append(seams)
     _finish(sub, sew, "garment_sew", "Garment Sew", ptg, state="garment_sew_pick", messages="sew")   # houdini/viewer_states/garment_sew_pick.py
 
@@ -883,6 +896,8 @@ def build_hdas():
                                                     help="The garment's %s on the cloth (the second output, drawn in the garment view; MD: Show/Hide)." % what))
     disp.addParmTemplate(hou.ToggleParmTemplate("showobjtrims", "Show OBJ Trim", default_value=True,
                                                 help="The OBJ trims glued on the garment (the second output; the 3D tool's Edit 3D > OBJ Trim). Hidden ones still act in the simulation."))
+    disp.addParmTemplate(hou.ToggleParmTemplate("showzippers", "Show Zipper", default_value=True,
+                                                help="The zippers on the garment: tapes, teeth, sliders, pullers, stoppers (the second output; the 3D tool's Edit 3D > Zipper). Hidden ones still act in the simulation."))
     disp.addParmTemplate(hou.ToggleParmTemplate("showmeasures", "Show Garment Measures", default_value=True,
                                                 help="The 3D garment measures (the third output, drawn in the garment view; the 3D tool's Edit 3D > Garment Measure). Their lengths follow the simulated cloth."))
     disp.addParmTemplate(hou.StringParmTemplate("surface3d", "3D Surface", 1, default_value=("solid",), menu_items=("solid", "wireframe", "translucent"),
@@ -893,6 +908,7 @@ def build_hdas():
     ptg.append(hou.DataParmTemplate("shape_kept", "Kept Shape", 1, is_hidden=True))
     ptg.append(hou.StringParmTemplate("objtrims", "OBJ Trims", 1, is_hidden=True))           # garment_objtrim (json)
     ptg.append(hou.StringParmTemplate("measures3d", "Garment Measures", 1, is_hidden=True))  # garment_measure (json)
+    ptg.append(hou.StringParmTemplate("zippers", "Zippers", 1, is_hidden=True))              # garment_zipper (json)
     _finish(sub, [py, trim, meas], "garment_sim", "Garment Sim", ptg, state="garment_shape_drag", messages="from_solver", inputs=2)   # houdini/viewer_states/garment_shape_drag.py
 
     _build_avatar(geo)
@@ -1317,12 +1333,135 @@ def _shirt_finish(node):
     shift = lambda p, cx, cy: (round((box(p)[0] + box(p)[2]) / 2 - cx, 4), round((box(p)[1] + box(p)[3]) / 2 - cy, 4))
     import garment_fabric as gf_
     fall = 1 if gf_._dist_to_line([(total / 2, height)], gi.shape_samples(fold))[1][0] > 0 else -1
+    # the collar is wrapped close round the neck (2 cm out), its ends near the centre front, its neckline edge at the
+    # back neck's height: wrapped 6 cm out and 2 cm higher it was a half ring with its ends at the sides, and while the
+    # seams closed the fronts' necklines swung round to the front at the chin's height, so a front's free extension
+    # corner caught under the chin (2.7 - 3.4 mm inside the skin, the chin's slab too thin to push it back out) or
+    # the necklines folded through themselves and never rested (6 of 10 runs failed tests/test_button_topstitch_shirt.py's
+    # drape check; this way 6 of 6 rested in 336 - 342 frames with no tangle and no point inside:
+    # research/garment_probes/zz_shirt_neck_drape9.out and two test runs)
     return {"seams": rows,
-            "points": [("Body_Waist_Front_Over", "Body_Waist_Front", 0.045), ("Neck_Back_Collar", "Neck_Back", 0.06)],
+            "points": [("Body_Waist_Front_Over", "Body_Waist_Front", 0.045), ("Neck_Back_Collar", "Neck_Back", 0.02)],
             "fold3d": [(fold["sid"], 170.0, fall)],         # Fold Arrangement: the collar's fall turned down over its stand
             "arrange": [("front_r", "Body_Waist_Front", shift(P["front_r"], 0.2, 0.19)), ("front_l", "Body_Waist_Front_Over", shift(P["front_l"], 0.2, 0.19)),
                         ("back", "Body_Waist_Back", shift(P["back"], 0.2, 0.19)), ("yoke", "Body_Waist_Back", shift(P["yoke"], 0.2, 0.19)),
-                        ("sleeve_l", "Arm_L_Top", (0, 0.03)), ("sleeve_r", "Arm_R_Top", (0, 0.03)), ("collar", "Neck_Back_Collar", (0, 0.02))]}
+                        ("sleeve_l", "Arm_L_Top", (0, 0.03)), ("sleeve_r", "Arm_R_Top", (0, 0.03)), ("collar", "Neck_Back_Collar", (0, 0.0))]}
+
+
+# The pleated skirt of ladder stage 3 (plan 3.4) for the same avatar: a waistband of two halves with an elastic along
+# its top, two A-line panels (front, back) with two knife pleats each sewn to the band by Pleats Sewing, the right side
+# sewn and the left side closed by a zipper over the band and the top of the skirt (garment_zipper).  Panels are laid
+# out in pattern space with their centre lines at x = SKIRT_X; arranged, the front's +x runs to the avatar's left, the
+# back's to its right (as the shirt's).
+SKIRT = {"top": 0.32, "half_top": 0.125, "half_hem": 0.24, "hip": (0.2, 0.2), "band": 0.04, "band_y": 0.40, "zipper": 0.12,
+         "pleats": {"kind": "knife", "count": 2, "depth": 0.02, "interval": 0.0}, "elastic": 90.0, "edgelen": 0.01,
+         "waist_y": 0.88, "offset": (0.05, 0.08)}
+SKIRT_X = {"front": 0.25, "back": 0.95}
+
+
+def _skirt():
+    """The pleated skirt (SKIRT): panels, then _skirt_finish (pleats, elastic) and _skirt_sew (Pleats Sewing, side seam,
+    zipper) once Garment Sew is there."""
+    C = 1
+    K = SKIRT
+    panels = []
+    for half, x in SKIRT_X.items():
+        ht, hh, top = K["half_top"], K["half_hem"], K["top"]
+        hx, hy = K["hip"]
+        panels.append(("skirt_" + half, [(x - hh, 0), (x + hh, 0), (x + hx, hy, C), (x + ht, top), (x - ht, top), (x - hx, hy, C)]))
+        b0, b1 = K["band_y"], K["band_y"] + K["band"]
+        panels.append(("band_" + half, [(x - ht, b0), (x + ht, b0), (x + ht, b1), (x - ht, b1)]))
+    return {"panels": panels, "seams": [], "finish": _skirt_finish, "sim": {"selfcollide": 1}, "sewparms": {"edgelen": K["edgelen"]}}
+
+
+def _skirt_finish(node):
+    """Knife pleats at the middle of each skirt panel (their right part moves out: Pleats) and an elastic along each
+    band's top (Elastic, SKIRT's ratio).  -> {"arrange", "points", "sew": _skirt_sew, "sim": _skirt_sim}."""
+    import garment_pleats
+    K = SKIRT
+    for half, x in SKIRT_X.items():
+        garment_pleats.pleats_node(node, "skirt_" + half, (x, K["top"]), (x, 0.0), (x + 0.1, K["top"] / 2), **K["pleats"])
+        panels, _ = garment_pattern_mod().load(node)
+        band = next(p for p in panels if p["name"] == "band_" + half)
+        garment_pleats.elastic_node(node, "band_" + half, edge=_edge_near(band, (x, K["band_y"] + K["band"])), ratio=K["elastic"])
+    off_band, off_skirt = K["offset"]
+    return {"points": [("Body_Waist_Front_Band", "Body_Waist_Front", off_band), ("Body_Waist_Back_Band", "Body_Waist_Back", off_band),
+                       ("Body_Hip_Front_Skirt", "Body_Hip_Front", off_skirt), ("Body_Hip_Back_Skirt", "Body_Hip_Back", off_skirt)],
+            "arrange": [("band_front", "Body_Waist_Front_Band", (0, 0)), ("band_back", "Body_Waist_Back_Band", (0, 0)),
+                        ("skirt_front", "Body_Hip_Front_Skirt", (0, 0)), ("skirt_back", "Body_Hip_Back_Skirt", (0, 0))],
+            "sew": _skirt_sew, "sim": _skirt_sim}
+
+
+def _skirt_edges(geo, panel):
+    """{"top" / "bottom": [prims along the top / bottom, left to right], "left", "right": the side edges, "lo", "hi": the
+    bottom's and top's height} of a panel of Garment Sew's input (by their ends)."""
+    prims = [p for p in geo.globPrims("@panel=%s" % panel) if geo.findPrimAttrib("internal") is None or not p.attribValue("internal")]
+    ends = lambda p: (p.vertices()[0].point().position(), p.vertices()[-1].point().position())
+    ys = [c[1] for p in prims for c in ends(p)]
+    lo, hi = min(ys), max(ys)
+    flat = lambda p, y: all(abs(c[1] - y) < 1e-5 for c in ends(p))
+    top = sorted([p for p in prims if flat(p, hi)], key=lambda p: sum(c[0] for c in ends(p)))
+    bottom = sorted([p for p in prims if flat(p, lo)], key=lambda p: sum(c[0] for c in ends(p)))
+    sides = sorted([p for p in prims if not flat(p, hi) and not flat(p, lo)], key=lambda p: sum(c[0] for c in ends(p)))
+    return {"top": top, "bottom": bottom, "left": sides[0], "right": sides[-1], "lo": lo, "hi": hi}
+
+
+def _skirt_sew(sew):
+    """The skirt's seams on Garment Sew `sew`: each band's bottom to its skirt's top by Pleats Sewing (the band shared
+    out over what shows of the pleats), the bands' and skirts' right side (the avatar's right: the front's left edge,
+    the back's right edge) sewn, the left side sewn below the zipper, and the zipper from SKIRT["zipper"] below the
+    skirt's top up over the band's ends (bottom: there; top: the band's top).  -> the zipper's id."""
+    import garment_pleats, garment_zipper
+    gp_ = garment_pattern_mod()
+    geo = sew.inputs()[0].geometry()
+    panels, _ = gp_.load(gp_.upstream(sew))
+    E = {name: _skirt_edges(geo, name) for name in ("skirt_front", "skirt_back", "band_front", "band_back")}
+    up = lambda p: (p.number(), 0.0, 1.0) if p.vertices()[0].point().position()[1] < p.vertices()[-1].point().position()[1] else (p.number(), 1.0, 0.0)
+    lr = lambda p: (p.number(), 0.0, 1.0) if p.vertices()[0].point().position()[0] < p.vertices()[-1].point().position()[0] else (p.number(), 1.0, 0.0)
+    for half in ("front", "back"):                         # Pleats Sewing: the band's bottom to the pleated top, left to right
+        garment_pleats.pleats_sew(sew, geo, panels, [lr(p) for p in E["band_" + half]["bottom"]], [lr(p) for p in E["skirt_" + half]["top"]])
+    sf, sb, bf, bb = E["skirt_front"], E["skirt_back"], E["band_front"], E["band_back"]
+    gp_.sew_chains(sew, geo, [up(sf["left"])], [up(sb["right"])])        # the avatar's right side: skirt, band
+    gp_.sew_chains(sew, geo, [up(bf["left"])], [up(bb["right"])])
+    # the avatar's left side: the front's right edges to the back's left edges, the zipper from zipper_y up
+    zy = SKIRT["top"] - SKIRT["zipper"]
+
+    def split(prim):
+        x0, x1 = up(prim)[1:]
+        t = gp_.fraction_of(prim, _at_y(prim, zy))[0]
+        return (prim.number(), x0, t), (prim.number(), t, x1)
+    f_low, f_high = split(sf["right"])
+    b_low, b_high = split(sb["left"])
+    gp_.sew_chains(sew, geo, [f_low], [b_low])
+    return garment_zipper.create(sew, geo, [f_high, up(bf["right"])], [b_high, up(bb["left"])], name="Side Zipper", sims=[])
+
+
+def _at_y(prim, y):
+    """The point of an edge polyline at height y (pattern space)."""
+    P = [v.point().position() for v in prim.vertices()]
+    for a, b in zip(P, P[1:]):
+        if (a[1] - y) * (b[1] - y) <= 0 and abs(b[1] - a[1]) > 1e-12:
+            u = (y - a[1]) / (b[1] - a[1])
+            return (a[0] + (b[0] - a[0]) * u, y)
+    return (P[0][0], y)
+
+
+def _skirt_sim(shape, placed, body, zid):
+    """Garment Sim of the skirt: the zipper's record (closed), the panels' heights on the avatar (the band's top at
+    SKIRT["waist_y"], the skirt's top at the band's bottom)."""
+    import garment_zipper
+    garment_zipper.edit(shape, "Zipper", lambda d: garment_zipper.ensure(d, zid, "Side Zipper"))
+    guide = body.geometry(1) if len(body.outputConnectors()) > 1 else None
+    pts = {pt.attribValue("name"): pt.position() for pt in guide.points()} if guide is not None and guide.findPointAttrib("name") else {}
+    K = SKIRT
+    band_c = K["waist_y"] - K["band"] / 2
+    skirt_c = K["waist_y"] - K["band"] - K["top"] / 2
+    import garment_arrange
+    for i, r in enumerate(garment_arrange.arrangement_rows(placed), 1):
+        point = r.get("point")
+        if point in pts:
+            want = band_c if r["panel"].startswith("band") else skirt_c
+            placed.parmTuple("shift%d" % i).set((0.0, round(want - pts[point][1], 4)))
 
 
 @_main
@@ -1332,14 +1471,14 @@ def make_chain(workspace=True, garment="starter", fbx=None, skin=""):
     feeds Garment Sim, whose cloth solver process sews and drapes in real time and follows the pattern while it is
     edited (plan 5.7).
 
-    garment: "starter" (two panels), "tshirt" (_tshirt) or "shirt" (_shirt; both need an avatar).  fbx: an avatar FBX, the body through a
+    garment: "starter" (two panels), "tshirt" (_tshirt), "shirt" (_shirt) or "skirt" (_skirt; all three need an avatar).  fbx: an avatar FBX, the body through a
     Garment Avatar node (skin: its Skin Parts) with the panels on its arrangement points (Garment Arrange); without it
     the body is a placeholder ellipsoid and Transform nodes place the starter panels.
 
     With workspace=True (the shelf tool) it also arranges the views, turns the seam picking tool on and starts the
     solver, so the result is on screen instead of two closed objects."""
     import garment_pattern
-    spec = _tshirt() if garment == "tshirt" else _shirt() if garment == "shirt" else STARTER
+    spec = _tshirt() if garment == "tshirt" else _shirt() if garment == "shirt" else _skirt() if garment == "skirt" else STARTER
     if ("arrange" in spec or "finish" in spec) and not fbx:
         raise ValueError("the %s is arranged on an avatar: give fbx" % garment)
     with hou.undos.group("Garment Chain"):
@@ -1357,6 +1496,9 @@ def make_chain(workspace=True, garment="starter", fbx=None, skin=""):
             sew.parm("edgea%d" % i).set(ea); sew.parm("edgeb%d" % i).set(eb); sew.parm("flip%d" % i).set(flip)
         if done.get("seams"):                              # seams by edge id and stretch (garment_pattern.add_seams)
             garment_pattern.add_seams(sew, done["seams"])
+        for k, v in (spec.get("sewparms") or {}).items():
+            sew.parm(k).set(v)
+        zid = done["sew"](sew) if done.get("sew") else None    # seams made on Garment Sew's edges (the skirt's Pleats Sewing, zipper)
         if garment == "starter":                           # positions too, for outlines that lose their ids
             for i, pos in enumerate(((1, 0.17), (0, 0.17), (0.94, 1), (0.06, 1)), 1):
                 sew.parmTuple("posa%d" % i).set(pos); sew.parmTuple("posb%d" % i).set(pos)
@@ -1390,6 +1532,8 @@ def make_chain(workspace=True, garment="starter", fbx=None, skin=""):
         shape.setInput(0, placed); shape.setInput(1, body, 0)
         for k, v in (spec.get("sim") or {}).items():
             shape.parm(k).set(v)
+        if done.get("sim") and fbx:
+            done["sim"](shape, placed, body, zid)
         if done.get("fold3d"):                             # Fold Arrangement of internal lines before the first simulation
             import garment_place
             for sid, degrees, side in done["fold3d"]:

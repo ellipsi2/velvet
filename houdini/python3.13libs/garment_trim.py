@@ -1511,13 +1511,16 @@ def build3d(P, uv, patch, tris, trim, show=None):
 def cook3d(py):
     """Garment Sim's second output (python SOP `trim_3d`): the buttons, buttonholes and topstitches on the garment as
     the solver shows it, after the node's Display toggles Show Button / Show Buttonhole / Show Topstitch, and the
-    node's OBJ trims (garment_objtrim.build3d, Show OBJ Trim)."""
+    node's OBJ trims (garment_objtrim.build3d, Show OBJ Trim) and the zippers (garment_zipper.build3d, Show Zipper)."""
     geo, asset = py.geometry(), py.parent()
     src = py.inputs()[0].geometry()
     geo.clear()
     trim = trim_of_geo(src)
     objtrims = asset.parm("objtrims") is not None and bool(asset.evalParm("objtrims")) and (asset.parm("showobjtrims") is None or bool(asset.evalParm("showobjtrims")))
-    if (not trim and not objtrims) or src.findPointAttrib("pattern") is None or src.findPointAttrib("patch") is None:
+    zippers = src.findGlobalAttrib("seamzip") is not None and any(z > 0 for z in src.attribValue("seamzip"))
+    if asset.parm("zippers") is not None:
+        asset.evalParm("zippers")                         # (a slider moved: cook again)
+    if (not trim and not objtrims and not zippers) or src.findPointAttrib("pattern") is None or src.findPointAttrib("patch") is None:
         return
     show = {k: (asset.parm(p) is None or bool(asset.evalParm(p))) for k, p in (("button", "showbuttons"), ("hole", "showholes"), ("stitch", "showstitches"))}
     P, uv, patch, tris = mesh_arrays(src)
@@ -1527,6 +1530,9 @@ def cook3d(py):
         import garment_objtrim
         out, _ = garment_objtrim.build3d(garment_objtrim.load(asset), garment_objtrim.cloth(src))
         geo.merge(out)
+    if zippers:                                            # zippers (garment_zipper), Show Zipper
+        import garment_zipper
+        garment_zipper.cook3d(asset, src, geo)
 
 
 # ==== node-level edits (one undo step each)
