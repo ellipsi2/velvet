@@ -31,6 +31,14 @@ Why own kernels (research/garment_probes/zj_self_jitter.out):
     -D u_t and Hessian D (I - n n^T), D = mu k depth / max(|u_t|, |v_t| dt, eps dt), capped at FRICTION_CAP, so a
     slip within eps dt is held still (no stick-slip, no jitter) and a faster one meets about mu times the normal force;
     |v_t| dt (the slip speed at the substep's start) keeps a sliding point sliding instead of stopping each substep.
+    That memory fades out below SLIP_MEMORY (the solver's rest speed, 1.2 mm/s): kept at every speed, a point of a
+    crumpled pile whose layers lie near their friction's slope crept on at 0.7 - 1 mm/s (Coulomb's force is the same
+    at every sliding speed) and the starter dropped from 30 cm with Cloth Against Cloth rested within 1,500 frames in
+    1 of 5 runs (test_sim_fabric self).  Faded out below the rest speed and with the cap at 1e5 instead of 1e4 N/m
+    (at 1e4 it rested in 1 of 3; the cap alone at 1e6, 4 of 7): 4 of 4 rested after 282 - 439 frames (5 of 5 with
+    the cap at 1e6, 247 - 810), and gently dropped 183 - 1,024 frames (4 of 4); the slick square of
+    test_fold_bond_fabric friction still slides 64 mm in 20 frames (it passes the rest speed in its first substeps).
+    Faded out below STRIBECK (10 mm/s) instead, that square never started.
     Measured (a 15 cm square resting on a 30 cm one on a 20 degree slope, tests/test_fold_bond_fabric.py friction):
     Friction 0.05 slides 64 mm in 20 frames (g (sin - mu cos): 72 mm), 0.3 and 0.8 hold to 0.0 mm and rest.
     With edge-edge contacts left frictionless only about 2/3 of mu acted (crossing edges carry part of the load).
@@ -81,7 +89,8 @@ DAMPING = 1.0                       # cloth contacts resist the layers' motion t
 PUSH_SPEED = 1.0                    # m/s: the fastest a contact pushes a point out of the body or the ground
 VIN = 0.01                          # m/s: a point moving into the body this fast or faster is pushed out with the whole depth
 STRIBECK = 0.01                     # m/s: the slip speed at which friction has gone most of the way from static to kinetic
-FRICTION_CAP = 1.0e4                # N/m: the stiffest the cloth-against-cloth friction damper gets (as a seam spring)
+FRICTION_CAP = 1.0e5                # N/m: the stiffest the cloth-against-cloth friction damper gets
+SLIP_MEMORY = 1.2e-3                # m/s: a slip slower than this (garment_link's rest speed) is not kept from the substep before
 
 
 @wp.func
@@ -243,7 +252,10 @@ def _slip_friction(ru: wp.vec3, rv: wp.vec3, nn: wp.vec3, limit: float, eps_dt: 
     # other were fixed)
     ut = ru - nn * wp.dot(nn, ru)
     vt = rv - nn * wp.dot(nn, rv)
-    D = wp.min(limit / wp.max(wp.max(wp.length(ut), wp.length(vt) * dt), eps_dt), FRICTION_CAP)
+    # the slip kept from the substep before fades in from SLIP_MEMORY to twice it: a point slower than the rest speed
+    # starts its substep stuck again, so a pile's layers near their friction's slope stop instead of creeping on
+    mem = wp.length(vt) * dt * wp.clamp(wp.length(vt) / SLIP_MEMORY - 1.0, 0.0, 1.0)
+    D = wp.min(limit / wp.max(wp.max(wp.length(ut), mem), eps_dt), FRICTION_CAP)
     return -ut * D, D * (wp.identity(3, float) - wp.outer(nn, nn))
 
 

@@ -20,7 +20,7 @@ research/garment_probes/d_design.py; the only new part is that Garment Sew reads
 Build the asset file (Indie licence, run with hython):
     hython -c "import garment_tools; garment_tools.build_hdas()"
 Shelf tool Garment > Garment Chain calls make_chain()."""
-import functools, os, shutil, threading, time
+import functools, math, os, shutil, threading, time
 import hou
 import garment_link
 
@@ -272,6 +272,8 @@ if (hasdetailattrib(1, "seamprops")) {
 }
 // the panels' reinforcement and texture (Garment Pattern: garment_fabric.extra_of) for the mesh and the solver
 if (hasdetailattrib(1, "garment_extra")) { string ge = detail(1, "garment_extra"); setdetailattrib(0, "garment_extra", ge); }
+// buttons, buttonholes and topstitches (Garment Pattern: garment_trim.trim_of) for Garment Sim
+if (hasdetailattrib(1, "garment_trim")) { string gt = detail(1, "garment_trim"); setdetailattrib(0, "garment_trim", gt); }
 '''
 
 
@@ -540,7 +542,10 @@ def build_hdas():
                                   ("shownames", "Show Pattern Names", True, "each panel's name at its centre"),
                                   ("showgrain", "Show Grainline", False, "each panel's grainline: the warp (pattern y) through its centre"),
                                   ("showlinks", "Show Symmetry / Link Lines", True, "the outlines of linked panels (Linked Editing) in blue"),
-                                  ("showmeas", "Show 2D Measurements", False, "2D Measurements: the distances (mm, purple dashed) from the pointer of the internal shape tools, and from the internal shapes, lines and points that have measurements on, to the panel's outline left, right, up and down")):
+                                  ("showmeas", "Show 2D Measurements", False, "2D Measurements: the distances (mm, purple dashed) from the pointer of the internal shape tools, and from the internal shapes, lines and points that have measurements on, to the panel's outline left, right, up and down"),
+                                  ("showbuttons", "Show Button", True, "the buttons (MD: Show/Hide Button)"),
+                                  ("showholes", "Show Buttonhole", True, "the buttonholes (MD: Show/Hide Buttonhole)"),
+                                  ("showstitches", "Show Topstitch", True, "the topstitches' thread lines (MD: Show/Hide Topstitch)")):
         disp.addParmTemplate(hou.ToggleParmTemplate(name, label, default_value=on, help="The pattern tool draws %s." % text))
     disp.addParmTemplate(hou.StringParmTemplate("surface2d", "2D Surface", 1, default_value=("solid",), menu_items=("solid", "translucent", "wireframe", "random"),
                                                 menu_labels=("Solid", "Translucent", "Wireframe", "Random Color"),
@@ -663,6 +668,8 @@ def build_hdas():
     start = _wrangle(sub, "start_from_last", tri, "point", VEX_RESUME, inputs=(flat,))   # a changed mesh lies on the last shape
     py = sub.createNode("python", "from_solver"); py.setInput(0, start); py.setInput(1, body)
     py.parm("python").set("import garment_shape\ngarment_shape.cook(hou.pwd())\n")
+    trim = sub.createNode("python", "trim_3d"); trim.setInput(0, py)   # output 1: buttons, buttonholes, topstitches on the cloth
+    trim.parm("python").set("import garment_trim\ngarment_trim.cook3d(hou.pwd())\n")
     ptg = hou.ParmTemplateGroup()
     ptg.append(hou.ButtonParmTemplate(
         "simulate", "Simulate", script_callback="import garment_shape; garment_shape.start(kwargs['node'])",
@@ -858,13 +865,16 @@ def build_hdas():
                                                 help="The Garment Avatar's arrangement points as spheres (Arrangement Point Size) in the garment view."))
     disp.addParmTemplate(hou.ToggleParmTemplate("showsewing", "Show Sewing Lines", default_value=True,
                                                 help="The 3D tool draws a line between the sewn points of each seam."))
+    for name, label, what in (("showbuttons", "Show Button", "buttons"), ("showholes", "Show Buttonhole", "buttonholes"), ("showstitches", "Show Topstitch", "topstitches' thread")):
+        disp.addParmTemplate(hou.ToggleParmTemplate(name, label, default_value=True,
+                                                    help="The garment's %s on the cloth (the second output, drawn in the garment view; MD: Show/Hide)." % what))
     disp.addParmTemplate(hou.StringParmTemplate("surface3d", "3D Surface", 1, default_value=("solid",), menu_items=("solid", "wireframe", "translucent"),
                                                 menu_labels=("Solid", "Wireframe", "Translucent"),
                                                 help="How the garment is drawn in the garment view: shaded, its triangle edges, or see-through."))
     ptg.append(disp)
     ptg.append(hou.IntParmTemplate("seq", "Solver Frame", 1, is_hidden=True))
     ptg.append(hou.DataParmTemplate("shape_kept", "Kept Shape", 1, is_hidden=True))
-    _finish(sub, py, "garment_sim", "Garment Sim", ptg, state="garment_shape_drag", messages="from_solver", inputs=2)   # houdini/viewer_states/garment_shape_drag.py
+    _finish(sub, [py, trim], "garment_sim", "Garment Sim", ptg, state="garment_shape_drag", messages="from_solver", inputs=2)   # houdini/viewer_states/garment_shape_drag.py
 
     _build_avatar(geo)
     _build_arrange(geo)
@@ -1077,6 +1087,8 @@ def add_view(shape, out, body, avatar=None):
         sw.setInput(0, empty); sw.setInput(1, dots)
         sw.parm("input").setExpression('ch("%s/showpoints")' % rel)
         parts.append(sw)
+    trim = net.createNode("null", "TRIM"); trim.setInput(0, shape, 1)   # buttons, buttonholes, topstitches (Garment Sim's output 1)
+    parts.append(trim)
     view = net.createNode("merge", "VIEW")
     for i, n in enumerate(parts):
         view.setInput(i, n)
@@ -1140,6 +1152,155 @@ def _tshirt():
                         ("sleeve_l", "Arm_L_Top", (0, 0.03)), ("sleeve_r", "Arm_R_Top", (0, 0.03))]}
 
 
+def _shirt():
+    """The shirt of ladder stage 2 (plan 3.4) for the same avatar as the T-shirt: two fronts with a 2 cm button
+    extension past the centre front each (4 cm overlap), a back, two short sleeves and a collar.  _shirt_finish then
+    makes the stage's features on it: a segment dart in each front's hem, the back cut into a yoke and a lower back
+    by an internal line (Cut & Sew), two internal darts in the lower back, the collar's fold line (Fold Pattern), the
+    buttons along the right front's edge duplicated as buttonholes on the left front and fastened, and topstitches on
+    the collar, the left front's placket and the yoke seam."""
+    C = 1
+    front_r = [(0, 0), (0.22, 0), (0.22, 0.29), (0.16, 0.31, C), (0.12, 0.38), (0.06, 0.36), (0.055, 0.3, C), (0, 0.27)]
+    front_l = [(0.4 - p[0],) + tuple(p[1:]) for p in front_r]
+    # the back's neck leaves the shoulders square (as the fronts' do), so the neckline the collar is sewn to has no
+    # corner at the shoulder seams
+    back = [(0, 0), (0.4, 0), (0.4, 0.27), (0.345, 0.3, C), (0.34, 0.36), (0.28, 0.38), (0.272, 0.364, C), (0.24, 0.352, C),
+            (0.2, 0.35, C), (0.16, 0.352, C), (0.128, 0.364, C), (0.12, 0.38), (0.06, 0.36), (0.055, 0.3, C), (0, 0.27)]
+    sleeve = [(0, 0), (0.22, 0), (0.22, 0.1), (0.175, 0.145, C), (0.11, 0.16), (0.045, 0.145, C), (0, 0.1)]
+    return {"panels": [("front_r", front_r), ("front_l", front_l), ("back", back), ("sleeve_l", sleeve), ("sleeve_r", sleeve)],
+            "seams": [], "finish": _shirt_finish, "sim": {"selfcollide": 1}}
+
+
+def _edge_near(panel, q):
+    """Id of the outline edge of `panel` that passes nearest q (pattern space)."""
+    return min(garment_pattern_mod().outline(panel), key=lambda o: min(garment_pattern_mod()._seg_near(q, a, b)[0] for a, b in zip(o[3], o[3][1:])))[2]
+
+
+def garment_pattern_mod():
+    import garment_pattern
+    return garment_pattern
+
+
+def _t_near(panel, eid, q):
+    """Fraction of the length of edge `eid` of `panel` at its point nearest q."""
+    gp_ = garment_pattern_mod()
+    line = next(l for k, run, e, l in gp_.outline(panel) if e == eid)
+    best, run_, total = None, 0.0, 0.0
+    steps = [((a[0], a[1]), (b[0], b[1])) for a, b in zip(line, line[1:])]
+    total = sum(math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in steps)
+    for a, b in steps:
+        d, c = gp_._seg_near(q, a, b)
+        if best is None or d < best[0]:
+            best = (d, run_ + math.hypot(c[0] - a[0], c[1] - a[1]))
+        run_ += math.hypot(b[0] - a[0], b[1] - a[1])
+    return best[1] / max(total, 1e-12)
+
+
+def _shirt_finish(node):
+    """The shirt's features on Garment Pattern `node` (_shirt).  -> {"seams": rows for garment_pattern.add_seams,
+    "arrange": [(panel, point, shift)], "points": [(new point, like point, offset)], "fold3d": [(internal line,
+    degrees, side)] for Fold Arrangement once the garment is arranged}."""
+    import garment_internal as gi
+    import garment_trim as gt_
+    gp_ = garment_pattern_mod()
+    panels, nextid = gp_.load(node)
+    P = {p["name"]: p for p in panels}
+    rows = []
+    # segment darts in the fronts' hems (MD: Add Dart), their legs sewn
+    for name, x in (("front_r", 0.11), ("front_l", 0.29)):
+        hem = _edge_near(P[name], (x, 0.0))
+        dart, r, nextid = gi.add_dart(P[name], hem, (x, 0.0), {"total": 0.02, "arm": 0.01, "depth": 0.1}, nextid)
+        rows += [tuple(x_) for x_ in r]
+    # the yoke: an internal line across the back, Cut & Sew
+    line, nextid = gi.new_shape(P["back"], [(0.0, 0.24), (0.4, 0.24)], nextid, False, "line")
+    made, cut_rows, nextid = gi.cut(panels, P["back"], line, nextid)
+    pieces = [P["back"]] + made
+    upper = max(pieces, key=lambda p: gp_.centre(gi.ring(p))[1])
+    lower = min(pieces, key=lambda p: gp_.centre(gi.ring(p))[1])
+    names = {upper["name"]: "yoke", lower["name"]: "back"}
+    for p in pieces:
+        p["name"] = names[p["name"]]
+    cut_rows = [tuple(r[:3]) + (names.get(r[3], r[3]), names.get(r[4], r[4])) + tuple(r[5:]) for r in cut_rows]
+    rows += cut_rows
+    P = {p["name"]: p for p in panels}
+    # two internal darts in the lower back (diamond holes, their legs sewn)
+    for x in (0.12, 0.28):
+        s_, r, nextid = gi.add_dart_shape(P["back"], (x, 0.12), 0.008, 0.008, 0.08, 0.08, nextid)
+        rows += [tuple(r_) for r_ in r]
+    # side seams: each front's side to the lower back and the yoke (1:N, by stretches)
+    for front, fx, bx in (("front_l", 0.4, 0.0), ("front_r", 0.0, 0.4)):
+        fe = _edge_near(P[front], (fx, 0.12))
+        t = _t_near(P[front], fe, (fx, 0.24))
+        low, high = (0.0, t) if _t_near(P[front], fe, (fx, 0.0)) < 0.5 else (t, 1.0)
+        rest = (high, 1.0) if low == 0.0 else (0.0, low)
+        rows.append((fe, _edge_near(P["back"], (bx, 0.12)), 1, front, "back", (low, high), (0.0, 1.0)))
+        rows.append((fe, _edge_near(P["yoke"], (bx, 0.255)), 1, front, "yoke", rest, (0.0, 1.0)))
+    # shoulders, armholes, sleeve underarms (as the T-shirt)
+    for a, qa, b, qb in (("front_r", (0.095, 0.37), "yoke", (0.305, 0.37)), ("front_l", (0.305, 0.37), "yoke", (0.095, 0.37)),
+                         ("front_l", (0.35, 0.3), "sleeve_l", (0.06, 0.14)), ("yoke", (0.05, 0.3), "sleeve_l", (0.16, 0.14)),
+                         ("front_r", (0.05, 0.3), "sleeve_r", (0.16, 0.14)), ("yoke", (0.35, 0.3), "sleeve_r", (0.06, 0.14)),
+                         ("sleeve_l", (0.22, 0.05), "sleeve_l", (0.0, 0.05)), ("sleeve_r", (0.22, 0.05), "sleeve_r", (0.0, 0.05))):
+        rows.append((_edge_near(P[a], qa), _edge_near(P[b], qb), 1, a, b))
+    # the collar: as long as the necklines from centre front to centre front (the fronts' 2 cm extensions left out:
+    # its ends meet at the centre front), sewn to them by stretches.  A band whose fall (the upper 3.5 cm) folds down
+    # over the outside of its stand (the lower 4 cm) at an internal line (Fold Pattern, Fold Angle 10: the fall lies
+    # along the stand, so it needs no more length than the stand's)
+    necks = [("front_l", (0.21, 0.3), (0.2, 0.292), (0.18, 0.29)), ("yoke", (0.2, 0.35), None, None),
+             ("front_r", (0.19, 0.3), (0.2, 0.292), (0.22, 0.29))]
+    lens = []
+    for name, q, cf, ext in necks:
+        e = _edge_near(P[name], q)
+        l = gp_.edge_length(P[name], gp_.run_of(P[name], e))
+        rng = (0.0, 1.0)
+        if cf is not None:
+            t = _t_near(P[name], e, cf)
+            rng = (t, 1.0) if _t_near(P[name], e, ext) < 0.5 else (0.0, t)
+        lens.append((name, e, l * (rng[1] - rng[0]), rng))
+    total = sum(l for _, _, l, _ in lens)
+    stand, height = 0.04, 0.075
+    nextid = gp_.add_panel(panels, nextid, [(0, 0), (total, 0), (total, height), (0, height)], "collar")
+    collar = panels[-1]
+    collar["pdist"] = 0.0125                               # its own Particle Distance: rows enough for the fold
+    collar["strengthen"] = True                            # interfaced (MD: Strengthen): its stand and fall stay smooth sheets
+    fold, nextid = gi.new_shape(collar, [(0.001, stand), (total - 0.001, stand)], nextid, False, "line")
+    fold["fold"] = {"angle": 10.0, "strength": 15.0, "rendering": "smooth"}
+    bottom = _edge_near(collar, (total / 2, 0.0))
+    at = 0.0
+    for name, e, l, rng in lens:
+        rows.append((bottom, e, 1, "collar", name, (at / total, (at + l) / total), rng))
+        at += l
+    # buttons along the right front's edge, duplicated as buttonholes on the left front, fastened; topstitches
+    counter = [nextid]
+    edge = _edge_near(P["front_r"], (0.22, 0.15))
+    buttons = gt_.add_along(panels, counter, "button", edge, count=5, start=0.03, end=0.035, inset=0.02, mode="even", style="Shirt Button")
+    pairs = gt_.duplicate_symmetric(panels, counter, "button", [b["bid"] for b in buttons], swap=True)
+    for b, h in pairs:
+        h["angle"], h["style"] = 90.0, "Shirt Buttonhole"
+        gt_.fasten(panels, b["bid"], h["hid"])
+    gt_.add_stitch(panels, counter, gt_.outline_chain(collar, _edge_near(collar, (total, height / 2)), _edge_near(collar, (0.0, height / 2))),
+                   (0.0, 1.0), style="Collar Topstitch")
+    gt_.add_stitch(panels, counter, [_edge_near(P["front_l"], (0.18, 0.15))], (0.0, 1.0), style="Placket Topstitch")
+    yoke_row = next(r for r in cut_rows)
+    gt_.seamline_stitch(panels, counter, {"a": yoke_row[0], "b": yoke_row[1], "ra": (0.0, 1.0), "rb": (0.0, 1.0)}, style=gt_.DEFAULT["stitch"])
+    gp_.store(node, panels, counter[0])
+    for kind, name, values in (("button", "Shirt Button", {"shape": "4hole", "width": 0.011, "thickness": 0.0025, "weight": 1.5}),
+                               ("hole", "Shirt Buttonhole", {"shape": "straight", "width": 0.014}),
+                               ("stitch", "Collar Topstitch", {"preset": "single", "offset": 0.005}),
+                               ("stitch", "Placket Topstitch", {"preset": "double", "offset": 0.004})):
+        gt_.add_style(node, kind, name)
+        gt_.set_style(node, kind, name, **values)
+    box = lambda p: gp_.bbox(gi.ring(p))
+    shift = lambda p, cx, cy: (round((box(p)[0] + box(p)[2]) / 2 - cx, 4), round((box(p)[1] + box(p)[3]) / 2 - cy, 4))
+    import garment_fabric as gf_
+    fall = 1 if gf_._dist_to_line([(total / 2, height)], gi.shape_samples(fold))[1][0] > 0 else -1
+    return {"seams": rows,
+            "points": [("Body_Waist_Front_Over", "Body_Waist_Front", 0.045), ("Neck_Back_Collar", "Neck_Back", 0.06)],
+            "fold3d": [(fold["sid"], 170.0, fall)],         # Fold Arrangement: the collar's fall turned down over its stand
+            "arrange": [("front_r", "Body_Waist_Front", shift(P["front_r"], 0.2, 0.19)), ("front_l", "Body_Waist_Front_Over", shift(P["front_l"], 0.2, 0.19)),
+                        ("back", "Body_Waist_Back", shift(P["back"], 0.2, 0.19)), ("yoke", "Body_Waist_Back", shift(P["yoke"], 0.2, 0.19)),
+                        ("sleeve_l", "Arm_L_Top", (0, 0.03)), ("sleeve_r", "Arm_R_Top", (0, 0.03)), ("collar", "Neck_Back_Collar", (0, 0.02))]}
+
+
 @_main
 def make_chain(workspace=True, garment="starter", fbx=None, skin=""):
     """Two objects: the flat pattern and the sewn garment (plan 4.1).  The pattern is a Garment Pattern node (draw and
@@ -1147,26 +1308,31 @@ def make_chain(workspace=True, garment="starter", fbx=None, skin=""):
     feeds Garment Sim, whose cloth solver process sews and drapes in real time and follows the pattern while it is
     edited (plan 5.7).
 
-    garment: "starter" (two panels) or "tshirt" (_tshirt; needs an avatar).  fbx: an avatar FBX, the body through a
+    garment: "starter" (two panels), "tshirt" (_tshirt) or "shirt" (_shirt; both need an avatar).  fbx: an avatar FBX, the body through a
     Garment Avatar node (skin: its Skin Parts) with the panels on its arrangement points (Garment Arrange); without it
     the body is a placeholder ellipsoid and Transform nodes place the starter panels.
 
     With workspace=True (the shelf tool) it also arranges the views, turns the seam picking tool on and starts the
     solver, so the result is on screen instead of two closed objects."""
     import garment_pattern
-    spec = _tshirt() if garment == "tshirt" else STARTER
-    if "arrange" in spec and not fbx:
+    spec = _tshirt() if garment == "tshirt" else _shirt() if garment == "shirt" else STARTER
+    if ("arrange" in spec or "finish" in spec) and not fbx:
         raise ValueError("the %s is arranged on an avatar: give fbx" % garment)
     with hou.undos.group("Garment Chain"):
         root = hou.node("/obj")
         pat = root.createNode("geo", "pattern")
         edges = pat.createNode("garment_pattern", "garment_pattern")
         garment_pattern.set_panels(edges, spec["panels"])
+        done = spec["finish"](edges) if "finish" in spec else {}
+        if done:
+            spec = dict(spec, arrange=done["arrange"])
         sew = pat.createNode("garment_sew", "garment_sew"); sew.setInput(0, edges)
         sew.parm("seams").set(len(spec["seams"]))
         for i, (pa, ea, pb, eb, flip) in enumerate(spec["seams"], 1):
             sew.parm("panela%d" % i).set(pa); sew.parm("panelb%d" % i).set(pb)
             sew.parm("edgea%d" % i).set(ea); sew.parm("edgeb%d" % i).set(eb); sew.parm("flip%d" % i).set(flip)
+        if done.get("seams"):                              # seams by edge id and stretch (garment_pattern.add_seams)
+            garment_pattern.add_seams(sew, done["seams"])
         if garment == "starter":                           # positions too, for outlines that lose their ids
             for i, pos in enumerate(((1, 0.17), (0, 0.17), (0.94, 1), (0.06, 1)), 1):
                 sew.parmTuple("posa%d" % i).set(pos); sew.parmTuple("posb%d" % i).set(pos)
@@ -1182,6 +1348,9 @@ def make_chain(workspace=True, garment="starter", fbx=None, skin=""):
             import garment_arrange
             garment_arrange.fit_to_avatar(body)
             placed = sim.createNode("garment_arrange", "arrange"); placed.setInput(0, om); placed.setInput(1, body, 1)
+            for name, like, offset in done.get("points") or ():   # more arrangement points (a front laid over the other)
+                row = next(r for r in garment_arrange.points_of(body) if r["name"] == like)
+                garment_arrange.add_point(body, name, row["volume"], row["angle"], row["height"], offset, bool(row["flat"]), bool(row["flip"]))
             for name, point, shift in spec.get("arrange") or [("front", "Body_Waist_Front", (0, 0)), ("back", "Body_Waist_Back", (0, 0))]:
                 i = garment_arrange.arrange(placed, name, point)
                 placed.parmTuple("shift%d" % i).set(shift)
@@ -1195,6 +1364,12 @@ def make_chain(workspace=True, garment="starter", fbx=None, skin=""):
             body.parm("rows").set(40); body.parm("cols").set(40)
         shape = sim.createNode("garment_sim", "sim")           # the cloth solver sews and drapes; its drag tool pulls the cloth (plan 5.7)
         shape.setInput(0, placed); shape.setInput(1, body, 0)
+        for k, v in (spec.get("sim") or {}).items():
+            shape.parm(k).set(v)
+        if done.get("fold3d"):                             # Fold Arrangement of internal lines before the first simulation
+            import garment_place
+            for sid, degrees, side in done["fold3d"]:
+                garment_place.fold_arrangement(shape, sid, degrees, side=side, symmetric=False, set_angle=False)
         out = sim.createNode("null", "OUT"); out.setInput(0, shape)
         out.setDisplayFlag(True); out.setRenderFlag(True)
         view = add_view(shape, out, body, body if fbx else None)

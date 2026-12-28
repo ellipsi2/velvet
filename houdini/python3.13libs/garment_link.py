@@ -79,6 +79,12 @@ BUCKLE_CURV = 20.0                                          # 1/m: the buckling 
 # triangle's Stretch-Weft, Stretch-Warp, Shear and Bending (Strengthen, Bond, Seam Taping; an edge takes the larger of
 # its two triangles'); tri_density (T,) g/m^2 added (Bond); hinges (H, 8) x0 x1 u v wing_a wing_b k bend: folds of
 # internal lines (Fold Pattern) as the seams' fold hinge (fold below), k N/m at the wings, bend radians (pi - Fold Angle).
+# Buttons (garment_trim.solver_trim, optional in the npz): point_mass_add (N,) kg each point carries of the buttons on
+# it (Button Weight); button_links (L, 16) a0 a1 a2 wa0 wa1 wa2 b0 b1 b2 wb0 wb1 wb2 gmin gmax k sign: a fastened
+# button (its place on its panel, the triangle a counter-clockwise in pattern space: its normal the front) and its
+# buttonhole's Bind Position b on the other panel.  b is held on the button's line, along a's front normal times sign,
+# between gmin and gmax (the layers' collision thicknesses, plus the thread length): a spring of k N/m on the error
+# (button_force), whose rest length closes at CLOSE as a seam's does.
 FOLD_UNIT = 5.0                                             # N/m at the wings per unit of an internal line's Fold Strength (MD 0 - 20: 100 N/m at 20, the seams' strongest)
 DEFAULT_FABRIC = "Default_Fabric"
 # Fabric List (575): more fabrics than Default_Fabric, each with the values of FABRIC; a panel names its fabric (Garment
@@ -454,6 +460,92 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False, frames=0, every=
             wp.atomic_add(hx, be[i, j], (gx - bw[i][j] * x[be[i, j]]) * (k * bw[i][j]))
 
     @wp.kernel
+    def button_force(q: wp.array(dtype=wp.vec3), flags: wp.array(dtype=wp.int32), bl: wp.array2d(dtype=float), blen: wp.array(dtype=float),
+                     count: int, step: float, first: int, active: int, rhs: wp.array(dtype=wp.vec3), diags: wp.array(dtype=float)):
+        # a fastened button: the buttonhole's Bind Position xb held on the button's line through xa (its place on its
+        # panel) along that panel's front normal, between gmin and gmax from it (free inside: the thread's slack)
+        i = wp.tid()
+        if i >= count:
+            return
+        a0 = int(bl[i, 0])
+        a1 = int(bl[i, 1])
+        a2 = int(bl[i, 2])
+        b0 = int(bl[i, 6])
+        b1 = int(bl[i, 7])
+        b2 = int(bl[i, 8])
+        wa0 = bl[i, 3]
+        wa1 = bl[i, 4]
+        wa2 = bl[i, 5]
+        wb0 = bl[i, 9]
+        wb1 = bl[i, 10]
+        wb2 = bl[i, 11]
+        k = bl[i, 14]
+        xa = q[a0] * wa0 + q[a1] * wa1 + q[a2] * wa2
+        xb = q[b0] * wb0 + q[b1] * wb1 + q[b2] * wb2
+        nrm = front(q, a0, a1, a2) * bl[i, 15]
+        d = xb - xa
+        s = wp.dot(d, nrm)
+        fn = float(0.0)
+        if s < bl[i, 12]:
+            fn = s - bl[i, 12]
+        if s > bl[i, 13]:
+            fn = s - bl[i, 13]
+        e = d - nrm * s + nrm * fn
+        dist = wp.length(e)
+        rest = blen[i]
+        if first != 0:
+            rest = wp.max(0.0, wp.min(rest, dist) - step)
+            blen[i] = rest
+            if (flags[a0] & active) != 0:
+                wp.atomic_add(diags, a0, k * wa0 * wa0)
+            if (flags[a1] & active) != 0:
+                wp.atomic_add(diags, a1, k * wa1 * wa1)
+            if (flags[a2] & active) != 0:
+                wp.atomic_add(diags, a2, k * wa2 * wa2)
+            if (flags[b0] & active) != 0:
+                wp.atomic_add(diags, b0, k * wb0 * wb0)
+            if (flags[b1] & active) != 0:
+                wp.atomic_add(diags, b1, k * wb1 * wb1)
+            if (flags[b2] & active) != 0:
+                wp.atomic_add(diags, b2, k * wb2 * wb2)
+        if dist > 1.0e-9:
+            f = e * (k * (dist - rest) / dist)
+            wp.atomic_add(rhs, a0, f * wa0)
+            wp.atomic_add(rhs, a1, f * wa1)
+            wp.atomic_add(rhs, a2, f * wa2)
+            wp.atomic_sub(rhs, b0, f * wb0)
+            wp.atomic_sub(rhs, b1, f * wb1)
+            wp.atomic_sub(rhs, b2, f * wb2)
+
+    @wp.kernel
+    def button_mul(x: wp.array(dtype=wp.vec3), bl: wp.array2d(dtype=float), count: int, hx: wp.array(dtype=wp.vec3)):
+        # the off-diagonal part of button_force's spring (on xb - xa, the weights spreading it), times x
+        i = wp.tid()
+        if i >= count:
+            return
+        a0 = int(bl[i, 0])
+        a1 = int(bl[i, 1])
+        a2 = int(bl[i, 2])
+        b0 = int(bl[i, 6])
+        b1 = int(bl[i, 7])
+        b2 = int(bl[i, 8])
+        wa0 = bl[i, 3]
+        wa1 = bl[i, 4]
+        wa2 = bl[i, 5]
+        wb0 = bl[i, 9]
+        wb1 = bl[i, 10]
+        wb2 = bl[i, 11]
+        k = bl[i, 14]
+        xa = x[a0] * wa0 + x[a1] * wa1 + x[a2] * wa2
+        xb = x[b0] * wb0 + x[b1] * wb1 + x[b2] * wb2
+        wp.atomic_add(hx, a0, (xa - x[a0] * wa0 - xb) * (k * wa0))
+        wp.atomic_add(hx, a1, (xa - x[a1] * wa1 - xb) * (k * wa1))
+        wp.atomic_add(hx, a2, (xa - x[a2] * wa2 - xb) * (k * wa2))
+        wp.atomic_add(hx, b0, (xb - x[b0] * wb0 - xa) * (k * wb0))
+        wp.atomic_add(hx, b1, (xb - x[b1] * wb1 - xa) * (k * wb1))
+        wp.atomic_add(hx, b2, (xb - x[b2] * wb2 - xa) * (k * wb2))
+
+    @wp.kernel
     def extra_mul(x: wp.array(dtype=wp.vec3), pa: wp.array(dtype=wp.int32), pb: wp.array(dtype=wp.int32), count: wp.array(dtype=wp.int32),
                   props: wp.array2d(dtype=float), hx: wp.array(dtype=wp.vec3)):
         # the off-diagonal part of seam_extra's tension springs (along each side); the fold's diagonal alone
@@ -509,6 +601,11 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False, frames=0, every=
         hinges = np.asarray(d["hinges"], dtype=np.float32).reshape(-1, 8) if "hinges" in d else np.zeros((0, 8), dtype=np.float32)
         hinges = hinges[(hinges[:, :6] < nv).all(axis=1) & (hinges[:, :6] >= 0).all(axis=1)] if len(hinges) else hinges
         reinforced = bool(np.abs(tscale - 1.0).max(initial=0.0) > 1e-9 or np.abs(tdens).max(initial=0.0) > 1e-9)
+        madd = np.asarray(d["point_mass_add"], dtype=np.float64) if "point_mass_add" in d and len(d["point_mass_add"]) == nv else np.zeros(nv)
+        blinks = np.asarray(d["button_links"], dtype=np.float32).reshape(-1, 16) if "button_links" in d else np.zeros((0, 16), dtype=np.float32)
+        if len(blinks):                                     # buttons (garment_trim): links of points of this mesh only
+            bi = blinks[:, [0, 1, 2, 6, 7, 8]]
+            blinks = blinks[(bi >= 0).all(axis=1) & (bi < nv).all(axis=1)]
         t2 = uv[uvidx]
         area = ((t2[:, 1, 0] - t2[:, 0, 0]) * (t2[:, 2, 1] - t2[:, 0, 1]) - (t2[:, 2, 0] - t2[:, 0, 0]) * (t2[:, 1, 1] - t2[:, 0, 1])) / 2.0
         valid = area > 0.0                                  # as add_cloth_mesh keeps them (degenerate triangles dropped)
@@ -537,10 +634,11 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False, frames=0, every=
             vertices=d["vertices"].tolist(), indices=tris.reshape(-1).tolist(),
             density=cfg["density"] / 1000.0, scale=1.0, particle_radius=max(cfg["skinoffset"], 1.0e-4),   # the body contact's distance
             tri_aniso_ke=tri_ke, edge_aniso_ke=edge_ke)
-        if len(table) > 1 or reinforced:                    # mass per point from the density (g/m^2 -> kg/m^2) of each triangle (and its Bond)
+        if len(table) > 1 or reinforced or madd.any():      # mass per point from the density (g/m^2 -> kg/m^2) of each triangle (and its Bond)
             mass = np.zeros(nv)
             for k in range(3):
                 np.add.at(mass, tris[valid][:, k], (F["density"][tf[valid]] + tdens[valid]) / 1000.0 * area[valid] / 3.0)
+            mass += madd                                    # and the buttons' weight (Button Weight)
             b.particle_mass[:nv] = mass.tolist()
         # Houdini winds polygons clockwise seen from outside, Warp counter-clockwise.  On a closed body Newton tells
         # inside from outside by ray parity and the order does not matter; on an open one (an avatar's skin: neck,
@@ -593,6 +691,9 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False, frames=0, every=
         bk, bg, bsv = wp.array(bk_np, dtype=float), wp.array(bg_np, dtype=float), wp.ones(max(nb, 1), dtype=float)
         hinge_np = hinges.copy() if len(hinges) else np.zeros((1, 8), dtype=np.float32)
         hinge_arr, nh = wp.array(hinge_np, dtype=float), len(hinges)
+        nk = len(blinks)
+        blink_arr = wp.array(blinks if nk else np.zeros((1, 16), dtype=np.float32), dtype=float)
+        blen = wp.full(max(nk, 1), 1.0e9, dtype=float)      # the links' rest lengths (closing as the seams')
         model.soft_contact_ke, model.soft_contact_kd = ke, 1.0e-5
         model.set_gravity((0.0, cfg["gravity"], 0.0))
         n = model.particle_count
@@ -668,6 +769,8 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False, frames=0, every=
                                                     int(it == 0), ACTIVE], outputs=[rhs, diags])
             if nh:
                 wp.launch(hinge_force, dim=nh, inputs=[q, solver._particle_flags, hinge_arr, nh, int(it == 0), ACTIVE], outputs=[rhs, diags])
+            if nk:
+                wp.launch(button_force, dim=nk, inputs=[q, solver._particle_flags, blink_arr, blen, nk, CLOSE * dt, int(it == 0), ACTIVE], outputs=[rhs, diags])
             if nb:
                 wp.launch(buckle_force, dim=nb, inputs=[q, solver._particle_flags, be, bw, bk, bg, bsv, ACTIVE], outputs=[rhs, hd])
             if shapes:
@@ -696,6 +799,8 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False, frames=0, every=
             wp.launch(extra_mul, dim=MAXP, inputs=[x, pa, pb, count, props], outputs=[hx])
             if nb:
                 wp.launch(buckle_mul, dim=nb, inputs=[x, be, bw, bk, bsv], outputs=[hx])
+            if nk:
+                wp.launch(button_mul, dim=nk, inputs=[x, blink_arr, nk], outputs=[hx])
             return hx
         col.accumulate_contact_force, col.hessian_multiply = accumulate, multiply
 
@@ -740,6 +845,24 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False, frames=0, every=
                       sorted({round(float(np.degrees(x)), 1) for x in hinges[:, 7]}) if nh else [], nb,
                       sorted({round(float(x * 100), 1) for x in bsf[bsel]}) if nb else [], sorted({round(float(x), 2) for x in (1.0 - br[bsel] / 100.0) * BUCKLE_CURV}) if nb else [],
                       sorted({round(float(np.degrees(x)), 1) for x in np.unique(grain)})), flush=True)
+        if madd.any() or nk:
+            print("buttons: %d points carry %.2f g of buttons (at most %.3f g a point), %d fastened (gap %s m, thread slack %s m)" % (
+                int((madd > 0).sum()), float(madd.sum() * 1000), float(madd.max(initial=0.0) * 1000), nk,
+                sorted({round(float(x), 4) for x in blinks[:, 12]}) if nk else [], sorted({round(float(x), 4) for x in blinks[:, 13] - blinks[:, 12]}) if nk else []), flush=True)
+        bA, bB = blinks[:, [0, 1, 2]].astype(np.int64), blinks[:, [6, 7, 8]].astype(np.int64)
+
+        def button_gap(P):
+            """How far (m) the fastened buttonholes are from the range their links hold them in, at most."""
+            if not nk:
+                return 0.0
+            xa = (P[bA] * blinks[:, 3:6, None]).sum(axis=1)
+            xb = (P[bB] * blinks[:, 9:12, None]).sum(axis=1)
+            nrm = np.cross(P[bA[:, 1]] - P[bA[:, 0]], P[bA[:, 2]] - P[bA[:, 0]])
+            nrm = nrm / np.maximum(np.linalg.norm(nrm, axis=1, keepdims=True), 1e-12) * blinks[:, 15:16]
+            dd = xb - xa
+            sn = (dd * nrm).sum(axis=1)
+            fn = np.where(sn < blinks[:, 12], sn - blinks[:, 12], np.where(sn > blinks[:, 13], sn - blinks[:, 13], 0.0))
+            return float(np.linalg.norm(dd - nrm * sn[:, None] + nrm * fn[:, None], axis=1).max())
 
         P = s0.particle_q.numpy()
         before = P.copy()                                   # positions one frame earlier
@@ -796,6 +919,7 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False, frames=0, every=
                         for s in (s0, s1):
                             s.particle_q.assign(P); s.particle_qd.assign(V)
                         length.fill_(1.0e9)                 # the seams close again from where their points are now
+                        blen.fill_(1.0e9)
                         gate, woke = GATE, True             # and gravity waits for them, as for new seams
                         reset = (ri, rp, moved)
             if now - state["beat_time"] > idle:
@@ -832,6 +956,7 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False, frames=0, every=
                         root[i] = r
                     weld.assign(root.astype(np.int32))
                     length.fill_(1.0e9)
+                    blen.fill_(1.0e9)
                     gate, woke = GATE, True
             if woke or len(grab):
                 still = 0
@@ -857,7 +982,7 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False, frames=0, every=
                     sanchor.assign(an)
             widest = float(np.linalg.norm(P[pairs[:, 0]] - P[pairs[:, 1]], axis=1).max()) if len(pairs) else 0.0
             # panels that are not joined yet would fall past the body: no gravity while new seams close
-            gate = gate - 1 if gate > 0 and widest > CLOSED else 0
+            gate = gate - 1 if gate > 0 and max(widest, button_gap(P)) > CLOSED else 0   # (and the fastened buttons)
             if (gate == 0) != gravity:
                 gravity = gate == 0
                 model.set_gravity((0.0, cfg["gravity"] if gravity else 0.0, 0.0))

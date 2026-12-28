@@ -84,6 +84,9 @@ describes them (plan 5.1, section "MD").  One tool is active at a time; its key 
                         Internal Lines / Unlock All Internal Lines; locked outlines and lines are drawn grey and
                         cannot be picked, moved or deleted.
   N / B                 Segment Sewing / Edit Sewing of the Garment Sew node this pattern feeds.
+  Buttons and topstitches  (tool strip; menu Buttons & Topstitch) Button, Buttonhole, Select/Move Button, Fasten
+                        Button, Segment / Free / Seamline / Edit Topstitch, and the style lists, properties, along a
+                        pattern, symmetric duplicates, copy / paste, fasten: python3.13libs/garment_trim_state.py.
 
 Every edit is one undo step and is written to the node's hidden `pattern` parameter (garment_pattern.py), so the
 panels' mesh in this view follows while dragging.  The garment view follows at once while a Garment Sim node is
@@ -97,6 +100,7 @@ import hou
 import garment_edit as ge
 import garment_internal as gi
 import garment_pattern as gp
+import garment_trim_state as gts
 
 NAME = "garment_pattern_edit"
 MENU = "garment_pattern_menu"
@@ -120,6 +124,7 @@ TOOLS = (("polygon", "Polygon", "h", "Polygon: click the points, click the first
          ("dart", "Dart", "", "Dart: press inside a panel, drag, release: a diamond dart, cut out and its legs sewn.  Click: Width (Left / Right), Height (Up / Down) and position"),
          ("smooth", "Smooth Curve", "", "Smooth Curve: press on a corner and drag to round it, or on a rounded (curved) segment and drag to round it again (D: the drag sets the curvature instead of the length); click: Round Corner by Length (length and curvature)"),
          ("csmooth", "Create Smooth Curve", "", "Create Smooth Curve: click a point or a segment (a point is added) for the start, another for the end, then the side to change; drag the reference line to make the side one smooth curve, or drag a point or segment of the side (its neighbours follow; hold D: that point alone).  Ctrl+click: curve point.  Right mouse button: Moving Distance.  Enter: done.  Del: back.  Esc: cancel all"))
+TOOLS = TOOLS + gts.TOOLS2D                   # Button, Buttonhole, Select/Move Button, Fasten, Topstitch tools (garment_trim_state)
 KEYS = {t[2]: t[0] for t in TOOLS if t[2]}
 INTERNAL_TOOLS = ("ipolygon", "irect", "iellipse", "dart")
 ITEMS = {"irect": "Internal Rectangle", "iellipse": "Internal Ellipse", "dart": "Dart"}
@@ -128,7 +133,7 @@ SEW_KEYS = {"n": "sew", "b": "edit"}
 ENV = (("fixgrid", "Fix Grid Display"), ("snapgrid", "Snap to Grid"), ("snappattern", "Snap to Pattern"), ("smartguide", "Smart Guide"))
 # Display (menu and the node's Display folder): parameter, label, default when the node has none
 DISPLAY = (("showseams", "Show Sewing Lines", True), ("showlengths", "Show Line Lengths", True), ("shownames", "Show Pattern Names", True),
-           ("showgrain", "Show Grainline", False), ("showlinks", "Show Symmetry / Link Lines", True), ("showmeas", "Show 2D Measurements", False))
+           ("showgrain", "Show Grainline", False), ("showlinks", "Show Symmetry / Link Lines", True), ("showmeas", "Show 2D Measurements", False)) + gts.SHOW
 # the internal line edits of the menu (Edit Pattern Z, Transform Pattern A): item -> label
 CUTS = (("cut", "Cut"), ("cutsew", "Cut & Sew"), ("cutgap", "Cut Gap..."))
 CONVERTS = (("tohole", "Convert to Hole"), ("toshape", "Convert to Internal Shape"))
@@ -173,7 +178,7 @@ LINES = (("grid", (0.3, 0.3, 0.3), 1.0, False), ("gridmajor", (0.42, 0.42, 0.42)
          ("hoverline", (1.0, 1.0, 1.0), 6.0, False), ("draft", (1.0, 0.75, 0.1), 3.0, False), ("preview", (0.3, 1.0, 0.45), 2.0, True),
          ("handles", (0.3, 0.9, 1.0), 1.5, False), ("smart", (1.0, 0.3, 0.85), 1.5, True), ("xbox", (1.0, 0.6, 0.1), 1.0, False),
          ("marquee", (1.0, 1.0, 1.0), 1.0, True), ("pickref", (1.0, 0.25, 0.25), 4.0, False), ("scside", (1.0, 0.55, 0.1), 5.0, False),
-         ("scbase", (0.35, 0.75, 1.0), 2.0, True))
+         ("scbase", (0.35, 0.75, 1.0), 2.0, True)) + gts.LINES2D
 POINTS = (("corners", (0.95, 0.95, 0.95), 5.0, "LinearSquare"), ("curves", (0.3, 0.9, 1.0), 4.0, "LinearCircle"),
           ("selpts", (1.0, 0.95, 0.2), 7.0, "LinearSquare"), ("hoverpt", (1.0, 1.0, 1.0), 8.0, "Ring"), ("draftpts", (1.0, 0.75, 0.1), 5.0, "LinearSquare"),
           ("handletips", (0.3, 0.9, 1.0), 5.0, "LinearCircle"), ("snappt", (1.0, 0.3, 0.85), 10.0, "Ring"),
@@ -237,9 +242,10 @@ def _straight(pos, origin):
     return (origin[0] + L * math.cos(ang), origin[1] + L * math.sin(ang))
 
 
-class State(object):
+class State(gts.Trim2D):
     def __init__(self, state_name, scene_viewer):
         self.state_name, self.scene_viewer = state_name, scene_viewer
+        self._trim_init()
         self.node, self.tool, self.panels, self.nextid, self.lines = None, "edit", [], 1, []
         self.sel_pts, self.sel_panels, self.hover = set(), set(), None        # point ids, panel indices, ("pt"|"edge"|"panel"|"handle", ...)
         self.draft, self.cursor, self.drag, self.text = [], None, None, None   # polygon being drawn, pointer, drag in progress
@@ -1160,6 +1166,8 @@ class State(object):
     def onKeyEvent(self, kwargs):
         key = kwargs["ui_event"].device().keyString().lower()
         self.presses = (None, None)                        # a key or a menu between two presses: no double click
+        if self.tool in gts.TRIM_TOOLS and self._trim_key(key):   # Del, Ctrl+C / V, Esc, F1, arrows on buttons and topstitches
+            return True
         if key in ("esc", "escape") and (self.lasso is not None or self.picking is not None):
             self.lasso, self.picking = None, None
             self._say("Cancelled")
@@ -1174,6 +1182,10 @@ class State(object):
             self.smooth_d = not self.smooth_d
             self._say("Drag: %s" % ("curvature" if self.smooth_d else "length"), "Smooth Curve: a drag from a corner now sets its %s (D switches)"
                       % ("curvature" if self.smooth_d else "length"))
+        elif key == "ctrl+c" and self.sel_panels:
+            self.copy_panels2d()
+        elif key in ("ctrl+v", "ctrl+r"):
+            self.paste_panels2d(mirror=key == "ctrl+r")
         elif key in KEYS:
             self._tool(KEYS[key])
         elif key in SEW_KEYS:
@@ -1240,6 +1252,11 @@ class State(object):
         """MD: a right click on a point or a segment (Z, X, V) or a panel (A) is about it: it is selected first,
         unless it is part of the selection already.  The place clicked is kept for Split Line."""
         h, self.menu_at = self.hover, None
+        if self.tool in gts.TRIM_TOOLS and self.pointer is not None:   # a button, buttonhole or topstitch right-clicked
+            hit = self._trim_hit(self.pointer, ("button", "hole", "stitch"))
+            if hit is not None and hit[1] not in self.trim_sel[hit[0]]:
+                self.trim_sel = {"button": set(), "hole": set(), "stitch": set()}
+                self.trim_sel[hit[0]] = {hit[1]}
         if h is None or h[0] not in ("pt", "edge", "panel") or h[1] >= len(self.panels):
             return
         if self.tool == "move" and h[0] == "edge" and h[2] < len(self._alines(h[1])):
@@ -1348,6 +1365,8 @@ class State(object):
         elif item == "drape":
             import garment_tools
             garment_tools.drape(gp.downstream(self.node))
+        elif item in dict(gts.MENU2D):
+            self.trim_menu(item)
 
     def _fabric_panels(self):
         """Names of the selected panels, else the panels of the selected points / segments."""
@@ -1818,6 +1837,7 @@ class State(object):
         self.ipanel, self.meas_at = None, None
         self.sc, self.sc_only, self.picking, self.lasso = None, False, None, None
         self.placing, self.box = None, None
+        self._trim_reset()
         if tool != "move":
             self.sel_panels, self.pivot = set(), None
         if tool == "curve":                                # Edit Curve Point selects and moves curve points only
@@ -1835,7 +1855,50 @@ class State(object):
         import hdefereval, garment_tools                   # leave this state after the handler returns
         hdefereval.executeDeferred(garment_tools.pick_seams, sew, tool)
 
+    def copy_panels2d(self):
+        """Ctrl+C: the selected panels (with their internal shapes, buttons, topstitches) to the tool's clipboard.
+        -> their names."""
+        rows = [self.panels[i] for i in sorted(self.sel_panels) if i < len(self.panels)]
+        if not rows:
+            self._say("Nothing to copy", "select panels (Transform Pattern A) first")
+            return []
+        self.panel_clip = copy.deepcopy(rows)
+        self._say("Copied %d" % len(rows), ", ".join(p["name"] for p in rows))
+        return [p["name"] for p in rows]
+
+    def paste_panels2d(self, mirror=False, at=None):
+        """Ctrl+V / Ctrl+R (Mirror Paste): copies of the copied panels with the centre of their box at `at` (the
+        pointer; beside the pattern without one), mirrored left-right for Mirror Paste: new ids and numbered names,
+        internal shapes, tapes, folds, buttons and topstitches with them (garment_place._copy_panel).  -> the names."""
+        import garment_place
+        clip = getattr(self, "panel_clip", None)
+        if not clip:
+            self._say("Nothing copied", "Ctrl+C on selected panels first")
+            return []
+        box = gp.bbox([q for p in clip for q in p["pts"]])
+        cx, cy = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
+        if at is None:
+            at = self.pointer
+        if at is None:
+            allb = gp.bbox([q for p in self.panels for q in p["pts"]])
+            at = (allb[2] + 0.1 + (box[2] - box[0]) / 2, cy)
+        dx = (at[0] - cx, at[1] - cy)
+        made = []
+        for src in clip:
+            p, self.nextid = garment_place._copy_panel(src, self.panels, self.nextid, mirror, dx, cx)
+            self.panels.append(p)
+            made.append(p["name"])
+        self.sel_panels = set(range(len(self.panels) - len(made), len(self.panels)))
+        self.sel_pts = {q[3] for i in self.sel_panels for q in self.panels[i]["pts"]}
+        self._commit("Mirror Paste" if mirror else "Paste")
+        self._say("Mirror Pasted" if mirror else "Pasted", ", ".join(made))
+        self._redraw()
+        return made
+
     def _delete(self):
+        if self.tool in gts.TRIM_TOOLS:                    # the selected buttons, buttonholes, topstitches
+            self.delete_trim()
+            return
         if self.tool in ("polygon", "ipolygon"):
             if self.draft:
                 self.draft.pop()
@@ -3489,6 +3552,7 @@ class State(object):
                 self.labels.append(label)
         meas = self._measure_lines()                       # 2D Measurements: purple dashed, their distance written
         self.labels += [("%.1f" % (d * 1000), ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)) for d, a, b in meas]
+        self.labels += self._trim_labels()                 # buttons' and buttonholes' 2D Measurement
         inner = {"internal": [], "hole": [], "baseline": []}
         locked = []
         for pi, panel in enumerate(self.panels):
@@ -3525,6 +3589,7 @@ class State(object):
                  "pickref": _geo([self.picking["line"]] if self.picking and self.picking.get("line") else [])}
         shown.update(self._sc_geos())
         shown.update(self._display_geos())
+        shown.update(self._trim_geos())                    # buttons, buttonholes, topstitches (Show Button / Buttonhole / Topstitch)
         for key, g in shown.items():
             self.guides[key].setGeometry(g)
             self.guides[key].show(len(g.points()) > 0)
@@ -3667,6 +3732,10 @@ def createViewerStateTemplate():
     menu.addMenu(adv)
     for item, label in SELECTS:
         menu.addActionItem(item, label)
+    trim = hou.ViewerStateMenu("garment_pattern_trim", "Buttons & Topstitch")
+    for item, label in gts.MENU2D:
+        trim.addActionItem(item, label)
+    menu.addMenu(trim)
     fab = hou.ViewerStateMenu("garment_pattern_fabric", "Fabric & Reinforcement")
     for item, label in FABRIC2D:
         fab.addActionItem(item, label)

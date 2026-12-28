@@ -44,7 +44,10 @@ its surface, or laid on it Superimpose Offset outside / inside); Apply Fabric / 
 (click an edge or internal line: a tape of Garment Sim's Taping settings), Press (click a sewn edge: its seam Turned and
 pressed flat), Fold Arrangement (click an internal line, then press and drag up / down: its smaller side turns about
 the line, the symmetric partner's too, and the line's Fold Angle becomes the fold; the menu's Fold Arrangement turns it
-by Fold Arrangement Angle; Fold Properties... sets Fold Angle, Strength and Rendering)."""
+by Fold Arrangement Angle; Fold Properties... sets Fold Angle, Strength and Rendering).
+Buttons, buttonholes and topstitches (Edit 3D: modes Button, Buttonhole, Fasten Button, Move Button, Segment Topstitch;
+Reset 3D Position, Delete / Activate / Flip of the picked one; Display: Show Button / Buttonhole / Topstitch):
+python3.13libs/garment_trim_state.py."""
 import time
 
 import numpy as np
@@ -55,6 +58,7 @@ import garment_pattern as gp
 import garment_internal as gi
 import garment_place as gpl
 import garment_fabric as gf
+import garment_trim_state as gts
 
 NAME = garment_shape.STATE
 MENU = NAME + "_menu"
@@ -66,7 +70,7 @@ LINES = (("free3d", (0.85, 0.85, 0.85), 4.0), ("pick3d", (0.2, 1.0, 1.0), 4.0), 
          ("g2", gz.COLORS["2"], 3.0), ("gp", gz.COLORS["p"], 3.0), ("gactive", gz.COLORS["active"], 5.0))
 KEYS = {"q": "select", "w": "move", "e": "rotate"}
 DISPLAY = (("showgarment", "Show Garment"), ("showavatar", "Show Avatar"), ("showpoints", "Show Arrangement Points"),
-           ("showsewing", "Show Sewing Lines"), ("showstats", "Show Statistics"))
+           ("showsewing", "Show Sewing Lines"), ("showstats", "Show Statistics")) + gts.SHOW3D
 SURFACES = ("solid", "wireframe", "translucent")
 AVATAR = (("avatarshow", "Show Avatar"), ("avatarcollide", "Avatar Collision"), ("avatarground", "Move Avatar to Ground"),
           ("avatarcenter", "Move Avatar to Center"), ("avatarreset", "Reset Avatar Transform"))
@@ -76,8 +80,8 @@ EDIT3D = (("copy3d", "Copy (Ctrl+C)"), ("paste3d", "Paste (Ctrl+V)"), ("pastesym
           ("bondshape3d", "Bond Picked Internal Shape"), ("symstate3d", "Symmetrical 3D State"), ("smart3d", "Smart Arrangement"),
           ("superover", "Superimpose Over"), ("superunder", "Superimpose Under"), ("superside", "Superimpose Side"),
           ("foldarrange3d", "Fold Arrangement (Picked Line)"), ("foldprops3d", "Fold Properties..."),
-          ("applyfabric3d", "Apply Fabric..."), ("applynewfabric3d", "Apply New Fabric"))
-MODES3D = (("tape3d", "tape", "Seam Taping"), ("press3d", "press", "Press"), ("fold3d", "fold", "Fold Arrangement (Drag)"))
+          ("applyfabric3d", "Apply Fabric..."), ("applynewfabric3d", "Apply New Fabric")) + gts.ACTIONS3D
+MODES3D = (("tape3d", "tape", "Seam Taping"), ("press3d", "press", "Press"), ("fold3d", "fold", "Fold Arrangement (Drag)")) + gts.MODES3D
 SUPER = {"superover": "over", "superunder": "under", "superside": "side"}
 FOLD_DRAG = 0.5                                        # degrees of Fold Arrangement per pixel dragged up
 TAPE_DRAG = 0.05                                       # Seam Taping: a drag over less of the edge than this tapes all of it
@@ -96,9 +100,10 @@ def _lines(polys):
     return g
 
 
-class State(object):
+class State(gts.Trim3D):
     def __init__(self, state_name, scene_viewer):
         self.state_name, self.scene_viewer = state_name, scene_viewer
+        self._trim3d_init()
         self.node, self.idx, self.drag_end, self.acted = None, None, 0.0, 0.0
         self.selected, self.gdrag, self.hot, self.view, self.cache = [], None, None, np.array([0.0, 0.0, -1.0]), None
         self.draw = {}
@@ -300,6 +305,11 @@ class State(object):
         self.mode3d = mode if mode != self.mode3d else None
         self.first3d, self.lines3d, self.m3d = None, [], None
         self.fdrag = self.tdrag = None
+        self.trim3d_first = self.trim3d_drag = None
+        if self.mode3d in gts.TRIM3D_MODES:                # buttons, buttonholes, topstitches on the garment (garment_trim_state)
+            self._say(next(label for _, m, label in gts.MODES3D if m == self.mode3d), gts.SAYS3D[self.mode3d])
+            self._update()
+            return
         self._say({"sew": "3D Segment Sewing", "line": "3D Edit Line", "tape": "Seam Taping", "press": "Press", "fold": "Fold Arrangement",
                    None: "Select/Move"}[self.mode3d],
                   {"sew": "the sewable edges are drawn bold: click near one, then near the edge to sew it to (Shift: several, M:N; "
@@ -331,6 +341,8 @@ class State(object):
 
     def _mode3d_event(self, ev, reason):
         R_ = hou.uiEventReason
+        if self.mode3d in gts.TRIM3D_MODES:
+            return self._trim3d_event(ev, reason)
         if self.mode3d == "fold" and self.fdrag is not None and reason in (R_.Active, R_.Changed):
             self.fold_drag(self._mouse(ev, self.fdrag["pivot"])[1] - self.fdrag["y0"], commit=reason == R_.Changed)
             return True
@@ -1157,6 +1169,8 @@ class State(object):
         """An item of the Edit 3D menu.  -> what it did."""
         if item in SUPER:
             return self.place3d(SUPER[item])
+        if item in dict(gts.ACTIONS3D):
+            return self.trim_action3d(item)
         return {"copy3d": self.copy3d, "paste3d": self.paste3d, "pastesym3d": lambda: self.paste3d(True), "strengthen3d": self.strengthen3d,
                 "flipnormal3d": self.flip3d, "bond3d": self.bond3d, "bondshape3d": lambda: self.bond3d(shape=True), "symstate3d": self.symstate3d,
                 "smart3d": lambda: self.place3d("side"), "foldarrange3d": self.fold3d, "foldprops3d": lambda: self.fold_props(ui),

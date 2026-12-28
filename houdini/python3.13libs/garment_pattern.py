@@ -32,8 +32,9 @@ DEFAULT_FABRIC = "Default_Fabric"                     # a panel's fabric (MD: Fa
 # (Flip Normal), "grain": degrees the grainline (warp) turns from pattern y, "tex": {"offset": [x, y], "scale": [w, h],
 # "rot": degrees} (Edit Texture), "bond": {"preset", "stretch", "bend", "density"} (Bond of the whole pattern),
 # "tapes": [{"tid", "edge" (outline edge id) or "sid" (internal line), "range": [t0, t1], "stretch", "bending" (preset
-# names), "width" (m), "ext": "none" | "to_outline" | "to_tape"}, ...] (Seam Taping)
-PANEL_EXTRA = ("strengthen", "flipnormal", "grain", "tex", "bond", "tapes")
+# names), "width" (m), "ext": "none" | "to_outline" | "to_tape"}, ...] (Seam Taping); "buttons", "holes", "stitches":
+# its buttons, buttonholes and topstitches (garment_trim)
+PANEL_EXTRA = ("strengthen", "flipnormal", "grain", "tex", "bond", "tapes", "buttons", "holes", "stitches")
 # an internal shape's: "fold": {"angle": degrees (180 flat), "strength": 0 - 20, "rendering": "smooth" | "sharp"} (Fold
 # Pattern), "bond": as a panel's (a closed shape: the cloth inside it)
 SHAPE_EXTRA = ("fold", "bond")
@@ -155,6 +156,8 @@ def store(node, panels, nextid, locks=None):
     keeps the node's."""
     if locks is None:
         locks = load_locks(node)
+    old = node.parm("pattern").evalAsGeometry()           # the node-wide button / buttonhole / topstitch styles stay (garment_trim)
+    styles = old.attribValue("trimstyles") if old is not None and old.findGlobalAttrib("trimstyles") is not None else ""
     geo = hou.Geometry()
     geo.addAttrib(hou.attribType.Point, "kind", 0)
     geo.addAttrib(hou.attribType.Point, "id", 0)
@@ -225,6 +228,9 @@ def store(node, panels, nextid, locks=None):
     geo.setGlobalAttribValue("nextid", nextid)
     for k in LOCKS:
         geo.setGlobalAttribValue("lock" + k, int(bool(locks.get(k))))
+    if styles:
+        geo.addAttrib(hou.attribType.Global, "trimstyles", "")
+        geo.setGlobalAttribValue("trimstyles", styles)
     node.parm("pattern").set(geo)
 
 
@@ -637,6 +643,11 @@ def cook(py):
     extra = garment_fabric.extra_of(panels, *(not node.parm(k) or bool(node.evalParm(k)) for k in ("unifiedmap", "texrepeat")))
     geo.addAttrib(hou.attribType.Global, "garment_extra", "")
     geo.setGlobalAttribValue("garment_extra", json.dumps(extra) if extra else "")
+    import garment_trim                                   # buttons, buttonholes, topstitches for Garment Sim (solver and 3D)
+    trim = garment_trim.trim_of(panels, garment_trim.load_styles(node)) if any(p.get(k) for p in panels for k in ("buttons", "holes", "stitches")) else {}
+    if trim:
+        geo.addAttrib(hou.attribType.Global, "garment_trim", "")
+        geo.setGlobalAttribValue("garment_trim", json.dumps(trim))
     geo.addAttrib(hou.attribType.Prim, "panel", "")
     geo.addAttrib(hou.attribType.Prim, "edge", 0)
     geo.addAttrib(hou.attribType.Prim, "edgeid", -1)

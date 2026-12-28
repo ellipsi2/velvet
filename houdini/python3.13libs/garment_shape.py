@@ -203,6 +203,16 @@ def _gather(geo, body, node):
         ts = np.array(reinf["tri_scale"], dtype=np.float32) if "tri_scale" in reinf else np.ones((len(tris), 4), dtype=np.float32)
         ts[near, 3] *= garment_link.PRESS_BEND
         reinf["tri_scale"] = ts
+    # buttons (Garment Pattern: garment_trim): their weight on the cloth under them, the fastened ones' links, and the
+    # collision thickness of the cloth a button lies on (garment_trim.solver_trim; garment_link: button_force)
+    import garment_trim
+    trim = garment_trim.trim_of_geo(geo)
+    if trim:
+        tr, thick = garment_trim.solver_trim(uv, tris, patch, thick, trim)
+        if (tr["point_mass_add"] > 0).any():
+            reinf["point_mass_add"] = tr["point_mass_add"]
+        if len(tr["button_links"]):
+            reinf["button_links"] = tr["button_links"]
     rkey = zlib.crc32(b"".join(np.ascontiguousarray(reinf[k]).tobytes() for k in sorted(reinf)))
     return dict({"P": P.copy(), "tris": tris, "uv": uv.copy(), "bodyP": bodyP, "bodytris": bodytris, "pairs": pairs, "seam_props": props,
             "seam_table": raw, "seam_lines": lines,
@@ -298,7 +308,7 @@ def write_model(path, info):
     if "fabric_table" in info:                             # Fabric List (garment_link.DEFAULT_FABRIC's comment)
         extra = {"fabric_table": info["fabric_table"], "tri_fabric": info["tri_fabric"], "point_fabric": info["point_fabric"],
                  "fabric_names": np.array([f["name"] for f in info["fabrics"]])}
-    for k in ("point_grain", "tri_scale", "tri_density", "hinges"):   # reinforcement (garment_fabric.reinforce; garment_link's comment)
+    for k in ("point_grain", "tri_scale", "tri_density", "hinges", "point_mass_add", "button_links"):   # reinforcement (garment_fabric.reinforce), buttons (garment_trim; garment_link's comment)
         if info.get(k) is not None and len(info[k]):
             extra[k] = info[k]
     np.savez(path, vertices=info["P"], indices=info["tris"], panel_verts=info["uv"], panel_indices=info["tris"],

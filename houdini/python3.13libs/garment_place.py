@@ -142,6 +142,44 @@ def _copy_panel(src, used, nextid, mirror, dx, cx):
         p.pop("tapes", None)
     if mirror and p.get("grain"):
         p["grain"] = -p["grain"]
+    # buttons, buttonholes and topstitches (garment_trim) go with the copy: new ids, moved (mirrored) with it, their
+    # topstitches on the copied segments; fastenings, groups and seamline pairs stay with the source
+    ends = dict(before)
+    for s in src.get("internals") or ():
+        ends.update({eid: (s["pts"][run[0]][3], s["pts"][run[-1]][3]) for k, run, eid, line in gp.ioutline(s)})
+    found = {frozenset(k): v for k, v in after.items()}
+    for s in p.get("internals") or ():
+        found.update({frozenset((s["pts"][run[0]][3], s["pts"][run[-1]][3])): eid for k, run, eid, line in gp.ioutline(s)})
+    for key, idk in (("buttons", "bid"), ("holes", "hid")):
+        for o in p.get(key) or ():
+            o[idk] = fresh[0]
+            fresh[0] += 1
+            o["pos"] = list(gp.apply(T, o["pos"]))
+            if mirror:
+                o["angle"] = (180.0 - float(o.get("angle", 0.0)) + 180.0) % 360.0 - 180.0
+            o["group"] = None
+            if key == "buttons":
+                o["fasten"] = None
+    stitches = []
+    for t in p.get("stitches") or ():
+        edges = [found.get(frozenset((ids.get(ends[e][0]), ids.get(ends[e][1])))) if e in ends else None for e in t["edges"]]
+        if None in edges:
+            continue
+        t = dict(t, edges=edges, tid=fresh[0], pair=None)
+        fresh[0] += 1
+        if mirror:
+            open_line = any(not s.get("closed") and e in {eid for k, run, eid, line in gp.ioutline(s)} for s in p.get("internals") or () for e in edges)
+            if open_line:
+                t["flip"] = not t.get("flip")              # an open line keeps its way: the mirror swaps its sides
+            else:
+                t["edges"] = edges[::-1]                   # the outline and closed shapes run the other way
+                t["range"] = [1.0 - t["range"][1], 1.0 - t["range"][0]]
+        stitches.append(t)
+    if stitches:
+        p["stitches"] = stitches
+    else:
+        p.pop("stitches", None)
+    nextid = fresh[0]
     p["name"] = gp._unique_name(used, src["name"])
     return p, nextid
 
@@ -300,11 +338,94 @@ def _partner_line(node, panel, line):
     return partner, [tuple(q) for q in best[2]], best[1]["sid"], T
 
 
+CURVED = 0.005   # m: a fold line whose 3D points lie farther than this from one straight axis folds about its own bends
+
+
+def _line_param(Q, line):
+    """Arc length along a pattern polyline of the nearest point of each of Q (N,2)."""
+    Q = np.asarray(Q, dtype=float).reshape(-1, 2)
+    L = np.asarray(line, dtype=float)[:, :2]
+    best, s, run = np.full(len(Q), np.inf), np.zeros(len(Q)), 0.0
+    for a, b in zip(L[:-1], L[1:]):
+        e = b - a
+        ee = float(e @ e)
+        if ee <= 0:
+            continue
+        t = np.clip(((Q - a) @ e) / ee, 0.0, 1.0)
+        d = np.linalg.norm(Q - (a + t[:, None] * e), axis=1)
+        m = d < best
+        best[m], s[m] = d[m], run + t[m] * math.sqrt(ee)
+        run += math.sqrt(ee)
+    return s
+
+
+def fold_local(P, patch, uv, tris, panel, g, line, flipped, degrees):
+    """Fold Arrangement of a curved line (a collar wrapped around the neck): each point of the turned side turns about
+    the line's own tangent where it is nearest (by pattern position), toward the front of the side that stays there.
+    -> (new positions of g["moving"], the fold angle now (degrees, the median over the line))."""
+    on, moving = g["on"], g["moving"]
+    psel = np.flatnonzero(patch == panel)
+    s_on = _line_param(uv[on], line)
+    order = np.argsort(s_on)
+    s_on, X = s_on[order], P[on][order]
+    keep = np.r_[True, np.diff(s_on) > 1e-6]
+    s_on, X = s_on[keep], X[keep]
+    T = np.gradient(X, s_on, axis=0) if len(s_on) > 1 else np.tile(g["t"], (1, 1))
+    T /= np.maximum(np.linalg.norm(T, axis=1, keepdims=True), 1e-20)
+    # the front of the staying side at each on-line point: its triangles that touch the line
+    fixed = np.setdiff1d(psel, moving)                    # the staying side and the line
+    tsel = np.flatnonzero(np.isin(tris, psel).all(axis=1))
+    near = tsel[np.isin(tris[tsel], on[order][keep]).any(axis=1) & np.isin(tris[tsel], np.setdiff1d(fixed, on)).any(axis=1)]
+    fn = _front(P, uv, tris[near]) * (-1.0 if flipped else 1.0)
+    Nn = np.zeros_like(X)
+    idx = {int(p): k for k, p in enumerate(on[order][keep])}
+    for f, tri in zip(fn, tris[near]):
+        for p in tri:
+            if int(p) in idx:
+                Nn[idx[int(p)]] += f
+    Nn /= np.maximum(np.linalg.norm(Nn, axis=1, keepdims=True), 1e-20)
+
+    def at(s):
+        O = np.stack([np.interp(s, s_on, X[:, k]) for k in range(3)], axis=1)
+        t = np.stack([np.interp(s, s_on, T[:, k]) for k in range(3)], axis=1)
+        n = np.stack([np.interp(s, s_on, Nn[:, k]) for k in range(3)], axis=1)
+        t /= np.maximum(np.linalg.norm(t, axis=1, keepdims=True), 1e-20)
+        n -= t * (n * t).sum(1, keepdims=True)
+        n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-20)
+        return O, t, n
+    O, t, n = at(_line_param(uv[moving], line))
+    r = P[moving] - O
+    rb = r - t * (r * t).sum(1, keepdims=True)
+    sign = np.where((np.cross(t, rb) * n).sum(1) > 0, 1.0, -1.0)
+    ang = sign * math.radians(degrees)
+    c, s_ = np.cos(ang)[:, None], np.sin(ang)[:, None]
+    out = O + r * c + np.cross(t, r) * s_ + t * (r * t).sum(1, keepdims=True) * (1 - c)
+    # the fold now (180 flat, 0 folded onto the staying side): at each turned point, its direction from the line
+    # against that of the staying side's point nearest the line at about the same place along it
+    import garment_fabric as gf
+    fx = np.setdiff1d(fixed, on)
+    if not len(fx):
+        return out, 180.0 - degrees
+    d_fx = gf._dist_to_line(uv[fx], line)[0]
+    fx = fx[d_fx <= np.quantile(d_fx, 0.34)]
+    s_fx = _line_param(uv[fx], line)
+    Of, tf, _ = at(s_fx)
+    ra = P[fx] - Of
+    ra -= tf * (ra * tf).sum(1, keepdims=True)
+    ra /= np.maximum(np.linalg.norm(ra, axis=1, keepdims=True), 1e-20)
+    pick = np.abs(_line_param(uv[moving], line)[:, None] - s_fx[None, :]).argmin(axis=1)
+    rbn = out - O
+    rbn -= t * (rbn * t).sum(1, keepdims=True)
+    rbn /= np.maximum(np.linalg.norm(rbn, axis=1, keepdims=True), 1e-20)
+    return out, float(np.degrees(np.median(np.arccos(np.clip((rbn * ra[pick]).sum(1), -1.0, 1.0)))))
+
+
 def fold_arrangement(node, sid, degrees, side=None, symmetric=True, set_angle=True):
     """Fold Arrangement: the side of the internal line `sid` (the smaller, or `side`) turns `degrees` about the line
     toward the panel's front (negative: toward its back), in the garment as shown, and the symmetric partner's mirror
-    line with it.  set_angle: the line's Fold Angle becomes the fold now (180 - bend), so a Fold Strength holds it in
-    the simulation.  -> {sid: fold angle now (degrees)}."""
+    line with it.  A line that is not straight in 3D (farther than CURVED from one axis: a collar wrapped around the
+    neck) folds about its own tangent at each point (fold_local).  set_angle: the line's Fold Angle becomes the fold
+    now (180 - bend), so a Fold Strength holds it in the simulation.  -> {sid: fold angle now (degrees)}."""
     import garment_internal as gi
     import garment_fabric as gf
     pat = gs.pattern_of(node)
@@ -328,12 +449,15 @@ def fold_arrangement(node, sid, degrees, side=None, symmetric=True, set_angle=Tr
             d, ss = gf._dist_to_line(sd, line)
             sd = 1 if ss[0] > 0 else -1
         g = fold_geometry(P, patch, uv, tris, name, line, flipped, sd)
-        ang = g["sign"] * math.radians(degrees)
-        X = rotate(P[g["moving"]], g["o"], g["t"], ang)
+        X3 = P[g["on"]]
+        if np.linalg.norm(np.cross(X3 - g["o"], g["t"]), axis=1).max() > CURVED:
+            X, out[lsid] = fold_local(P, patch, uv, tris, name, g, line, flipped, degrees)
+        else:
+            X = rotate(P[g["moving"]], g["o"], g["t"], g["sign"] * math.radians(degrees))
+            out[lsid] = 180.0 - math.degrees(g["bend"] + math.radians(degrees))
         P[g["moving"]] = X
         idx.append(g["moving"])
         pos.append(X)
-        out[lsid] = 180.0 - math.degrees(g["bend"] + math.radians(degrees))
     _put(node, how, np.concatenate(idx), np.concatenate(pos), "Fold Arrangement")
     if set_angle:
         for lsid, a in out.items():
