@@ -101,6 +101,7 @@ import garment_edit as ge
 import garment_internal as gi
 import garment_pattern as gp
 import garment_trim_state as gts
+import garment_pleats_state as gps
 
 NAME = "garment_pattern_edit"
 MENU = "garment_pattern_menu"
@@ -125,6 +126,7 @@ TOOLS = (("polygon", "Polygon", "h", "Polygon: click the points, click the first
          ("smooth", "Smooth Curve", "", "Smooth Curve: press on a corner and drag to round it, or on a rounded (curved) segment and drag to round it again (D: the drag sets the curvature instead of the length); click: Round Corner by Length (length and curvature)"),
          ("csmooth", "Create Smooth Curve", "", "Create Smooth Curve: click a point or a segment (a point is added) for the start, another for the end, then the side to change; drag the reference line to make the side one smooth curve, or drag a point or segment of the side (its neighbours follow; hold D: that point alone).  Ctrl+click: curve point.  Right mouse button: Moving Distance.  Enter: done.  Del: back.  Esc: cancel all"))
 TOOLS = TOOLS + gts.TOOLS2D                   # Button, Buttonhole, Select/Move Button, Fasten, Topstitch tools (garment_trim_state)
+TOOLS = TOOLS + gps.TOOLS2D                   # Pleats, Pleats Fold, Slash & Spread (garment_pleats_state)
 KEYS = {t[2]: t[0] for t in TOOLS if t[2]}
 INTERNAL_TOOLS = ("ipolygon", "irect", "iellipse", "dart")
 ITEMS = {"irect": "Internal Rectangle", "iellipse": "Internal Ellipse", "dart": "Dart"}
@@ -178,7 +180,7 @@ LINES = (("grid", (0.3, 0.3, 0.3), 1.0, False), ("gridmajor", (0.42, 0.42, 0.42)
          ("hoverline", (1.0, 1.0, 1.0), 6.0, False), ("draft", (1.0, 0.75, 0.1), 3.0, False), ("preview", (0.3, 1.0, 0.45), 2.0, True),
          ("handles", (0.3, 0.9, 1.0), 1.5, False), ("smart", (1.0, 0.3, 0.85), 1.5, True), ("xbox", (1.0, 0.6, 0.1), 1.0, False),
          ("marquee", (1.0, 1.0, 1.0), 1.0, True), ("pickref", (1.0, 0.25, 0.25), 4.0, False), ("scside", (1.0, 0.55, 0.1), 5.0, False),
-         ("scbase", (0.35, 0.75, 1.0), 2.0, True)) + gts.LINES2D
+         ("scbase", (0.35, 0.75, 1.0), 2.0, True)) + gts.LINES2D + gps.LINES2D
 POINTS = (("corners", (0.95, 0.95, 0.95), 5.0, "LinearSquare"), ("curves", (0.3, 0.9, 1.0), 4.0, "LinearCircle"),
           ("selpts", (1.0, 0.95, 0.2), 7.0, "LinearSquare"), ("hoverpt", (1.0, 1.0, 1.0), 8.0, "Ring"), ("draftpts", (1.0, 0.75, 0.1), 5.0, "LinearSquare"),
           ("handletips", (0.3, 0.9, 1.0), 5.0, "LinearCircle"), ("snappt", (1.0, 0.3, 0.85), 10.0, "Ring"),
@@ -242,10 +244,11 @@ def _straight(pos, origin):
     return (origin[0] + L * math.cos(ang), origin[1] + L * math.sin(ang))
 
 
-class State(gts.Trim2D):
+class State(gts.Trim2D, gps.Pleats2D):
     def __init__(self, state_name, scene_viewer):
         self.state_name, self.scene_viewer = state_name, scene_viewer
         self._trim_init()
+        self._pleats_init()
         self.node, self.tool, self.panels, self.nextid, self.lines = None, "edit", [], 1, []
         self.sel_pts, self.sel_panels, self.hover = set(), set(), None        # point ids, panel indices, ("pt"|"edge"|"panel"|"handle", ...)
         self.draft, self.cursor, self.drag, self.text = [], None, None, None   # polygon being drawn, pointer, drag in progress
@@ -1168,6 +1171,8 @@ class State(gts.Trim2D):
         self.presses = (None, None)                        # a key or a menu between two presses: no double click
         if self.tool in gts.TRIM_TOOLS and self._trim_key(key):   # Del, Ctrl+C / V, Esc, F1, arrows on buttons and topstitches
             return True
+        if self.tool in gps.TOOLS and self._pleats_key(key):     # Esc, Del while picking a pleat's or a slash's points
+            return True
         if key in ("esc", "escape") and (self.lasso is not None or self.picking is not None):
             self.lasso, self.picking = None, None
             self._say("Cancelled")
@@ -1369,6 +1374,8 @@ class State(gts.Trim2D):
             garment_tools.drape(gp.downstream(self.node))
         elif item in dict(gts.MENU2D):
             self.trim_menu(item)
+        elif item in dict(gps.MENU2D):
+            self.pleats_menu(item)
 
     def _fabric_panels(self):
         """Names of the selected panels, else the panels of the selected points / segments."""
@@ -1867,6 +1874,7 @@ class State(gts.Trim2D):
         self.sc, self.sc_only, self.picking, self.lasso = None, False, None, None
         self.placing, self.box = None, None
         self._trim_reset()
+        self._pleats_reset()
         if tool != "move":
             self.sel_panels, self.pivot = set(), None
         if tool == "curve":                                # Edit Curve Point selects and moves curve points only
@@ -3619,6 +3627,7 @@ class State(gts.Trim2D):
         shown.update(self._sc_geos())
         shown.update(self._display_geos())
         shown.update(self._trim_geos())                    # buttons, buttonholes, topstitches (Show Button / Buttonhole / Topstitch)
+        shown.update(self._pleats_geos())                  # fold lines (yellow / light blue), elastics, the pleat / slash being picked
         for key, g in shown.items():
             self.guides[key].setGeometry(g)
             self.guides[key].show(len(g.points()) > 0)
@@ -3766,6 +3775,10 @@ def createViewerStateTemplate():
     for item, label in gts.MENU2D:
         trim.addActionItem(item, label)
     menu.addMenu(trim)
+    pleat = hou.ViewerStateMenu("garment_pattern_pleats", "Pleats, Slash & Elastic")
+    for item, label in gps.MENU2D:
+        pleat.addActionItem(item, label)
+    menu.addMenu(pleat)
     fab = hou.ViewerStateMenu("garment_pattern_fabric", "Fabric & Reinforcement")
     for item, label in FABRIC2D:
         fab.addActionItem(item, label)

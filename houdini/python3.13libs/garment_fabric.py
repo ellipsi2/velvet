@@ -47,6 +47,7 @@ TAPE_WIDTH = 0.01                                   # m
 FOLD_RENDER = ("smooth", "sharp")
 ON_LINE = 3e-4                                      # m in pattern space: a mesh point this near a line is on it
 ORANGE, BOND_ALPHA = (1.0, 0.5, 0.05), 0.45
+ELASTIC_EA = 3.0                                    # N per unit strain a unit of Strength: at the default 10 an elastic on 100 N/m fabric gets within 2 % of Ratio (GPU, tests/test_pleats_elastic_mn.py)
 
 
 def _f(x):
@@ -355,6 +356,27 @@ def tape_lines(panel):
     return out
 
 
+def elastic_lines(panel, every=False):
+    """[(elastic, polyline in pattern space)] of a panel's elastics (garment_pleats.set_elastic) that are on (every:
+    the ones that are off too)."""
+    import garment_internal as gi
+    shapes = {s["sid"]: s for s in panel.get("internals") or ()}
+    out = []
+    for el in panel.get("elastic") or ():
+        if not (every or el.get("on", True)):
+            continue
+        if "edge" in el:
+            line = next(([(q[0], q[1]) for q in ln] for k, run, eid, ln in gp.outline(panel) if eid == el["edge"]), None)
+        else:
+            s = shapes.get(el.get("sid"))
+            line = gi.shape_samples(s) if s is not None else None
+        if not line or len(line) < 2:
+            continue
+        r = el.get("range") or [0.0, 1.0]
+        out.append((el, sub_line(line, r[0], r[1])))
+    return out
+
+
 def extra_of(panels, unified=True, repeat=True):
     """The `garment_extra` of Garment Pattern's output: {"unified", "repeat", "panels": {name: {...}}} with each
     panel's reinforcement in pattern space (only panels that have some), or {} when nothing differs from the default."""
@@ -389,6 +411,10 @@ def extra_of(panels, unified=True, repeat=True):
                   "bend": TAPE_BENDING[t.get("bending", "none")], "width": float(t.get("width", TAPE_WIDTH))} for t, line in tape_lines(p)]
         if tapes:
             e["tapes"] = tapes
+        els = [{"eid": el["eid"], "line": [list(q) for q in line], "strength": float(el.get("strength", 0.0)), "ratio": float(el.get("ratio", 100.0))}
+               for el, line in elastic_lines(p)]
+        if els:
+            e["elastics"] = els
         if e:
             out[p["name"]] = e
     if not out and unified and repeat:
@@ -425,6 +451,25 @@ def _dist_to_line(Q, line):
     return best, side
 
 
+def _arc_param(Q, line):
+    """Arc length along a polyline of the place on it nearest to each point Q (N,2)."""
+    Q = np.asarray(Q, dtype=float).reshape(-1, 2)
+    L = np.asarray(line, dtype=float)[:, :2]
+    best, s = np.full(len(Q), np.inf), np.zeros(len(Q))
+    start = 0.0
+    for a, b in zip(L[:-1], L[1:]):
+        e = b - a
+        ee = float(e @ e)
+        if ee <= 0:
+            continue
+        t = np.clip(((Q - a) @ e) / ee, 0.0, 1.0)
+        dd = np.linalg.norm(Q - (a + t[:, None] * e), axis=1)
+        m = dd < best - 1e-12
+        best[m], s[m] = dd[m], start + t[m] * math.sqrt(ee)
+        start += math.sqrt(ee)
+    return s
+
+
 def inside_polygon(Q, poly):
     """Even-odd test of points Q (N,2) against a polygon."""
     Q = np.asarray(Q, dtype=float).reshape(-1, 2)
@@ -449,7 +494,9 @@ def reinforce(uv, tris, patch, extra):
     garment_extra: {"tri_scale" (T,4): stretch-weft, stretch-warp, shear and bending multipliers, "tri_density" (T,)
     g/m² added, "hinges" (H,8) garment_link's fold hinges of the internal lines, "point_grain" (N,) radians,
     "flip" (N,) bool: the point's panel has Flip Normal, "vside" (T,3) int: the side (-1 / 1) of the triangle at each
-    of its points that is on a sharp fold line (0 elsewhere), "regions" (T,) int: 1 strengthened, 2 bonded, 3 taped}."""
+    of its points that is on a sharp fold line (0 elsewhere), "regions" (T,) int: 1 strengthened, 2 bonded, 3 taped,
+    "elastic" (E,4): x0 x1 rest k, a spring on each mesh edge along an elastic (rest: Ratio of its pattern length, k:
+    ELASTIC_EA x Strength over that length, N/m)}."""
     import garment_link as gl
     uv = np.asarray(uv, dtype=float)[:, :2]
     tris = np.asarray(tris, dtype=np.int64).reshape(-1, 3)
@@ -458,7 +505,8 @@ def reinforce(uv, tris, patch, extra):
     scale, dens = np.ones((T, 4)), np.zeros(T)
     grain, flip = np.zeros(N), np.zeros(N, dtype=bool)
     vside, regions = np.zeros((T, 3), dtype=np.int32), np.zeros(T, dtype=np.int32)
-    hinges = []
+    hinges, elastic = [], []
+    mesh_edges = None
     tri_panel = patch[tris[:, 0]] if T else np.zeros(0, dtype=patch.dtype)
     cen = uv[tris].mean(axis=1) if T else np.zeros((0, 2))
     for name, e in (extra or {}).get("panels", {}).items():
@@ -490,6 +538,18 @@ def reinforce(uv, tris, patch, extra):
             scale[got, :3] *= float(t["stretch"])
             scale[got, 3] *= float(t["bend"])
             regions[got] = 3
+        for el in e.get("elastics") or ():
+            if mesh_edges is None:
+                mesh_edges = {(int(min(x, y)), int(max(x, y))) for t_ in tris for x, y in ((t_[0], t_[1]), (t_[1], t_[2]), (t_[2], t_[0]))}
+            d, _ = _dist_to_line(uv[pts], el["line"])
+            on = pts[d < ON_LINE]
+            order = on[np.argsort(_arc_param(uv[on], el["line"]))]
+            for x, y in zip(order, order[1:]):
+                if (int(min(x, y)), int(max(x, y))) not in mesh_edges:
+                    continue
+                d0 = float(np.linalg.norm(uv[y] - uv[x]))
+                if d0 > 1e-9:
+                    elastic.append((x, y, d0 * float(el["ratio"]) / 100.0, ELASTIC_EA * float(el["strength"]) / d0))
         for f in e.get("folds") or ():
             d, _ = _dist_to_line(uv[pts], f["line"])
             on = np.zeros(N, dtype=bool)
@@ -525,7 +585,7 @@ def reinforce(uv, tris, patch, extra):
                 hinges.append((a, b, u, v, wa, wb, k_, bend))
     return {"tri_scale": scale.astype(np.float32), "tri_density": dens.astype(np.float32),
             "hinges": np.array(hinges, dtype=np.float32).reshape(-1, 8), "point_grain": grain.astype(np.float32),
-            "flip": flip, "vside": vside, "regions": regions}
+            "flip": flip, "vside": vside, "regions": regions, "elastic": np.array(elastic, dtype=np.float32).reshape(-1, 4)}
 
 
 def solver_arrays(r):
@@ -539,6 +599,8 @@ def solver_arrays(r):
         out["hinges"] = r["hinges"]
     if (r["point_grain"] != 0).any():
         out["point_grain"] = r["point_grain"]
+    if len(r.get("elastic", ())):
+        out["elastic"] = r["elastic"]
     return out
 
 

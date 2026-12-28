@@ -78,7 +78,9 @@ BUCKLE_CURV = 20.0                                          # 1/m: the buckling 
 # point's panel turns its weft / warp axes by (Edit Texture: Grainline); tri_scale (T, 4) multipliers of each
 # triangle's Stretch-Weft, Stretch-Warp, Shear and Bending (Strengthen, Bond, Seam Taping; an edge takes the larger of
 # its two triangles'); tri_density (T,) g/m^2 added (Bond); hinges (H, 8) x0 x1 u v wing_a wing_b k bend: folds of
-# internal lines (Fold Pattern) as the seams' fold hinge (fold below), k N/m at the wings, bend radians (pi - Fold Angle).
+# internal lines (Fold Pattern) as the seams' fold hinge (fold below), k N/m at the wings, bend radians (pi - Fold Angle);
+# elastic (E, 4) x0 x1 rest k: Elastic of an outline segment or internal line (garment_pleats), a spring on each mesh
+# edge along it pulling it to `rest` (Ratio times its pattern length) with k N/m (elastic_force).
 # Buttons (garment_trim.solver_trim, optional in the npz): point_mass_add (N,) kg each point carries of the buttons on
 # it (Button Weight); button_links (L, 16) a0 a1 a2 wa0 wa1 wa2 b0 b1 b2 wb0 wb1 wb2 gmin gmax k sign: a fastened
 # button (its place on its panel, the triangle a counter-clockwise in pattern space: its normal the front) and its
@@ -377,9 +379,15 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False, frames=0, every=
         xa = pa_ / ra
         now = wp.atan2(wp.dot(pb_, n), -wp.dot(pb_, xa))
         err = now - bend
-        if err > wp.pi:                                     # past the full fold (atan2 turned over): back, not on round
+        # past the full fold (atan2 turned over): back the short way.  A full fold itself (0: +pi, 360: -pi, as
+        # Pleats makes them) is pi from flat either way, so which side it went was chance: for it only an error past
+        # 3/2 pi turns over, so from flat it goes through flat to its own side whichever way the wing first twitches
+        lim = wp.pi
+        if wp.abs(bend) > wp.pi - 1.0e-3:
+            lim = 1.5 * wp.pi
+        if err > lim:
             err = err - 2.0 * wp.pi
-        if err < -wp.pi:
+        if err < -lim:
             err = err + 2.0 * wp.pi
         err = wp.clamp(err, -FOLDSTEP, FOLDSTEP)
         kt = k * ra * rb                                    # N m / rad: k N/m at the wings
@@ -425,6 +433,27 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False, frames=0, every=
                 spring(q, flags, a, int(props[i, 8]), tk, props[i, 10], first, active, rhs, diags)
             if props[i, 9] >= 0.0:
                 spring(q, flags, b, int(props[i, 9]), tk, props[i, 11], first, active, rhs, diags)
+
+    @wp.kernel
+    def elastic_force(q: wp.array(dtype=wp.vec3), flags: wp.array(dtype=wp.int32), el: wp.array2d(dtype=float), count: int, first: int,
+                      active: int, rhs: wp.array(dtype=wp.vec3), diags: wp.array(dtype=float)):
+        # Elastic: the mesh edge x0-x1 along an elastic line pulled (or pushed, Ratio over 100 %) to its rest length
+        i = wp.tid()
+        if i >= count:
+            return
+        spring(q, flags, int(el[i, 0]), int(el[i, 1]), el[i, 3], el[i, 2], first, active, rhs, diags)
+
+    @wp.kernel
+    def elastic_mul(x: wp.array(dtype=wp.vec3), el: wp.array2d(dtype=float), count: int, hx: wp.array(dtype=wp.vec3)):
+        # the off-diagonal part of elastic_force's springs
+        i = wp.tid()
+        if i >= count:
+            return
+        a = int(el[i, 0])
+        b = int(el[i, 1])
+        k = el[i, 3]
+        wp.atomic_sub(hx, a, x[b] * k)
+        wp.atomic_sub(hx, b, x[a] * k)
 
     @wp.kernel
     def hinge_force(q: wp.array(dtype=wp.vec3), flags: wp.array(dtype=wp.int32), hinges: wp.array2d(dtype=float), count: int, first: int,
@@ -755,6 +784,8 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False, frames=0, every=
         tdens = np.asarray(d["tri_density"], dtype=np.float64) if "tri_density" in d and len(d["tri_density"]) == len(tris) else np.zeros(len(tris))
         hinges = np.asarray(d["hinges"], dtype=np.float32).reshape(-1, 8) if "hinges" in d else np.zeros((0, 8), dtype=np.float32)
         hinges = hinges[(hinges[:, :6] < nv).all(axis=1) & (hinges[:, :6] >= 0).all(axis=1)] if len(hinges) else hinges
+        elastic = np.asarray(d["elastic"], dtype=np.float32).reshape(-1, 4) if "elastic" in d else np.zeros((0, 4), dtype=np.float32)
+        elastic = elastic[(elastic[:, :2] < nv).all(axis=1) & (elastic[:, :2] >= 0).all(axis=1)] if len(elastic) else elastic
         reinforced = bool(np.abs(tscale - 1.0).max(initial=0.0) > 1e-9 or np.abs(tdens).max(initial=0.0) > 1e-9)
         madd = np.asarray(d["point_mass_add"], dtype=np.float64) if "point_mass_add" in d and len(d["point_mass_add"]) == nv else np.zeros(nv)
         blinks = np.asarray(d["button_links"], dtype=np.float32).reshape(-1, 16) if "button_links" in d else np.zeros((0, 16), dtype=np.float32)
@@ -862,6 +893,8 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False, frames=0, every=
         bk, bg, bsv = wp.array(bk_np, dtype=float), wp.array(bg_np, dtype=float), wp.ones(max(nb, 1), dtype=float)
         hinge_np = hinges.copy() if len(hinges) else np.zeros((1, 8), dtype=np.float32)
         hinge_arr, nh = wp.array(hinge_np, dtype=float), len(hinges)
+        ne = len(elastic)
+        elastic_arr = wp.array(elastic if ne else np.zeros((1, 4), dtype=np.float32), dtype=float)
         nk = len(blinks)
         blink_arr = wp.array(blinks if nk else np.zeros((1, 16), dtype=np.float32), dtype=float)
         ntc, ntq, nts = len(tranges), len(tpts), len(tsph)   # OBJ trims: footprints, their points, collision spheres
@@ -973,6 +1006,8 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False, frames=0, every=
                                                            c_, m_.id, t_R, t_xb, t_v, dt, ACTIVE], outputs=[rhs, hd])
             if nh:
                 wp.launch(hinge_force, dim=nh, inputs=[q, solver._particle_flags, hinge_arr, nh, int(it == 0), ACTIVE], outputs=[rhs, diags])
+            if ne:
+                wp.launch(elastic_force, dim=ne, inputs=[q, solver._particle_flags, elastic_arr, ne, int(it == 0), ACTIVE], outputs=[rhs, diags])
             if nk:
                 wp.launch(button_force, dim=nk, inputs=[q, solver._particle_flags, blink_arr, blen, nk, CLOSE * dt, int(it == 0), ACTIVE], outputs=[rhs, diags])
             if nb:
@@ -1003,6 +1038,8 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False, frames=0, every=
             wp.launch(extra_mul, dim=MAXP, inputs=[x, pa, pb, count, props], outputs=[hx])
             if nb:
                 wp.launch(buckle_mul, dim=nb, inputs=[x, be, bw, bk, bsv], outputs=[hx])
+            if ne:
+                wp.launch(elastic_mul, dim=ne, inputs=[x, elastic_arr, ne], outputs=[hx])
             if nk:
                 wp.launch(button_mul, dim=nk, inputs=[x, blink_arr, nk], outputs=[hx])
             return hx
@@ -1052,6 +1089,10 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False, frames=0, every=
                       sorted({round(float(np.degrees(x)), 1) for x in hinges[:, 7]}) if nh else [], nb,
                       sorted({round(float(x * 100), 1) for x in bsf[bsel]}) if nb else [], sorted({round(float(x), 2) for x in (1.0 - br[bsel] / 100.0) * BUCKLE_CURV}) if nb else [],
                       sorted({round(float(np.degrees(x)), 1) for x in np.unique(grain)})), flush=True)
+        if ne:
+            print("elastic: %d springs, rest / pattern length %s, stiffness %.4g - %.4g N/m" % (
+                ne, sorted({round(float(x), 3) for x in elastic[:, 2] / np.maximum(np.linalg.norm(uv[elastic[:, 1].astype(np.int64)] - uv[elastic[:, 0].astype(np.int64)], axis=1), 1e-12)}),
+                float(elastic[:, 3].min()), float(elastic[:, 3].max())), flush=True)
         if madd.any() or nk:
             print("buttons: %d points carry %.2f g of buttons (at most %.3f g a point), %d fastened (gap %s m, thread slack %s m)" % (
                 int((madd > 0).sum()), float(madd.sum() * 1000), float(madd.max(initial=0.0) * 1000), nk,

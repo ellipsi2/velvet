@@ -325,7 +325,7 @@ def write_model(path, info):
     if "fabric_table" in info:                             # Fabric List (garment_link.DEFAULT_FABRIC's comment)
         extra = {"fabric_table": info["fabric_table"], "tri_fabric": info["tri_fabric"], "point_fabric": info["point_fabric"],
                  "fabric_names": np.array([f["name"] for f in info["fabrics"]])}
-    for k in ("point_grain", "tri_scale", "tri_density", "hinges", "point_mass_add", "button_links",   # reinforcement (garment_fabric.reinforce), buttons (garment_trim; garment_link's comment)
+    for k in ("point_grain", "tri_scale", "tri_density", "hinges", "elastic", "point_mass_add", "button_links",   # reinforcement (garment_fabric.reinforce), buttons (garment_trim; garment_link's comment)
               "trim_points", "trim_rest", "trim_ranges", "trim_params", "trim_spheres", "trim_sphere_cluster", "point_fixed",
               "trim_mesh_points", "trim_mesh_tris", "trim_mesh_ranges", "trim_point_cluster"):   # OBJ trims (garment_objtrim)
         if info.get(k) is not None and len(info[k]):

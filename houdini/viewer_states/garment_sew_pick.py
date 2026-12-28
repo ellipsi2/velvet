@@ -78,7 +78,10 @@ GUIDES = (  # key, colour, width, dotted; drawn in this order
 )
 PICK = 8.0                                    # pixels: how near a click has to be to a sewn edge to take it
 DOUBLE = 0.4                                  # seconds between the two clicks of a double click (Polygon Lasso)
-TOOLS = (("sew", "Segment Sewing"), ("free", "Free Sewing"), ("edit", "Edit Sewing"))
+TOOLS = (("sew", "Segment Sewing"), ("free", "Free Sewing"), ("edit", "Edit Sewing"), ("mnsew", "M:N Segment Sewing"), ("mnfree", "M:N Free Sewing"),
+         ("pleatsew", "Pleats Sewing"))
+MN = ("mnsew", "mnfree")                      # M:N Segment / Free Sewing (garment_pleats.sew_mn): Enter ends M, Enter again sews N
+FREE_LIKE = ("free", "mnfree", "pleatsew")    # stretches picked by their start and end
 END_PICK = 10.0                               # pixels: a press this near an end of a selected seam drags that end (Edit Sewing Line Length)
 SNAP = 10.0                                   # pixels within which Snap to Pattern takes an end or middle of an edge
 SAMPLES = 16                                  # lines drawn per seam in the garment view
@@ -336,8 +339,8 @@ class State(object):
                 self._say("No edge there", "click on an edge of a panel")
             self._dynamic(ui_event)
             return False
-        if self.tool == "free":
-            self._click_free(hit, self._shift(ui_event))
+        if self.tool in FREE_LIKE:
+            self._click_free(hit, self._shift(ui_event) or self.tool in MN)
             self._dynamic(ui_event)
             return True
         prim, end = hit[0], 0 if hit[1] < 0.5 else 1
@@ -345,8 +348,8 @@ class State(object):
         if seam >= 0:
             self.first, self.bad = None, prim.number()
             self._say("Already sewn", "this edge is already in seam %d (Segment Sewing sews a whole free edge; M: Free Sewing sews the rest).  B: Edit Sewing selects, reverses or deletes it" % (seam + 1))
-        elif self._shift(ui_event) or self.chain is not None:
-            self._click_chain([(prim.number(), 0.0, 1.0) if end == 0 else (prim.number(), 1.0, 0.0)], self._shift(ui_event))
+        elif self._shift(ui_event) or self.chain is not None or self.tool == "mnsew":
+            self._click_chain([(prim.number(), 0.0, 1.0) if end == 0 else (prim.number(), 1.0, 0.0)], self._shift(ui_event) or self.tool == "mnsew")
         else:
             self._click_sew(prim, end)
         self._dynamic(ui_event)
@@ -390,7 +393,12 @@ class State(object):
                 return
         c["sides"][c["side"]].append(group)
         L = self._side_len(c["side"])
-        if shift:
+        if shift and self.tool in MN:
+            self._say("%d on %s" % (len(c["sides"][c["side"]]), "M" if c["side"] == 0 else "N"),
+                      "%s: %d %s, %.1f mm%s.  Click more, Enter ends %s; Delete takes the last back, Esc cancels" % (
+                          "M" if c["side"] == 0 else "N", len(c["sides"][c["side"]]), "segments" if self.tool == "mnsew" else "stretches", L * 1000,
+                          "" if c["side"] == 0 else " (M: %.1f mm)" % (self._side_len(0) * 1000), "M" if c["side"] == 0 else "N and sews"))
+        elif shift:
             self._say("%d on side %d" % (len(c["sides"][c["side"]]), c["side"] + 1),
                       "side %d: %d stretches, %.1f mm.  Shift+click adds more, a click without Shift ends the side; Delete takes the last back, Esc cancels"
                       % (c["side"] + 1, len(c["sides"][c["side"]]), L * 1000))
@@ -407,7 +415,13 @@ class State(object):
             return
         if c["side"] == 0:
             c["side"], c["start"] = 1, None
-            self._say("Now the other side", "side 1: %.1f mm.  Pick the stretches to sew it to (Shift: several, matched by length)" % (self._side_len(0) * 1000))
+            if self.tool in MN:
+                self._say("Now N", "M: %d, %.1f mm.  Pick the N %s (watch the notches), then Enter sews them, N cut in proportion to M" % (
+                    len(c["sides"][0]), self._side_len(0) * 1000, "segments" if self.tool == "mnsew" else "stretches"))
+            elif self.tool == "pleatsew":
+                self._say("Now the pleats", "side 1: %.1f mm.  Click where the sewing starts on the pleated pattern, then where it ends" % (self._side_len(0) * 1000))
+            else:
+                self._say("Now the other side", "side 1: %.1f mm.  Pick the stretches to sew it to (Shift: several, matched by length)" % (self._side_len(0) * 1000))
             return
         self._sew_chain()
 
@@ -419,10 +433,21 @@ class State(object):
         if not A or not B:
             return []
         hou.session._garment_edit_at = time.perf_counter()
+        import garment_pleats
         try:
             groups = ([len(g) for g in c["sides"][0]], [len(g) for g in c["sides"][1]]) if self.tool == "sew" else None
-            with hou.undos.group("Garment Sew: %s" % ("Free Sewing" if self.tool == "free" else "1:N Segment Sewing")):
-                made = gp.sew_chains(self.node, geo, A, B, groups)
+            with hou.undos.group("Garment Sew: %s" % dict(TOOLS).get(self.tool, "1:N Segment Sewing") if self.tool != "sew" else "Garment Sew: 1:N Segment Sewing"):
+                if self.tool in MN:
+                    made = garment_pleats.sew_mn(self.node, geo, A, B)
+                elif self.tool == "pleatsew":
+                    pat = self._pattern()
+                    panels = gp.load(pat)[0] if pat is not None else []
+                    pleated = {p["name"] for p in panels if p.get("pleats")}
+                    if geo.prim(A[0][0]).attribValue("panel") in pleated and geo.prim(B[0][0]).attribValue("panel") not in pleated:
+                        A, B = B, A                        # the pleated stretch picked first
+                    made = garment_pleats.pleats_sew(self.node, geo, panels, A, B)
+                else:
+                    made = gp.sew_chains(self.node, geo, A, B, groups)
                 mirrored = self._mirror_seams()
         except ValueError as e:
             self.chain = None
@@ -736,17 +761,26 @@ class State(object):
                 self.selected, self.multi = None, set()
             self._say("Not sewn", "this edge is not sewn.  N: Segment Sewing sews it")
             return
+        grp = self._group(seam)                            # an M:N sewing is selected as one (MD: edited as a group)
         if shift and seam in self._chosen():               # Shift+click on a selected seam: deselect it
-            self.multi = self._chosen() - {seam}
+            self.multi = self._chosen() - grp
             self.selected = max(self.multi) if self.multi else None
             self._say("%d seams selected" % len(self.multi))
             return
-        self.multi = (self._chosen() | {seam}) if shift else {seam}
+        self.multi = (self._chosen() | grp) if shift else set(grp)
         self.selected = seam
         s = self.seams[seam]
         self._say("Seam %d selected" % (seam + 1) if len(self.multi) == 1 else "%d seams selected" % len(self.multi),
                   "seam %d (%s <-> %s, %.1f and %.1f cm).  Del deletes it, Ctrl+B reverses it, drag a half onto another edge to move it; right mouse button: menu"
                   % (seam + 1, s["panels"][0], s["panels"][1], s["len"][0] * 100, s["len"][1] * 100))
+
+    def _group(self, seam):
+        """The seams (indices) of seam's M:N group (Garment Sew's mngroup), or just it."""
+        import garment_pleats
+        g = garment_pleats.group_of(self.node, seam + 1) if self.node is not None else 0
+        if not g:
+            return {seam}
+        return {i for i, s in enumerate(self.seams) if s is not None and garment_pleats.group_of(self.node, i + 1) == g}
 
     def _chosen(self):
         """The selected seams (indices)."""
@@ -960,7 +994,8 @@ class State(object):
         """MD's 1:N Sewing: letting Shift go completes the side picked with it (the N side sews)."""
         dev = kwargs["ui_event"].device()
         c = self.chain
-        if "shift" not in dev.keyString().lower() or not dev.isKeyUp() or c is None or c["start"] is not None or not c["sides"][c["side"]]:
+        if "shift" not in dev.keyString().lower() or not dev.isKeyUp() or c is None or c["start"] is not None or not c["sides"][c["side"]] \
+                or self.tool in MN or self.tool == "pleatsew":
             return False
         self._log("shift up")
         self._close_side()
@@ -983,6 +1018,9 @@ class State(object):
             self._dynamic()
         elif key in ("enter", "return") and self.lasso is not None:
             self.lasso_finish()
+        elif key in ("enter", "return") and self.chain is not None and self.chain["side"] == 0 and self.chain["sides"][0] and self.chain["start"] is None:
+            self._close_side()                             # M:N: Enter ends M
+            self._dynamic()
         elif key in ("enter", "return") and self.chain is not None and self.chain["side"] == 1 and self.chain["sides"][1]:
             self._sew_chain()
             self._dynamic()
@@ -1112,6 +1150,15 @@ class State(object):
         elif tool == "free":
             self.selected, self.multi = None, set()
             self._say("Free Sewing", "Free Sewing: click where the stretch starts and where it ends, then the same on the other side (Shift: several, 1:N)")
+        elif tool == "mnsew":
+            self.selected, self.multi = None, set()
+            self._say("M:N Segment Sewing", "M:N Segment Sewing: click the M segments, Enter; click the N segments, Enter sews them (N cut in proportion to M).  Delete: back, Esc: cancel")
+        elif tool == "mnfree":
+            self.selected, self.multi = None, set()
+            self._say("M:N Free Sewing", "M:N Free Sewing: click the start and end of each of the M stretches, Enter; the same for N, Enter sews them.  Delete: back, Esc: cancel")
+        elif tool == "pleatsew":
+            self.selected, self.multi = None, set()
+            self._say("Pleats Sewing", "Pleats Sewing: click where the sewing starts and ends on the other pattern, then on the pleats: each pleat's visible segment is sewn, its folded ones close")
         else:
             self._say("Edit Sewing", "Edit Sewing: click a sewn edge to select its seam.  Del deletes it, Ctrl+B reverses it")
         self._dynamic()
@@ -1633,7 +1680,7 @@ class State(object):
                 if self.at is not None:
                     chain += [(e2, (t0, t1)) for e2, t0, t1 in gp.walk(src, c["start"], self.at) or []]
                     if ui_event is not None:               # the length so far, and side 1's, next to the pointer
-                        L = gp.chain_len(src, gp.walk(src, c["start"], self.at) or [])
+                        L = gp.chain_len(src, gp.walk(src, c["start"], self.at) or []) + (self._side_len(c["side"]) if self.tool in MN else 0.0)
                         ref = self._side_len(0) if c["side"] == 1 else 0.0
                         at = tuple(self.scene_viewer.curViewport().mapToScreen(hou.Vector3(self.pointer_at[0], self.pointer_at[1], 0))) if self.pointer_at else (0, 0)
                         self.text = (("%.1f (%.1f / %.1f)" % (abs(ref - L) * 1000, ref * 1000, L * 1000)) if ref > 0 else "%.1f" % (L * 1000),
@@ -1644,6 +1691,13 @@ class State(object):
                         g = _fracs(src.prim(end[0]), [end[1]])[0]
                         k2 = 2 * k
                         guide.append([g + hou.Vector3(k2, 0, 0), g + hou.Vector3(0, k2, 0), g + hou.Vector3(-k2, 0, 0), g + hou.Vector3(0, -k2, 0), g + hou.Vector3(k2, 0, 0)])
+        if c is not None and src is not None and self.tool == "mnsew" and c["side"] == 1 and ui_event is not None and self.pointer_at is not None:
+            # M:N Segment Sewing: N so far (and the segment under the pointer) against M, blue up to an inch, then red
+            la = self._side_len(0)
+            picked = {e for g in c["sides"][1] for e, t0, t1 in g}
+            lb = self._side_len(1) + (hover.intrinsicValue("measuredperimeter") if hover is not None and hover.number() not in self.seam_of and hover.number() not in picked else 0.0)
+            at = tuple(self.scene_viewer.curViewport().mapToScreen(hou.Vector3(self.pointer_at[0], self.pointer_at[1], 0)))
+            self.text = ("%.1f (%.1f / %.1f)" % (abs(la - lb) * 1000, la * 1000, lb * 1000), (0.35, 0.65, 1.0) if abs(la - lb) <= INCH else (1.0, 0.25, 0.2), at)
         if self.lasso:
             pts = [hou.Vector3(x, y, 0) for x, y in self.lasso]
             if self.pointer_at is not None:
@@ -1685,6 +1739,9 @@ def createViewerStateTemplate():
     menu.addRadioStripItem("tool", "sew", "Segment Sewing (N)")
     menu.addRadioStripItem("tool", "free", "Free Sewing (M)")
     menu.addRadioStripItem("tool", "edit", "Edit Sewing (B)")
+    menu.addRadioStripItem("tool", "mnsew", "M:N Segment Sewing")
+    menu.addRadioStripItem("tool", "mnfree", "M:N Free Sewing")
+    menu.addRadioStripItem("tool", "pleatsew", "Pleats Sewing")
     menu.addSeparator()
     menu.addActionItem("freelength", "Free Sewing Length...")
     menu.addActionItem("seamlength", "Sewing Line Length...")

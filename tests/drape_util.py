@@ -101,10 +101,13 @@ def measure(info, P, body):
             "inside": int((sd < -0.001).sum()), "deepest": float(max(0.0, -sd.min())), "nearest": float(sd.min()), "moved": float(np.linalg.norm(P - info["P"], axis=1).max())}
 
 
-def intersections(P, info):
+def intersections(P, info, keep=None):
     """Edges of the garment that go through one of its faces (a tangle), counted as garment_contact.ef_untangle finds
-    them: points sewn together count as one point, and a face that shares a point with the edge is skipped."""
+    them: points sewn together count as one point, and a face that shares a point with the edge is skipped.  keep: a
+    point mask; only edges and faces whose points are all kept count."""
     tris, pairs, n = info["tris"], info["pairs"], len(P)
+    if keep is not None:
+        tris = tris[keep[tris].all(axis=1)]
     root = np.arange(n)
 
     def find(i):

@@ -33,8 +33,9 @@ DEFAULT_FABRIC = "Default_Fabric"                     # a panel's fabric (MD: Fa
 # "rot": degrees} (Edit Texture), "bond": {"preset", "stretch", "bend", "density"} (Bond of the whole pattern),
 # "tapes": [{"tid", "edge" (outline edge id) or "sid" (internal line), "range": [t0, t1], "stretch", "bending" (preset
 # names), "width" (m), "ext": "none" | "to_outline" | "to_tape"}, ...] (Seam Taping); "buttons", "holes", "stitches":
-# its buttons, buttonholes and topstitches (garment_trim)
-PANEL_EXTRA = ("strengthen", "flipnormal", "grain", "tex", "bond", "tapes", "buttons", "holes", "stitches")
+# its buttons, buttonholes and topstitches (garment_trim); "pleats": the pleats made on it, "elastic": its elastics
+# (garment_pleats)
+PANEL_EXTRA = ("strengthen", "flipnormal", "grain", "tex", "bond", "tapes", "buttons", "holes", "stitches", "pleats", "elastic")
 # an internal shape's: "fold": {"angle": degrees (180 flat), "strength": 0 - 20, "rendering": "smooth" | "sharp"} (Fold
 # Pattern), "bond": as a panel's (a closed shape: the cloth inside it)
 SHAPE_EXTRA = ("fold", "bond")

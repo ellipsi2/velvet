@@ -621,6 +621,8 @@ def build_hdas():
                                                  help="The seam is not drawn by the tools (MD: Hide Sewing); it is still sewn."))
     seams.addParmTemplate(hou.ToggleParmTemplate("pressed#", "Pressed", default_value=False,
                                                  help="MD's Press: the seam is Turned and pressed flat, its fold spring garment_link.PRESS_K times a Turned seam's."))
+    seams.addParmTemplate(hou.IntParmTemplate("mngroup#", "M:N Group", 1, default_value=(0,), min=0, max=100,
+                                              help="The seams made by one M:N Segment / Free Sewing or Pleats Sewing share a number (0: none); Edit Sewing selects them as one."))
     ptg.append(seams)
     _finish(sub, sew, "garment_sew", "Garment Sew", ptg, state="garment_sew_pick", messages="sew")   # houdini/viewer_states/garment_sew_pick.py
 
