@@ -13,7 +13,7 @@ import garment_shape as gs
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REF = np.load(os.path.join(ROOT, "research", "garment_probes", "zn_panels_1k.npz"))
-TYPES = ["garment_arrange", "garment_avatar", "garment_mesh", "garment_pattern", "garment_sew", "garment_sim"]
+TYPES = ["garment_arrange", "garment_avatar", "garment_finish", "garment_mesh", "garment_pattern", "garment_sew", "garment_sim"]
 failed = []
 
 
@@ -42,9 +42,9 @@ check("node types", types == TYPES, " ".join(types))
 r = gt.make_chain(workspace=False)
 pat, garment, sim = hou.node(r["pattern"]), hou.node(r["garment"]), hou.node(r["shape"])
 check("chain without node errors", not errors(pat) and not errors(garment), repr(errors(pat) + errors(garment)))
-check("garment nodes (with the garment view VIEW: Show Garment / Avatar, 3D Surface, TRIM: buttons / topstitches / OBJ trims, MEASURE: garment measures and WIND: wind arrows)",
+check("garment nodes (with the garment view VIEW: Show Garment / Avatar, 3D Surface, TRIM: buttons / topstitches / OBJ trims, MEASURE: garment measures and WIND: wind arrows; Garment Finish)",
       sorted(n.type().name() for n in garment.children()) == sorted(
-      ["garment_sim", "null", "object_merge", "sphere", "xform", "xform", "add", "convertline", "attribwrangle", "switch", "switch", "switch", "merge",
+      ["garment_sim", "garment_finish", "null", "object_merge", "sphere", "xform", "xform", "add", "convertline", "attribwrangle", "switch", "switch", "switch", "merge",
        "null", "null", "null"]),
       " ".join(n.name() + ":" + n.type().name() for n in garment.children()))
 check("Garment Sim asks to be simulated", any("Not simulated yet" in w for w in sim.warnings()), repr(sim.warnings()))

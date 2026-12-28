@@ -1,4 +1,4 @@
-"""Garment pattern tools: six SOP assets and the shelf tool that builds the chain around them.
+"""Garment pattern tools: seven SOP assets and the shelf tool that builds the chain around them.
 
 Design and evidence: research/garment_studio_plan.md (sections 4.1 - 4.3, 5.3).  The VEX is the code of the probe
 research/garment_probes/d_design.py; the only new part is that Garment Sew reads its seams from a multiparm.
@@ -17,7 +17,11 @@ research/garment_probes/d_design.py; the only new part is that Garment Sew reads
     garment_sim     the placed panels + the body: a cloth solver process sews and drapes them in real time and follows
                     the pattern while it is edited; its drag tool pulls the cloth (run time in garment_shape.py);
                     output 2 the trim on the cloth (buttons, topstitches: garment_trim.py; OBJ trims: garment_objtrim.py),
-                    output 3 the 3D garment measures (garment_measure.py)
+                    output 3 the 3D garment measures (garment_measure.py); output 0 also carries the fabrics'
+                    materials (garment_material.py)
+    garment_finish  Garment Sim's garment and trims as they leave: output mesh (triangle / quad grid / quad optimized,
+                    garment_retopo.py), Rendering Thickness, UV layout (garment_uv.py), materials, Bake Textures
+                    (garment_bake.py), UV Snapshot and export (garment_finish.py)
 
 Build the asset file (Indie licence, run with hython):
     hython -c "import garment_tools; garment_tools.build_hdas()"
@@ -400,6 +404,180 @@ def _finish(sub, last, type_name, label, ptg, state=None, messages=None, inputs=
     return node
 
 
+def _materials_folder():
+    """Garment Sim > Materials: the material of a fabric of the Fabric List (garment_material; MD: Property Editor >
+    Material, Express Cartoon)."""
+    cb = dict(script_callback="import garment_material; garment_material.material_from_parms(kwargs['node'])", script_callback_language=hou.scriptLanguage.Python)
+    f = hou.FolderParmTemplate("materialsfolder", "Materials", folder_type=hou.folderType.Simple)
+    f.addParmTemplate(hou.StringParmTemplate("matfabric", "Fabric", 1, default_value=("Default_Fabric",), menu_type=hou.menuType.StringReplace,
+                                             item_generator_script="import garment_shape\nreturn garment_shape.menu_fabrics(kwargs['node'])",
+                                             item_generator_script_language=hou.scriptLanguage.Python,
+                                             script_callback="import garment_material; garment_material.material_to_parms(kwargs['node'])",
+                                             script_callback_language=hou.scriptLanguage.Python,
+                                             help="The fabric whose material the values below show and set."))
+    import garment_material as gm
+    types = tuple(gm.MATERIAL_TYPES)
+    f.addParmTemplate(hou.StringParmTemplate("mattype", "Type", 1, default_value=("fabric_matte",), menu_items=types,
+                                             menu_labels=tuple(x.replace("_", " ").title() for x in types),
+                                             help="The kind of material: its roughness and metalness defaults. Toon: MD's Express Cartoon (MToon values below).", **cb))
+    f.addParmTemplate(hou.FloatParmTemplate("matcolor", "Base Color", 3, default_value=(1.0, 1.0, 1.0), look=hou.parmLook.ColorSquare, naming_scheme=hou.parmNamingScheme.RGBA, **cb))
+    img = dict(string_type=hou.stringParmType.FileReference, file_type=hou.fileType.Image)
+    for name, label, text in (("mattexture", "Texture", "Base colour map (multiplied with Base Color)."),
+                              ("matnormal", "Normal Map", "Tangent-space normal map (OpenGL)."),
+                              ("matroughnessmap", "Roughness Map", ""), ("matmetallicmap", "Metalness Map", ""),
+                              ("matopacitymap", "Opacity Map", ""), ("matdisp", "Displacement Map", "Grey 0.5: no displacement."),
+                              ("matao", "Ambient Occlusion Map", "")):
+        f.addParmTemplate(hou.StringParmTemplate(name, label, 1, help=text, **dict(img, **cb)))
+    f.addParmTemplate(hou.FloatParmTemplate("mattexsize", "Texture Width / Height", 2, default_value=(0.1, 0.1), min=0.001, max=10.0,
+                                            help="Metres of one repeat of the maps on the cloth.", **cb))
+    f.addParmTemplate(hou.FloatParmTemplate("mattexangle", "Texture Angle", 1, default_value=(0.0,), min=-360.0, max=360.0, **cb))
+    f.addParmTemplate(hou.ToggleParmTemplate("mattexlock", "Keep Ratio", default_value=True,
+                                             help="Width or height changed alone (garment_material.set_texture_size) changes the other with it.", **cb))
+    f.addParmTemplate(hou.FloatParmTemplate("matnormalstrength", "Normal Intensity", 1, default_value=(1.0,), min=-10.0, max=10.0, min_is_strict=True, max_is_strict=True, **cb))
+    f.addParmTemplate(hou.FloatParmTemplate("matroughness", "Roughness", 1, default_value=(0.85,), min=0.0, max=1.0, min_is_strict=True, max_is_strict=True, **cb))
+    f.addParmTemplate(hou.FloatParmTemplate("matmetallic", "Metalness", 1, default_value=(0.0,), min=0.0, max=1.0, min_is_strict=True, max_is_strict=True, **cb))
+    f.addParmTemplate(hou.FloatParmTemplate("matopacity", "Opacity", 1, default_value=(1.0,), min=0.0, max=1.0, min_is_strict=True, max_is_strict=True,
+                                            help="0: the fabric's panels are hidden and cannot be picked (MD: Opacity 0).", **cb))
+    f.addParmTemplate(hou.FloatParmTemplate("matdispscale", "Displacement Scale", 1, default_value=(0.001,), min=0.0, max=0.05, help="Metres of a white displacement texel.", **cb))
+    f.addParmTemplate(hou.FloatParmTemplate("matrthick", "Rendering Thickness", 1, default_value=(0.0005,), min=0.0, max=0.05,
+                                            help="The thickness Garment Finish gives the fabric's panels (MD: 0.5 mm).", **cb))
+    for name, label, fn, text in (("matimportpbr", "Import All PBR Maps Once", "import_pbr_from_parms", "The maps beside Texture named <name>_normal, _roughness, _metallic, _ao, _height / _disp, _opacity / _alpha (MD 2025.0)."),
+                                  ("matgenpbr", "Generate PBR Maps", "generate_from_parms", "Normal, roughness and displacement maps made from Texture (MD 2024.1 PBR Map Generator)."),
+                                  ("matdeltex", "Delete Texture", "delete_texture_from_parms", "The fabric's Texture goes; its colour stays.")):
+        f.addParmTemplate(hou.ButtonParmTemplate(name, label, script_callback="import garment_material; garment_material.%s(kwargs['node'])" % fn,
+                                                 script_callback_language=hou.scriptLanguage.Python, help=text, join_with_next=name != "matdeltex"))
+    mt = hou.FolderParmTemplate("mtoonfolder", "Toon (MToon)", folder_type=hou.folderType.Collapsible)
+    col = dict(look=hou.parmLook.ColorSquare, naming_scheme=hou.parmNamingScheme.RGBA)
+    mt.addParmTemplate(hou.FloatParmTemplate("mtshade", "Shade Color", 3, default_value=tuple(gm.MTOON["shadecolor"]), **dict(col, **cb)))
+    mt.addParmTemplate(hou.FloatParmTemplate("mttoony", "Toony", 1, default_value=(gm.MTOON["toony"],), min=0.0, max=1.0, **cb))
+    mt.addParmTemplate(hou.FloatParmTemplate("mtshift", "Shading Shift", 1, default_value=(0.0,), min=-1.0, max=1.0, **cb))
+    mt.addParmTemplate(hou.FloatParmTemplate("mtemission", "Emission", 3, default_value=(0.0, 0.0, 0.0), **dict(col, **cb)))
+    mt.addParmTemplate(hou.StringParmTemplate("mtmatcap", "MatCap Texture", 1, **dict(img, **cb)))
+    mt.addParmTemplate(hou.FloatParmTemplate("mtrimcolor", "Rim Color", 3, default_value=(0.0, 0.0, 0.0), **dict(col, **cb)))
+    mt.addParmTemplate(hou.FloatParmTemplate("mtrimpower", "Rim Fresnel Power", 1, default_value=(5.0,), min=0.0, max=100.0, **cb))
+    mt.addParmTemplate(hou.FloatParmTemplate("mtrimlift", "Rim Lift", 1, default_value=(0.0,), min=0.0, max=1.0, **cb))
+    mt.addParmTemplate(hou.StringParmTemplate("mtoutlinemode", "Outline", 1, default_value=("none",), menu_items=gm.OUTLINE_MODES,
+                                              menu_labels=("None", "World", "Screen"), **cb))
+    mt.addParmTemplate(hou.FloatParmTemplate("mtoutlinewidth", "Outline Width", 1, default_value=(0.0,), min=0.0, max=0.05, **cb))
+    mt.addParmTemplate(hou.FloatParmTemplate("mtoutlinecolor", "Outline Color", 3, default_value=(0.0, 0.0, 0.0), **dict(col, **cb)))
+    f.addParmTemplate(mt)
+    return f
+
+
+def _build_finish(geo):
+    """Garment Finish (garment_finish): output mesh, Rendering Thickness, UV layout, materials, Bake Textures, UV
+    Snapshot and export of a Garment Sim's garment (input 0) and its trims (input 1)."""
+    sub = geo.createNode("subnet", "garment_finish")
+    ins = sub.indirectInputs()
+    fin = sub.createNode("python", "finish"); fin.setInput(0, ins[0])
+    fin.parm("python").set("import garment_finish\ngarment_finish.cook(hou.pwd())\n")
+    tro = sub.createNode("python", "trim_out"); tro.setInput(0, ins[1])
+    tro.parm("python").set("import garment_finish\ngarment_finish.cook_trim(hou.pwd())\n")
+    py = "import garment_finish; garment_finish.%s"
+    btn = lambda name, label, call, text, join=False: hou.ButtonParmTemplate(name, label, script_callback=py % call, script_callback_language=hou.scriptLanguage.Python,
+                                                                             help=text, join_with_next=join)
+    ptg = hou.ParmTemplateGroup()
+    m = hou.FolderParmTemplate("meshfolder", "Mesh", folder_type=hou.folderType.Tabs)
+    m.addParmTemplate(hou.StringParmTemplate("meshmode", "Mesh Type", 1, default_value=("quadopt",), menu_items=("triangle", "quadgrid", "quadopt"),
+                                             menu_labels=("Triangle", "Quad Grid", "Quad Optimized"),
+                                             help="Triangle: the simulation mesh. Quad Grid: quads on a grid along the 2D pattern's axes (cut at the outline). Quad Optimized: quads following the outline, about Target Polygons of them (MD: Remeshing to Retopology). Seams stay matched and welded."))
+    m.addParmTemplate(hou.FloatParmTemplate("quadsize", "Grid Size", 1, default_value=(0.02,), min=0.002, max=0.2, disable_when='{ meshmode != "quadgrid" }',
+                                            help="Metres between the grid lines of Quad Grid."))
+    m.addParmTemplate(hou.StringParmTemplate("quadgrid", "Grid Along", 1, default_value=("pattern",), menu_items=("pattern", "grain"), menu_labels=("Pattern Axes", "Grainline"),
+                                             disable_when='{ meshmode != "quadgrid" }'))
+    m.addParmTemplate(hou.IntParmTemplate("targetpolys", "Target Polygons", 1, default_value=(3000,), min=50, max=200000, disable_when='{ meshmode != "quadopt" }',
+                                          help="About how many quads Quad Optimized makes for the whole garment."))
+    m.addParmTemplate(hou.StringParmTemplate("lockpanels", "Lock Remesh Patterns", 1, help="Panels (names, spaces between) that keep their kept topology when Remesh runs again (MD: Lock Remesh Patterns)."))
+    m.addParmTemplate(btn("remesh", "Remesh", "remesh(kwargs['node'])", "Keeps the topology made with these settings on the node (MD: Remeshing to Retopology); it follows the drape from then on.", True))
+    m.addParmTemplate(btn("undoremesh", "Undo Remeshing", "undo_remesh(kwargs['node'])", "The topology kept before the last Remesh (MD: Undo Remeshing)."))
+    m.addParmTemplate(hou.StringParmTemplate("remeshtopo", "Kept Topology", 1, is_hidden=True))
+    m.addParmTemplate(hou.StringParmTemplate("remeshundo", "Remesh Undo", 1, is_hidden=True))
+    ptg.append(m)
+    th = hou.FolderParmTemplate("thickfolder", "Thickness", folder_type=hou.folderType.Tabs)
+    th.addParmTemplate(hou.ToggleParmTemplate("addthick", "Add Pattern Thickness", default_value=True,
+                                              help="Front, back and side faces: a closed shell of each panel's Rendering Thickness (MD: Add Pattern Thickness - Rendering)."))
+    th.addParmTemplate(hou.FloatParmTemplate("thickness", "Thickness", 1, default_value=(0.0,), min=0.0, max=0.05,
+                                             help="Metres for every panel; 0: each panel's Rendering Thickness, else its fabric's (0.5 mm by default)."))
+    th.addParmTemplate(hou.StringParmTemplate("thickdir", "Direction", 1, default_value=("both",), menu_items=("both", "front", "back"), menu_labels=("Both Sides", "Front", "Back")))
+    th.addParmTemplate(hou.ToggleParmTemplate("curved", "Curved Side Geometry", default_value=True))
+    th.addParmTemplate(hou.FloatParmTemplate("curvature", "Curvature", 1, default_value=(0.5,), min=0.0, max=0.5, min_is_strict=True, max_is_strict=True,
+                                             disable_when="{ curved == 0 }", help="How far the side bulges, as a part of the thickness (at most 50 %)."))
+    th.addParmTemplate(hou.IntParmTemplate("sidesubdiv", "Side Subdivision", 1, default_value=(3,), min=1, max=16, disable_when="{ curved == 0 }"))
+    ptg.append(th)
+    uv = hou.FolderParmTemplate("uvfolder", "UV", folder_type=hou.folderType.Tabs)
+    uv.addParmTemplate(hou.StringParmTemplate("uvmode", "Layout", 1, default_value=("pack",), menu_items=("pack", "pattern", "stored"),
+                                              menu_labels=("Packed", "As Pattern", "Edited (kept)"),
+                                              help="Packed: UV Packing of the islands. As Pattern: where the panels lie in 2D. Edited: the layout the buttons below made (kept on the node)."))
+    uv.addParmTemplate(hou.FloatParmTemplate("uvpadding", "Padding", 1, default_value=(0.008,), min=0.0, max=64.0, join_with_next=True))
+    uv.addParmTemplate(hou.StringParmTemplate("uvpadunit", "Unit", 1, default_value=("uv",), menu_items=("uv", "px"), menu_labels=("UV", "Pixels")))
+    uv.addParmTemplate(hou.IntParmTemplate("uvpadres", "Pixels at", 1, default_value=(2048,), min=64, max=16384, disable_when='{ uvpadunit != "px" }'))
+    uv.addParmTemplate(hou.ToggleParmTemplate("uvrotate", "Allow Rotation", default_value=True))
+    uv.addParmTemplate(hou.ToggleParmTemplate("lockratio", "Lock Ratio", default_value=True, help="One scale for all islands (one texel size); off: each grows into the free room."))
+    uv.addParmTemplate(hou.IntParmTemplate("uvtiles", "UDIM Tiles", 1, default_value=(1,), min=1, max=10, help="Front islands spread over this many tiles from 1001."))
+    uv.addParmTemplate(hou.IntParmTemplate("fidelity", "Fidelity", 1, default_value=(256,), min=64, max=2048, help="Pixels a tile the packing tests the islands at."))
+    uv.addParmTemplate(hou.StringParmTemplate("backuv", "Back UV", 1, default_value=("separate",), menu_items=("separate", "shared"),
+                                              menu_labels=("Own Tiles", "Same as Front"), help="Own Tiles: the back faces in the tiles after the front's (MD 2025.0: back UV)."))
+    uv.addParmTemplate(hou.ToggleParmTemplate("sideuv", "Side UV", default_value=True, help="The side faces in strips in a tile of their own."))
+    uv.addParmTemplate(hou.StringParmTemplate("uvsel", "Selected Islands", 1, help="Panel names (spaces between) the edits act on; empty: all."))
+    uv.addParmTemplate(btn("uvsame", "Select Same Fabric", "select_same(kwargs['node'])", "The panels of the first selected panel's fabric (MD: Select All with Same Property).", True))
+    uv.addParmTemplate(btn("uvsewn", "Select Sewn Patterns", "select_sewn(kwargs['node'])", "The first selected panel and every panel sewn to it."))
+    uv.addParmTemplate(btn("uvpack", "Pack", "uv_edit(kwargs['node'], 'pack')", "UV Packing of the selected islands around the others.", True))
+    uv.addParmTemplate(btn("uvpattern", "Arrange as Pattern", "uv_edit(kwargs['node'], 'pattern')", "The islands as the panels lie in 2D.", True))
+    uv.addParmTemplate(btn("uvfit", "Fit 0 - 1", "uv_edit(kwargs['node'], 'fit')", "The selected islands scaled together into their tile."))
+    uv.addParmTemplate(hou.StringParmTemplate("uvalign", "Align", 1, default_value=("left",), menu_items=("left", "right", "top", "bottom", "hcenter", "vcenter"),
+                                              menu_labels=("Left", "Right", "Top", "Bottom", "Horizontal Center", "Vertical Center"), join_with_next=True))
+    uv.addParmTemplate(btn("uvdoalign", "Align", "uv_edit(kwargs['node'], 'align')", "Aligns the selected islands."))
+    uv.addParmTemplate(btn("uvfliph", "Flip Horizontal", "uv_edit(kwargs['node'], 'fliph')", "", True))
+    uv.addParmTemplate(btn("uvflipv", "Flip Vertical", "uv_edit(kwargs['node'], 'flipv')", ""))
+    uv.addParmTemplate(hou.FloatParmTemplate("uvangle", "Angle", 1, default_value=(90.0,), min=-180.0, max=180.0, join_with_next=True))
+    uv.addParmTemplate(btn("uvrot", "Rotate", "uv_edit(kwargs['node'], 'rotate')", ""))
+    uv.addParmTemplate(hou.IntParmTemplate("uvtile", "UDIM", 1, default_value=(1001,), min=1001, max=1100, join_with_next=True))
+    uv.addParmTemplate(btn("uvsettile", "Move to Tile", "uv_edit(kwargs['node'], 'tile')", ""))
+    uv.addParmTemplate(hou.StringParmTemplate("uvlayout", "Kept Layout", 1, is_hidden=True))
+    ptg.append(uv)
+    import garment_bake as gb
+    bk = hou.FolderParmTemplate("bakefolder", "Bake", folder_type=hou.folderType.Tabs)
+    bk.addParmTemplate(hou.StringParmTemplate("bakedir", "Folder", 1, default_value=("$HIP/bake",), string_type=hou.stringParmType.FileReference, file_type=hou.fileType.Directory))
+    bk.addParmTemplate(hou.StringParmTemplate("bakename", "Name", 1, default_value=("garment",)))
+    bk.addParmTemplate(hou.IntParmTemplate("bakeres", "Resolution", 1, default_value=(2048,), min=64, max=8192))
+    bk.addParmTemplate(hou.StringParmTemplate("bakefmt", "Format", 1, default_value=("png",), menu_items=("png", "jpg"), menu_labels=("PNG", "JPEG")))
+    for k, mp in enumerate(gb.MAPS):
+        bk.addParmTemplate(hou.ToggleParmTemplate("bake" + mp.lower(), mp, default_value=True, join_with_next=k < len(gb.MAPS) - 1))
+    bk.addParmTemplate(hou.StringParmTemplate("baketiles", "Tiles", 1, default_value=("01",), menu_items=gb.TILE_MODES, menu_labels=("0 - 1", "Selected UDIM", "All UDIM")))
+    bk.addParmTemplate(hou.StringParmTemplate("bakeselected", "Selected UDIM", 1, default_value=("1001",), disable_when='{ baketiles != "selected" }'))
+    bk.addParmTemplate(hou.IntParmTemplate("bakedilation", "Edge Dilation", 1, default_value=(16,), min=1, max=256, min_is_strict=True, max_is_strict=True,
+                                           disable_when="{ bakeinfinite == 1 }", join_with_next=True))
+    bk.addParmTemplate(hou.ToggleParmTemplate("bakeinfinite", "Infinite", default_value=False))
+    bk.addParmTemplate(hou.StringParmTemplate("bakeblend", "Normal Map Blending", 1, default_value=("RNM",), menu_items=gb.BLENDS))
+    for name, label, on in (("bakedrape", "Drape Normals", True), ("bakefabricnormal", "Fabric Normal Maps", True), ("bakeseam", "Seam Normals", True), ("bakestitch", "Topstitch Normals", True)):
+        bk.addParmTemplate(hou.ToggleParmTemplate(name, label, default_value=on, join_with_next=name != "bakestitch"))
+    bk.addParmTemplate(hou.FloatParmTemplate("seamdepth", "Seam Depth", 1, default_value=(gb.SEAM["depth"],), min=0.0, max=0.005, join_with_next=True))
+    bk.addParmTemplate(hou.FloatParmTemplate("seamwidth", "Seam Width", 1, default_value=(gb.SEAM["width"],), min=0.0002, max=0.02))
+    bk.addParmTemplate(hou.ToggleParmTemplate("bakeassign", "Assign Baked Maps to Materials", default_value=False))
+    bk.addParmTemplate(btn("bake", "Bake Textures", "bake(kwargs['node'])", "Writes the maps (<Name>_<Map>.<UDIM>.png) and <Name>_bake.json into Folder."))
+    ptg.append(bk)
+    sn = hou.FolderParmTemplate("snapfolder", "UV Snapshot", folder_type=hou.folderType.Tabs)
+    sn.addParmTemplate(hou.StringParmTemplate("snappath", "File", 1, default_value=("$HIP/uv_snapshot.png",), string_type=hou.stringParmType.FileReference, file_type=hou.fileType.Image))
+    sn.addParmTemplate(hou.IntParmTemplate("snapres", "Resolution", 1, default_value=(2048,), min=64, max=8192))
+    sn.addParmTemplate(hou.FloatParmTemplate("snapcolor", "Line Color", 3, default_value=(0.0, 0.0, 0.0), look=hou.parmLook.ColorSquare, naming_scheme=hou.parmNamingScheme.RGBA))
+    sn.addParmTemplate(hou.FloatParmTemplate("snapwidth", "Line Width", 1, default_value=(1.0,), min=0.5, max=8.0))
+    sn.addParmTemplate(hou.StringParmTemplate("snapbg", "Background", 1, default_value=("transparent",), menu_items=("transparent", "solid"), menu_labels=("Transparent", "Solid")))
+    sn.addParmTemplate(hou.FloatParmTemplate("snapbgcolor", "Background Color", 3, default_value=(1.0, 1.0, 1.0), look=hou.parmLook.ColorSquare,
+                                             naming_scheme=hou.parmNamingScheme.RGBA, disable_when='{ snapbg != "solid" }'))
+    sn.addParmTemplate(hou.ToggleParmTemplate("snapaa", "Anti-Aliasing", default_value=True))
+    sn.addParmTemplate(hou.IntParmTemplate("snaptiles", "Tiles (U0 V0 U1 V1)", 4, default_value=(0, 0, 0, 0), min=0, max=9))
+    sn.addParmTemplate(btn("snapshot", "Save UV Snapshot", "snapshot(kwargs['node'])", "The uv wireframe as an image (PNG or JPEG by the extension)."))
+    ptg.append(sn)
+    ex = hou.FolderParmTemplate("exportfolder", "Export", folder_type=hou.folderType.Tabs)
+    ex.addParmTemplate(hou.StringParmTemplate("exportpath", "File", 1, default_value=("$HIP/export/garment.gltf",), string_type=hou.stringParmType.FileReference))
+    ex.addParmTemplate(hou.StringParmTemplate("exportfmt", "Format", 1, default_value=("gltf",), menu_items=("gltf", "usd", "fbx"), menu_labels=("glTF", "USD", "FBX (+ materials json)")))
+    ex.addParmTemplate(hou.ToggleParmTemplate("exporttrim", "With Trims", default_value=True))
+    ex.addParmTemplate(btn("makemats", "Make Houdini Materials", "make_materials(kwargs['node'])", "A Principled Shader for every material slot under /mat/velvet.", True))
+    ex.addParmTemplate(btn("export", "Export", "export(kwargs['node'])", "The garment (and trims) with their materials."))
+    ptg.append(ex)
+    _finish(sub, [fin, tro], "garment_finish", "Garment Finish", ptg, messages="finish", inputs=2)
+
+
 def _drape_button():
     """Every node that changes the pattern has this: it starts the solver of the garment made from it."""
     return hou.ButtonParmTemplate(
@@ -635,7 +813,7 @@ def build_hdas():
         "proppanel", "Panel", 1, menu_type=hou.menuType.StringReplace,
         item_generator_script="import garment_pattern\nreturn garment_pattern.menu_panel_names(kwargs['node'])",
         item_generator_script_language=hou.scriptLanguage.Python,
-        script_callback="import garment_pattern, garment_fabric, garment_layer; garment_pattern.props_to_parms(kwargs['node']); garment_pattern.fabric_to_parms(kwargs['node']); garment_fabric.tex_to_parms(kwargs['node']); garment_layer.state_to_parms(kwargs['node'])", script_callback_language=hou.scriptLanguage.Python,
+        script_callback="import garment_pattern, garment_fabric, garment_layer; garment_pattern.props_to_parms(kwargs['node']); garment_pattern.fabric_to_parms(kwargs['node']); garment_fabric.tex_to_parms(kwargs['node']); garment_layer.state_to_parms(kwargs['node']); import garment_material; garment_material.panel_material_to_parms(kwargs['node'])", script_callback_language=hou.scriptLanguage.Python,
         help="The panel whose simulation properties the values below show and set (MD: Property Editor of a pattern, Simulation Properties)."))
     props.addParmTemplate(hou.FloatParmTemplate(
         "ppdist", "Particle Distance", 1, default_value=(0.0,), min=0.0, max=0.7,
@@ -651,6 +829,16 @@ def build_hdas():
         item_generator_script_language=hou.scriptLanguage.Python,
         script_callback="import garment_pattern; garment_pattern.fabric_from_parms(kwargs['node'])", script_callback_language=hou.scriptLanguage.Python,
         help="The panel's fabric: a name in the Fabric List of the Garment Sim node made from this pattern (MD: Property Editor > Fabric). Default_Fabric: Garment Sim's Default Fabric. The panels of one garment are simulated with their own fabrics at once."))
+    mcb = dict(script_callback="import garment_material; garment_material.panel_material_from_parms(kwargs['node'])", script_callback_language=hou.scriptLanguage.Python)
+    for name, label, text in (("pfabricback", "Back Fabric", "The fabric of the panel's back (MD: Fabric Front/Back/Side Setting). Empty: its Fabric. Garment Finish gives the back faces this fabric's material."),
+                              ("pfabricside", "Side Fabric", "The fabric of the panel's side faces when Garment Finish gives it a thickness. Empty: its Fabric.")):
+        props.addParmTemplate(hou.StringParmTemplate(name, label, 1, default_value=("",), menu_type=hou.menuType.StringReplace,
+                                                     item_generator_script="import garment_shape\nreturn garment_shape.menu_fabrics(kwargs['node'])",
+                                                     item_generator_script_language=hou.scriptLanguage.Python, help=text, **mcb))
+    props.addParmTemplate(hou.FloatParmTemplate("prthick", "Rendering Thickness", 1, default_value=(0.0,), min=0.0, max=0.05, join_with_next=True,
+                                                help="The thickness (metres) Garment Finish gives the panel (MD: Rendering Thickness, 0.5 mm by default). 0: its fabric's (Garment Sim > Materials).", **mcb))
+    props.addParmTemplate(hou.ButtonParmTemplate("pswapfabric", "Swap Front and Back", script_callback="import garment_material; garment_material.swap_from_parms(kwargs['node'])",
+                                                 script_callback_language=hou.scriptLanguage.Python, help="The panel's Fabric and Back Fabric change places (MD 2026.0: Swap Front and Back)."))
     cb = dict(script_callback="import garment_layer; garment_layer.state_from_parms(kwargs['node'])", script_callback_language=hou.scriptLanguage.Python)
     props.addParmTemplate(hou.IntParmTemplate("player", "Layer", 1, default_value=(0,), min=-5, max=10, help=
         "MD's Use Layer: 0 by default, higher is further out. Where the panel touches a panel of a lower layer the solver pushes it to that panel's outer side (its front), even from inside; different layers collide with Cloth Against Cloth off too.", **cb))
@@ -838,6 +1026,8 @@ def build_hdas():
     fmap.parm("python").set("import garment_fit\ngarment_fit.cook(hou.pwd())\n")
     fout = sub.createNode("switch", "fit_on"); fout.setInput(0, py); fout.setInput(1, fmap)
     fout.parm("input").setExpression('ch("../fitmap") != 0 || ch("../show3dcolor") != 0')
+    mout = sub.createNode("python", "materials_out"); mout.setInput(0, fout)   # output 0: the fabrics' materials (garment_material), Opacity 0 hidden
+    mout.parm("python").set("import garment_material\ngarment_material.cook_sim_out(hou.pwd())\n")
     wind = sub.createNode("python", "wind_view")                   # output 3: the Wind Controllers as arrows
     wind.parm("python").set("import garment_wind\ngarment_wind.cook_view(hou.pwd())\n")
     ptg = hou.ParmTemplateGroup()
@@ -1137,10 +1327,13 @@ def build_hdas():
     ptg.append(hou.StringParmTemplate("zippers", "Zippers", 1, is_hidden=True))              # garment_zipper (json)
     ptg.append(hou.StringParmTemplate("solidshapes", "Solidified Shapes", 1, is_hidden=True))  # garment_layer: the captured Solidify shapes (json)
     ptg.append(hou.StringParmTemplate("pins", "Pins and Tacks", 1, is_hidden=True))  # garment_pin: pins, tacks, line tacks, partial states, subdivide (json)
-    _finish(sub, [fout, trim, meas, wind], "garment_sim", "Garment Sim", ptg, state="garment_shape_drag", messages="from_solver", inputs=4)   # houdini/viewer_states/garment_shape_drag.py
+    ptg.append(_materials_folder())
+    ptg.append(hou.StringParmTemplate("materials", "Fabric Materials", 1, is_hidden=True))   # garment_material (json)
+    _finish(sub, [mout, trim, meas, wind], "garment_sim", "Garment Sim", ptg, state="garment_shape_drag", messages="from_solver", inputs=4)   # houdini/viewer_states/garment_shape_drag.py
 
     _build_avatar(geo)
     _build_arrange(geo)
+    _build_finish(geo)
 
     geo.destroy()
     if not had_backup and os.path.exists(backup):          # Houdini saves a copy on every definition edit; not wanted for a generated file
@@ -1922,10 +2115,12 @@ def make_chain(workspace=True, garment="starter", fbx=None, skin=""):
                 garment_place.fold_arrangement(shape, sid, degrees, side=side, symmetric=False, set_angle=False)
         out = sim.createNode("null", "OUT"); out.setInput(0, shape)
         out.setDisplayFlag(True); out.setRenderFlag(True)
+        finish = sim.createNode("garment_finish", "finish")   # output mesh, thickness, UV, materials, bake / export (stage 5); cooks when asked
+        finish.setInput(0, shape, 0); finish.setInput(1, shape, 1)
         view = add_view(shape, out, body, body if fbx else None)
         sim.layoutChildren()
         root.layoutChildren((pat, sim))
     if workspace and hou.isUIAvailable():
         _workspace(pat, sim, sew, True)
     return {"pattern": pat.path(), "garment": sim.path(), "sew": sew.path(), "mesh": mesh.path(), "shape": shape.path(), "out": out.path(),
-            "placed": placed.path(), "body": body.path(), "view": view.path()}
+            "placed": placed.path(), "body": body.path(), "view": view.path(), "finish": finish.path()}

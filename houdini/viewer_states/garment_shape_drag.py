@@ -256,8 +256,7 @@ class State(gts.Trim3D, gos.ObjTrim3D, gzs.Zipper3D, gps.Pin3D):
             return False
         origin, direction = ev.ray()
         if press:
-            p, nrm, uvw = hou.Vector3(), hou.Vector3(), hou.Vector3()
-            tri = self.node.geometry().intersect(origin, direction, p, nrm, uvw)
+            tri, p = garment_shape.visible_hit(self.node.geometry(), origin, direction)
             if tri < 0 or S.tris is None or tri >= len(S.tris):
                 self._say("No cloth there", "press on the cloth and drag")
                 return False
@@ -848,9 +847,19 @@ class State(gts.Trim3D, gos.ObjTrim3D, gzs.Zipper3D, gps.Pin3D):
     def _panel_at(self, ev):
         origin, direction = ev.ray()
         geo = self.node.geometry()
-        p, n, uvw = hou.Vector3(), hou.Vector3(), hou.Vector3()
-        prim = geo.intersect(origin, direction, p, n, uvw) if geo is not None else -1
-        return geo.prim(prim).attribValue("panel") if prim >= 0 and geo.findPrimAttrib("panel") else None
+        if geo is None or geo.findPrimAttrib("panel") is None:
+            return None
+        alpha = geo.findPrimAttrib("Alpha") is not None             # panels of an Opacity-0 fabric (garment_material): Alpha 0, not picked
+        for _ in range(16):
+            p, n, uvw = hou.Vector3(), hou.Vector3(), hou.Vector3()
+            prim = geo.intersect(origin, direction, p, n, uvw)
+            if prim < 0:
+                return None
+            pr = geo.prim(prim)
+            if not alpha or pr.attribValue("Alpha") > 0.0:
+                return pr.attribValue("panel")
+            origin = p + direction.normalized() * 1e-5               # through the hidden panel to what lies behind it
+        return None
 
     def _project(self, q):
         return tuple(self.scene_viewer.curViewport().mapToScreen(hou.Vector3(*(float(c) for c in q))))[:2]

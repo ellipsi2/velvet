@@ -35,9 +35,10 @@ DEFAULT_FABRIC = "Default_Fabric"                     # a panel's fabric (MD: Fa
 # names), "width" (m), "ext": "none" | "to_outline" | "to_tape"}, ...] (Seam Taping); "buttons", "holes", "stitches":
 # its buttons, buttonholes and topstitches (garment_trim); "pleats": the pleats made on it, "elastic": its elastics
 # (garment_pleats); "layer", "frozen", "deactivate", "solidify", "shrink": its Layer, Freeze, Deactivate, Solidify
-# strength and Shrinkage Weft / Warp (garment_layer)
+# strength and Shrinkage Weft / Warp (garment_layer); "fabric_back", "fabric_side", "rthick": the fabric of its back and
+# side and its Rendering Thickness (garment_material, Garment Finish)
 PANEL_EXTRA = ("strengthen", "flipnormal", "grain", "tex", "bond", "tapes", "buttons", "holes", "stitches", "pleats", "elastic",
-               "layer", "frozen", "deactivate", "solidify", "shrink")
+               "layer", "frozen", "deactivate", "solidify", "shrink", "fabric_back", "fabric_side", "rthick")
 # an internal shape's: "fold": {"angle": degrees (180 flat), "strength": 0 - 20, "rendering": "smooth" | "sharp"} (Fold
 # Pattern), "bond": as a panel's (a closed shape: the cloth inside it)
 SHAPE_EXTRA = ("fold", "bond")

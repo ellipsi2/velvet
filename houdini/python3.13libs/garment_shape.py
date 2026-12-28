@@ -827,14 +827,29 @@ def sew_of(node):
     return None
 
 
+def visible_hit(geo, origin, direction):
+    """(prim number, hit point) of the first primitive the ray meets that is not hidden (Alpha 0: a panel of an
+    Opacity-0 fabric, garment_material), (-1, None) when none."""
+    origin, direction = hou.Vector3(*(float(c) for c in origin)), hou.Vector3(*(float(c) for c in direction))
+    alpha = geo.findPrimAttrib("Alpha") is not None
+    for _ in range(16):
+        p, n, uvw = hou.Vector3(), hou.Vector3(), hou.Vector3()
+        prim = geo.intersect(origin, direction, p, n, uvw)
+        if prim < 0:
+            return -1, None
+        if not alpha or geo.prim(prim).attribValue("Alpha") > 0.0:
+            return prim, p
+        origin = p + direction.normalized() * 1e-5
+    return -1, None
+
+
 def pattern_at(node, origin, direction):
     """Where the ray meets the garment Garment Sim shows: (panel, pattern position (x, y), 3D point) or None.  The
     pattern position is the hit triangle's `pattern` interpolated (Garment Mesh writes it on every point)."""
     geo = node.geometry()
     if geo is None or geo.findPointAttrib("pattern") is None:
         return None
-    p, n, uvw = hou.Vector3(), hou.Vector3(), hou.Vector3()
-    prim = geo.intersect(hou.Vector3(*(float(c) for c in origin)), hou.Vector3(*(float(c) for c in direction)), p, n, uvw)
+    prim, p = visible_hit(geo, origin, direction)
     if prim < 0:
         return None
     pr = geo.prim(prim)

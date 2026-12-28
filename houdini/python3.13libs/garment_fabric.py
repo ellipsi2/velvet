@@ -402,6 +402,11 @@ def extra_of(panels, unified=True, repeat=True):
             e["solidify"] = float(p["solidify"])
         if p.get("shrink") and any(abs(float(x) - 100.0) > 1e-9 for x in p["shrink"]):
             e["shrink"] = [float(x) for x in p["shrink"]]
+        for k in ("fabric_back", "fabric_side"):             # Fabric Front/Back/Side, Rendering Thickness (garment_material)
+            if p.get(k):
+                e[k] = str(p[k])
+        if float(p.get("rthick") or 0) > 0:
+            e["rthick"] = float(p["rthick"])
         bonds = []
         if p.get("bond"):
             bonds.append(dict(p["bond"], poly=None))

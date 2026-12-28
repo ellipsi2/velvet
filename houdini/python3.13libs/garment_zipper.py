@@ -69,7 +69,10 @@ STYLE = {"name": DEFAULT, "ways": "oneway", "type": "plastic", "gauge": 5, "fill
          "puller": {"name": "Puller", "size": [0.007, 0.0015, 0.022], "weight": 1.0, "hinge": [0.0, 0.0, 0.0]},
          "topstop": {"name": "Top Stopper", "size": [0.003, 0.003, 0.004], "weight": 0.1},
          "bottomstop": {"name": "Bottom Stopper", "size": [0.008, 0.003, 0.005], "weight": 0.2, "end": "closed"},
-         "meshes": {}}
+         "meshes": {},
+         # each part's material (garment_material, MD 2025.0 zipper part materials): colour None = the part's drawing colour
+         "materials": {p: {"color": None, "texture": "", "gloss": 0.5, "metallic": None, "opacity": 1.0, "mattype": None} for p in ("tape", "teeth", "slider", "puller", "stopper")}}
+MAT_PART = {"tape": "tape", "teeth": "teeth", "slider": "slider", "puller": "puller", "topstop": "stopper", "bottomstop": "stopper"}
 ZIPPER = {"zid": 0, "name": "", "style": DEFAULT, "slider": 0.0, "slider2": 0.0, "status": "active", "flipdir": False, "flipnormal": False, "flipslider": False,
           "rot": [0.0, 0.0, 0.0], "pullrot": 0.0, "show": {p: True for p in PARTS}}
 COLORS = {"tape": None, "teeth": (0.85, 0.85, 0.8), "slider": (0.72, 0.72, 0.75), "puller": (0.6, 0.6, 0.65), "topstop": (0.5, 0.5, 0.55),
@@ -82,7 +85,11 @@ TAPE_FOLD_K = 1.0                                       # N/m of Fold Strength 1
 def _complete(style):
     s = copy.deepcopy(STYLE)
     for k, v in style.items():
-        if isinstance(v, dict) and isinstance(s.get(k), dict) and k != "meshes":
+        if k == "materials":
+            for p, m in (v or {}).items():
+                if p in s["materials"]:
+                    s["materials"][p].update(m)
+        elif isinstance(v, dict) and isinstance(s.get(k), dict) and k != "meshes":
             s[k].update(v)
         else:
             s[k] = v
@@ -206,6 +213,19 @@ def _clean(s):
         s["teeth"][k] = max(float(s["teeth"][k]), 0.0)
     s["teeth"]["pitch"] = max(s["teeth"]["pitch"], 0.001)
     s["color"] = [min(max(float(c), 0.0), 1.0) for c in s["color"]]
+    for p, m in s["materials"].items():
+        if p not in STYLE["materials"]:
+            raise ValueError("zipper part material: one of %s" % ", ".join(STYLE["materials"]))
+        bad = set(m) - set(STYLE["materials"][p])
+        if bad:
+            raise ValueError("a zipper part material has no %s" % sorted(bad))
+        if m["color"] is not None:
+            m["color"] = [min(max(float(c), 0.0), 1.0) for c in m["color"]][:3]
+        m["gloss"] = min(max(float(m["gloss"]), 0.0), 1.0)
+        m["opacity"] = min(max(float(m["opacity"]), 0.0), 1.0)
+        if m["metallic"] is not None:
+            m["metallic"] = min(max(float(m["metallic"]), 0.0), 1.0)
+        m["texture"] = str(m.get("texture") or "")
     return s
 
 
@@ -281,6 +301,11 @@ def set_style(data, name, **values):
             if part not in s or not isinstance(s[part], dict) or sub not in STYLE[part]:
                 raise ValueError("a zipper style has no %s" % k)
             s[part][sub] = v
+        elif k == "materials":                             # {part: {color, texture, gloss, metallic, opacity, mattype}}
+            for p, m in v.items():
+                if p not in s["materials"]:
+                    raise ValueError("zipper part material: one of %s" % ", ".join(s["materials"]))
+                s["materials"][p].update(m)
         elif isinstance(v, dict) and k in PARTS:
             bad = set(v) - set(STYLE[k])
             if bad:
@@ -912,19 +937,37 @@ def build3d(data, cl, lads, geo=None, show_all=True):
     """The zippers on the cloth: tapes, teeth, slider(s), puller(s), stoppers as polygons (prim trimkind "zipper",
     trimid zid, zippart, Cd) added to geo.  -> (geo, frames)."""
     geo = geo if geo is not None else hou.Geometry()
-    for name, default in (("trimkind", ""), ("trimid", -1), ("Cd", (1.0, 1.0, 1.0)), ("zippart", "")):
+    import garment_material as gm
+    for name, default in (("trimkind", ""), ("trimid", -1), ("Cd", (1.0, 1.0, 1.0)), ("zippart", ""), ("material_slot", ""), ("shop_materialpath", "")):
         if geo.findPrimAttrib(name) is None:
             geo.addAttrib(hou.attribType.Prim, name, default)
     fr = frames(data, cl, lads)
+    mats = json.loads(geo.attribValue("velvet_materials")) if geo.findGlobalAttrib("velvet_materials") is not None and geo.attribValue("velvet_materials") else {}
+
+    def slot(st, part, color):
+        """The material slot of a zipper part: zipper_<style>_<part> (top / bottom stopper: stopper)."""
+        mp = MAT_PART[part]
+        name = gm.safe("zipper_%s_%s" % (st["name"], mp))
+        m = dict((st.get("materials") or {}).get(mp) or STYLE["materials"][mp])
+        m["color"] = list(m["color"]) if m.get("color") is not None else list(color)
+        if m.get("metallic") is None:
+            m["metallic"] = 1.0 if st["type"] == "metal" and mp != "tape" else 0.0
+        if m.get("mattype") is None:
+            m["mattype"] = "fabric_matte" if mp == "tape" else ("metal" if st["type"] == "metal" else "plastic")
+        mats[name] = gm.as_pbr(m)
+        return name
+    cur = {}
 
     def put(W, T, zid, part, color):
         pts = geo.createPoints([tuple(float(c) for c in q) for q in W])
+        sl = slot(cur["st"], part, color)
         for f in T:
             pr = geo.createPolygon()
             for i in f:
                 pr.addVertex(pts[int(i)])
             pr.setAttribValue("trimkind", "zipper"); pr.setAttribValue("trimid", int(zid))
             pr.setAttribValue("zippart", part); pr.setAttribValue("Cd", tuple(color))
+            pr.setAttribValue("material_slot", sl); pr.setAttribValue("shop_materialpath", gm.mat_path(sl))
 
     def place(part, st, origin, axes, zid, color, scale=None):
         M, T = part_mesh(st, part)
@@ -934,6 +977,7 @@ def build3d(data, cl, lads, geo=None, show_all=True):
     for zid, f in fr.items():
         rec = record(data, zid)
         st = style_of(data, rec["style"])
+        cur["st"] = st
         L = lads[zid]
         show = rec["show"]
         base = tuple(st["color"]) if rec["status"] == "active" else STATUS_COLOR[rec["status"]]
@@ -989,11 +1033,16 @@ def build3d(data, cl, lads, geo=None, show_all=True):
                 z = f["t"][k] * (1 if part == "topstop" else -1); y = f["n"][k]
                 x = np.cross(y, z); x /= max(np.linalg.norm(x), 1e-12)
                 place(part, st, o, np.array([x, y, z]), zid, col(part))
+    if mats:
+        if geo.findGlobalAttrib("velvet_materials") is None:
+            geo.addAttrib(hou.attribType.Global, "velvet_materials", "")
+        geo.setGlobalAttribValue("velvet_materials", json.dumps(mats, sort_keys=True))
     return geo, fr
 
 
-def cook3d(asset, src, geo):
-    """garment_trim.cook3d's part: the zippers on the garment (Show Zipper on), merged into geo.  -> frames."""
+def cook3d(asset, src, geo, mats=None):
+    """garment_trim.cook3d's part: the zippers on the garment (Show Zipper on), merged into geo; their part materials
+    added to mats.  -> frames."""
     if asset.parm("showzippers") is not None and not asset.evalParm("showzippers"):
         return {}
     lads = ladders(src)
@@ -1001,6 +1050,8 @@ def cook3d(asset, src, geo):
         return {}
     import garment_objtrim
     out, fr = build3d(load(asset), garment_objtrim.cloth(src), lads)
+    if mats is not None and out.findGlobalAttrib("velvet_materials") is not None:
+        mats.update(json.loads(out.attribValue("velvet_materials") or "{}"))
     geo.merge(out)
     return fr
 

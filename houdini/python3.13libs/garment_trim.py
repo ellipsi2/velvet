@@ -51,11 +51,16 @@ CORNERS = ("curved", "right", "smooth")
 # style defaults; MD's own defaults are not published [unverified]: sizes of a common shirt button / buttonhole and a
 # 3 mm topstitch 5 mm in
 BUTTON_STYLE = {"name": DEFAULT["button"], "shape": "4hole", "width": 0.015, "thickness": 0.003, "weight": 1.0, "thread": "cross",
-                "color": [0.92, 0.9, 0.84], "threadcolor": [0.85, 0.85, 0.8], "obj": "", "mesh": None, "segments": 24, "optimize": False}
-HOLE_STYLE = {"name": DEFAULT["hole"], "shape": "straight", "width": 0.018, "height": 0.004, "color": [0.3, 0.3, 0.34], "image": ""}
+                "color": [0.92, 0.9, 0.84], "threadcolor": [0.85, 0.85, 0.8], "obj": "", "mesh": None, "segments": 24, "optimize": False,
+                "texture": "", "gloss": 0.5, "opacity": 1.0, "mattype": "plastic", "threadtexture": "", "threadmaterial": "separate"}
+HOLE_STYLE = {"name": DEFAULT["hole"], "shape": "straight", "width": 0.018, "height": 0.004, "color": [0.3, 0.3, 0.34], "image": "",
+              "texture": "", "gloss": 0.2, "opacity": 1.0, "mattype": "fabric_matte"}
+# Render: "3d" (thread geometry on the TRIM output) or "texture" (drawn into the baked maps only); texture / normal map
+# along the thread (x along, y across), Normal Intensity -10 - 10, Exaggerate: a groove beside the thread in the normal bake
 STITCH_STYLE = {"name": DEFAULT["stitch"], "preset": "single", "kind": "straight", "lines": 1, "length": 0.003, "space": 0.0015,
                 "thickness": 0.0006, "offset": 0.005, "spacing": 0.004, "width": 0.003, "face": "front", "color": [0.95, 0.9, 0.75],
-                "corner": "curved", "optimize": False}
+                "corner": "curved", "optimize": False, "render": "3d", "texture": "", "normalmap": "", "normalstrength": 1.0,
+                "exaggerate": False, "exdepth": 0.0005, "exwidth": 0.0015, "exstrength": 1.0, "gloss": 0.3, "mattype": "fabric_shiny"}
 STYLE = {"button": BUTTON_STYLE, "hole": HOLE_STYLE, "stitch": STITCH_STYLE}
 # MD's Style Preset of a topstitch (Custom, Bartack, Buttonhole, Single, Overlock, Pickstitch, Zigzag) and Double /
 # Triple / Chain; a preset sets these keys, a value changed afterwards makes the style Custom
@@ -73,16 +78,21 @@ STITCH_PRESETS = {
 PRESETS = ("custom",) + tuple(STITCH_PRESETS)
 PRESET_KEYS = {k for p in STITCH_PRESETS.values() for k in p}
 # value ranges (m, g, counts)
-RANGES = {"button": {"width": (0.002, 0.1), "thickness": (0.0005, 0.03), "weight": (0.0, 500.0), "segments": (6, 64)},
-          "hole": {"width": (0.003, 0.1), "height": (0.001, 0.03)},
+RANGES = {"button": {"width": (0.002, 0.1), "thickness": (0.0005, 0.03), "weight": (0.0, 500.0), "segments": (6, 64), "gloss": (0.0, 1.0), "opacity": (0.0, 1.0)},
+          "hole": {"width": (0.003, 0.1), "height": (0.001, 0.03), "gloss": (0.0, 1.0), "opacity": (0.0, 1.0)},
           "stitch": {"lines": (1, 5), "length": (0.0003, 0.02), "space": (0.0, 0.02), "thickness": (0.0001, 0.003), "offset": (0.0, 0.05),
-                     "spacing": (0.001, 0.02), "width": (0.0, 0.01)}}
-CHOICES = {"button": {"shape": BUTTON_SHAPES, "thread": BUTTON_THREADS}, "hole": {"shape": HOLE_SHAPES},
-           "stitch": {"preset": PRESETS, "kind": STITCH_KINDS, "face": FACES, "corner": CORNERS}}
+                     "spacing": (0.001, 0.02), "width": (0.0, 0.01), "normalstrength": (-10.0, 10.0), "exdepth": (0.0, 0.005),
+                     "exwidth": (0.0002, 0.01), "exstrength": (0.0, 10.0), "gloss": (0.0, 1.0)}}
+MAT_TYPES = ("plastic", "metal", "fabric_matte", "fabric_shiny", "leather", "silk_satin", "velvet", "toon")   # garment_material.MATERIAL_TYPES
+CHOICES = {"button": {"shape": BUTTON_SHAPES, "thread": BUTTON_THREADS, "mattype": MAT_TYPES, "threadmaterial": ("separate", "button")},
+           "hole": {"shape": HOLE_SHAPES, "mattype": MAT_TYPES},
+           "stitch": {"preset": PRESETS, "kind": STITCH_KINDS, "face": FACES, "corner": CORNERS, "render": ("3d", "texture"), "mattype": MAT_TYPES}}
 BUTTON = {"angle": 0.0, "thread": 0.001, "collide": True, "active": True, "fixed": False, "layers": 2, "flip": False, "fasten": None,
           "lift": [0.0, 0.0, 0.0], "group": None, "meas": False}
 HOLE = {"angle": 0.0, "zoff": 0.00013, "bind": 0.5, "active": True, "fixed": False, "layers": 2, "flip": False, "group": None, "meas": False}
 STITCH = {"range": [0.0, 1.0], "flip": False, "extend": False, "offset": None, "pair": None}
+STITCH_RENDER = ("render", "texture", "normalmap", "normalstrength", "exaggerate", "exdepth", "exwidth", "exstrength", "length", "width",
+                 "gloss", "mattype")                     # what the bake (garment_bake) reads of a topstitch's style
 THREAD_MAX = 0.01                                       # MD: thread length 0 - 1 cm
 OBJ_MAX = 1000                                          # Register Custom OBJ as Button: vertices at most
 BUTTON_K = 1.0e4                                        # N/m: the link of a fastened button (as a seam's spring)
@@ -157,10 +167,10 @@ def _check(kind, key, value):
         if len(c) != 3:
             raise ValueError("a colour is three numbers")
         return [min(max(x, 0.0), 1.0) for x in c]
-    if key == "optimize":
+    if key in ("optimize", "exaggerate"):
         return bool(value)
-    if key in ("obj", "image"):
-        return str(value)
+    if key in ("obj", "image", "texture", "threadtexture", "normalmap"):
+        return str(value or "")
     if key == "mesh":
         return value
     raise ValueError("%s style has no %s" % (LABEL[kind], key))
@@ -1121,8 +1131,9 @@ def trim_of(panels, styles):
                 lines = stitch_lines(panels, p, t, styles)
             except ValueError:
                 continue
-            ts.append({"tid": t["tid"], "lines": [[[round(float(q[0]), 6), round(float(q[1]), 6)] for q in l] for l in lines],
-                       "thickness": st["thickness"], "color": st["color"], "face": st["face"], "style": st["name"]})
+            ts.append(dict({"tid": t["tid"], "lines": [[[round(float(q[0]), 6), round(float(q[1]), 6)] for q in l] for l in lines],
+                            "thickness": st["thickness"], "color": st["color"], "face": st["face"], "style": st["name"]},
+                           **{k: st[k] for k in STITCH_RENDER if k in st}))
         if bs:
             e["buttons"] = bs
         if hs:
@@ -1406,9 +1417,20 @@ def build3d(P, uv, patch, tris, trim, show=None):
     geo.addAttrib(hou.attribType.Prim, "Cd", (1.0, 1.0, 1.0))
     geo.addAttrib(hou.attribType.Point, "width", 0.0)
     geo.addAttrib(hou.attribType.Prim, "texture", "")
+    geo.addAttrib(hou.attribType.Prim, "material_slot", "")
+    geo.addAttrib(hou.attribType.Prim, "shop_materialpath", "")
     info = {"buttons": {}, "holes": {}, "stitches": {}}
+    import garment_material as gm
+    mats = {}
 
-    def polys(points, faces, kind, oid, color, closed=True, width=0.0):
+    def slot(kind, st, prefix=""):
+        """The material slot of a trim style (garment_material): <kind>_<style name>."""
+        name = gm.safe("%s_%s" % (kind, st["name"]))
+        if name not in mats:
+            mats[name] = gm.as_pbr(gm.trim_material(st, prefix))
+        return name
+
+    def polys(points, faces, kind, oid, color, closed=True, width=0.0, mslot=""):
         pts = geo.createPoints([tuple(float(c) for c in q) for q in points])
         if width:
             for p in pts:
@@ -1419,6 +1441,8 @@ def build3d(P, uv, patch, tris, trim, show=None):
             for i in f:
                 pr.addVertex(pts[i])
             pr.setAttribValue("trimkind", kind); pr.setAttribValue("trimid", int(oid)); pr.setAttribValue("Cd", tuple(color))
+            if mslot:
+                pr.setAttribValue("material_slot", mslot); pr.setAttribValue("shop_materialpath", gm.mat_path(mslot))
             made.append(pr)
         return made
     holes3d = {}
@@ -1438,7 +1462,7 @@ def build3d(P, uv, patch, tris, trim, show=None):
             inner, outer = X[:ni], X[ni:-1]
             st = h["style"]
             if st["shape"] == "image":
-                made = polys(outer, [list(range(len(outer)))], "hole", h["hid"], (1.0, 1.0, 1.0))
+                made = polys(outer, [list(range(len(outer)))], "hole", h["hid"], (1.0, 1.0, 1.0), mslot=slot("hole", dict(st, texture=st.get("image", ""))))
                 made[0].setAttribValue("texture", st.get("image", ""))
                 uvs = [(0, 0), (1, 0), (1, 1), (0, 1)]
                 if geo.findVertexAttrib("uv") is None:
@@ -1454,7 +1478,7 @@ def build3d(P, uv, patch, tris, trim, show=None):
             a_ = np.roll(a_, -shift, axis=0)
             pts = np.vstack([a_, b_])
             faces = [[k, (k + 1) % m, m + (k + 1) % m, m + k] for k in range(m)]
-            polys(pts, faces, "hole", h["hid"], st["color"])
+            polys(pts, faces, "hole", h["hid"], st["color"], mslot=slot("hole", st))
     for name, e in panels.items():
         for b in e.get("buttons") or ():
             got = bd["button"].get(b["bid"])
@@ -1484,9 +1508,17 @@ def build3d(P, uv, patch, tris, trim, show=None):
             BP, BT, threads = button_mesh(st)
             M = np.c_[x, y, z]                             # columns: the frame's axes
             W3 = origin + BP @ M.T
-            polys(W3, [list(f) for f in BT], "button", b["bid"], st["color"])
+            made = polys(W3, [list(f) for f in BT], "button", b["bid"], st["color"], mslot=slot("button", st))
+            if st.get("texture"):                          # a planar map across the button's face (its X / Z frame)
+                if geo.findVertexAttrib("uv") is None:
+                    geo.addAttrib(hou.attribType.Vertex, "uv", (0.0, 0.0, 0.0))
+                R = max(st["width"] / 2, 1e-6)
+                for pr, f in zip(made, BT):
+                    for v, i in zip(pr.vertices(), f):
+                        v.setAttribValue("uv", (float(BP[i][0] / (2 * R) + 0.5), float(BP[i][2] / (2 * R) + 0.5), 0.0))
             for th in threads:
-                polys(origin + np.asarray(th) @ M.T, [[0, 1]], "thread", b["bid"], st.get("threadcolor", (0.85, 0.85, 0.8)), closed=False, width=0.0005)
+                polys(origin + np.asarray(th) @ M.T, [[0, 1]], "thread", b["bid"], st.get("threadcolor", (0.85, 0.85, 0.8)), closed=False, width=0.0005,
+                      mslot=slot("buttonthread", st, "thread") if st.get("threadmaterial", "separate") == "separate" else slot("button", st))
     for name, e in panels.items():
         for t in e.get("stitches") or ():
             hit = bd["stitch"].get(t["tid"])
@@ -1499,12 +1531,17 @@ def build3d(P, uv, patch, tris, trim, show=None):
             for f in faces:
                 Y = X + n * (f * lift)
                 allp.append(Y); surf.append(X)
-                if show.get("stitch", True):
+                if show.get("stitch", True) and t.get("render", "3d") != "texture":   # a texture topstitch is only baked (garment_bake)
                     k = 0
+                    ms = slot("stitch", {"name": t.get("style", "Topstitch"), "color": t["color"], "texture": t.get("texture", ""),
+                                         "gloss": t.get("gloss", 0.3), "mattype": t.get("mattype", "fabric_shiny")})
                     for l in t["lines"]:
-                        polys(Y[k:k + len(l)], [list(range(len(l)))], "stitch", t["tid"], t["color"], closed=False, width=t["thickness"])
+                        polys(Y[k:k + len(l)], [list(range(len(l)))], "stitch", t["tid"], t["color"], closed=False, width=t["thickness"], mslot=ms)
                         k += len(l)
             info["stitches"][t["tid"]] = (np.vstack(allp), np.vstack(surf))
+    if mats:
+        geo.addAttrib(hou.attribType.Global, "velvet_materials", "")
+        geo.setGlobalAttribValue("velvet_materials", json.dumps(mats, sort_keys=True))
     return dict(info, geo=geo)
 
 
@@ -1524,15 +1561,23 @@ def cook3d(py):
         return
     show = {k: (asset.parm(p) is None or bool(asset.evalParm(p))) for k, p in (("button", "showbuttons"), ("hole", "showholes"), ("stitch", "showstitches"))}
     P, uv, patch, tris = mesh_arrays(src)
+    mats = {}                                              # the trims' materials (garment_material): detail velvet_materials
     if trim:
-        geo.merge(build3d(P, uv, patch, tris, trim, show)["geo"])
+        g3 = build3d(P, uv, patch, tris, trim, show)["geo"]
+        if g3.findGlobalAttrib("velvet_materials") is not None:
+            mats.update(json.loads(g3.attribValue("velvet_materials") or "{}"))
+        geo.merge(g3)
     if objtrims:                                           # OBJ trims glued on the garment (garment_objtrim), Show OBJ Trim
         import garment_objtrim
         out, _ = garment_objtrim.build3d(garment_objtrim.load(asset), garment_objtrim.cloth(src))
         geo.merge(out)
     if zippers:                                            # zippers (garment_zipper), Show Zipper
         import garment_zipper
-        garment_zipper.cook3d(asset, src, geo)
+        garment_zipper.cook3d(asset, src, geo, mats)
+    if mats:
+        if geo.findGlobalAttrib("velvet_materials") is None:
+            geo.addAttrib(hou.attribType.Global, "velvet_materials", "")
+        geo.setGlobalAttribValue("velvet_materials", json.dumps(mats, sort_keys=True))
 
 
 # ==== node-level edits (one undo step each)
