@@ -392,6 +392,16 @@ def extra_of(panels, unified=True, repeat=True):
             e["grain"] = float(p["grain"])
         if p.get("tex"):
             e["tex"] = p["tex"]
+        if p.get("layer"):                                 # Layer, Freeze, Deactivate, Solidify, Shrinkage (garment_layer)
+            e["layer"] = int(p["layer"])
+        if p.get("frozen"):
+            e["frozen"] = True
+        if p.get("deactivate") in ("all", "pattern"):
+            e["deactivate"] = p["deactivate"]
+        if float(p.get("solidify") or 0) > 0:
+            e["solidify"] = float(p["solidify"])
+        if p.get("shrink") and any(abs(float(x) - 100.0) > 1e-9 for x in p["shrink"]):
+            e["shrink"] = [float(x) for x in p["shrink"]]
         bonds = []
         if p.get("bond"):
             bonds.append(dict(p["bond"], poly=None))
@@ -647,13 +657,20 @@ def cook_mesh(py):
     tri_panel = patch[tris[:, 0]] if len(tris) else np.zeros(0)
     flipped = {n for n, e in extra.get("panels", {}).items() if e.get("flip")}
     geo.setPrimIntAttribValuesFromString("flipnormal", np.isin(tri_panel, list(flipped)).astype(np.int32).tobytes()) if len(tris) else None
-    if (r["regions"] > 0).any():
+    import garment_layer as gly                            # Freeze (ice blue) and Deactivate (grey, see-through) on top
+    state = {n: (gly.DEACTIVE_COLOR, 0.35) if e.get("deactivate") else (gly.FROZEN_COLOR, 1.0) for n, e in extra.get("panels", {}).items()
+             if e.get("deactivate") or e.get("frozen")}
+    if (r["regions"] > 0).any() or state:
         geo.addAttrib(hou.attribType.Prim, "reinforce", 0)
         geo.setPrimIntAttribValuesFromString("reinforce", r["regions"].astype(np.int32).tobytes())
         cd = np.ones((len(tris), 3), dtype=np.float32)
         alpha = np.ones(len(tris), dtype=np.float32)
         cd[r["regions"] > 0] = ORANGE
         alpha[r["regions"] == 2] = BOND_ALPHA
+        for n, (c, al) in state.items():
+            sel = tri_panel == n
+            cd[sel] = c
+            alpha[sel] = al
         geo.addAttrib(hou.attribType.Prim, "Cd", (1.0, 1.0, 1.0))
         geo.addAttrib(hou.attribType.Prim, "Alpha", 1.0)
         geo.setPrimFloatAttribValuesFromString("Cd", cd.tobytes())

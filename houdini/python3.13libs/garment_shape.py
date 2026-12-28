@@ -82,12 +82,13 @@ def cook(py):
             raise hou.NodeWarning("The panels changed after the last simulation: this is the new mesh on the old shape. Press Simulate.")
         return
     n = geo.intrinsicValue("pointcount")
-    import garment_objtrim, garment_zipper
+    import garment_objtrim, garment_zipper, garment_layer
     zkey = garment_zipper.key(asset)
     if S.dirty or settings != S.settings or fabric_list(asset) != S.fabrics or garment_objtrim.key(asset) != S.objkey \
-            or garment_zipper.genkey(asset) != S.zgen:     # (OBJ trims: glued, moved, status; zippers: Freeze, tapes)
+            or garment_zipper.genkey(asset) != S.zgen or garment_layer.collider_key(asset) != S.colkey:   # (OBJ trims: glued, moved, status; zippers: Freeze, tapes; colliders, Solidify shapes)
         S.dirty = False
         S.objkey = garment_objtrim.key(asset)
+        S.colkey = garment_layer.collider_key(asset)
         try:
             info = _gather(geo, py.inputs()[1].geometry(), asset)
         except ValueError as e:
@@ -163,12 +164,21 @@ def _gather(geo, body, node):
         raise ValueError("Not Garment Mesh|the first input has no 'pattern' and 'patch' attributes: it has to be made by Garment Mesh")
     bodyP, bodytris = _triangles(body, "body")
     uv = np.frombuffer(geo.pointFloatAttribValuesAsString("pattern"), dtype=np.float32).reshape(-1, 3)[:, :2]
+    patch = np.array(geo.pointStringAttribValues("patch"))
+    # Layers, Freeze, Deactivate, Solidify, Shrinkage of the panels (garment_layer): a seam on a panel of Deactivate
+    # (Pattern & Sewing) or made inactive (Garment Sew: Deactivate Sewing Lines) is not sewn
+    import garment_fabric, garment_layer
+    extra = garment_fabric.extra_of_geo(geo)
+    layer_arrays, dropped = garment_layer.solver_arrays(extra, patch, uv, tris, P, node)
+    inactive = list(geo.attribValue("seaminactive")) if geo.findGlobalAttrib("seaminactive") is not None else []
     pairs, seam_of, lines = [], [], {}
     for i in range(geo.attribValue("numseams") if geo.findGlobalAttrib("numseams") is not None else 0):
         a, b = (geo.findPointGroup(geo.attribValue("seam%d_%s" % (i, s))) if geo.findGlobalAttrib("seam%d_%s" % (i, s)) is not None else None for s in "ab")
-        if a is None or b is None:
+        if a is None or b is None or (i < len(inactive) and inactive[i]):
             continue
         la, lb = [p.number() for p in a.points()], [q.number() for q in b.points()]
+        if dropped and ((la and patch[la[0]] in dropped) or (lb and patch[lb[0]] in dropped)):
+            continue
         lines[i] = (la, lb)
         for p, q in zip(la, lb):                           # ordered groups: the k-th point of one edge is sewn to the k-th of the other
             if p != q:                                     # a dart's tip is the end of both its legs: sewn to itself
@@ -192,11 +202,8 @@ def _gather(geo, body, node):
         thick = np.where(own > 0.0, own, thick).astype(np.float32)
     tri_fabric = point_fabric[tris[:, 0]] if len(tris) else np.zeros(0, dtype=np.int32)
     raw = np.array(geo.attribValue("seamprops"), dtype=np.float32).reshape(-1, 10) if geo.findGlobalAttrib("seamprops") is not None else np.zeros((0, 10), dtype=np.float32)
-    patch = np.array(geo.pointStringAttribValues("patch"))
     # Strengthen, Bond, Seam Taping, Grainline, Fold Pattern of internal lines and Flip Normal (Garment Pattern:
     # garment_fabric), as the solver's per-triangle multipliers, fold hinges and grain (garment_link's comment)
-    import garment_fabric
-    extra = garment_fabric.extra_of_geo(geo)
     rf = garment_fabric.reinforce(uv, tris, patch, extra) if extra else None
     reinf = garment_fabric.solver_arrays(rf) if rf is not None else {}
     props = _seam_props(uv, tris, pairs, seam_of, lines, raw, thick, None if rf is None else rf["flip"])
@@ -249,6 +256,22 @@ def _gather(geo, body, node):
             reinf["tri_scale"] = (np.array(reinf["tri_scale"], dtype=np.float32) * zinfo["tri_scale"]).astype(np.float32) if "tri_scale" in reinf else zinfo["tri_scale"]
         if len(zinfo["point_fixed"]):
             reinf["point_fixed"] = np.union1d(reinf.get("point_fixed", np.zeros(0, dtype=np.int32)), zinfo["point_fixed"]).astype(np.int32)
+    # layers and state (garment_layer): their points kinematic (with the zippers' and OBJ trims'), Solidify's hinges
+    # and springs on top of the folds' and elastics'; the garments (Garment Sim's third input) and colliders (fourth)
+    for k, v in layer_arrays.items():
+        if k == "point_fixed":
+            reinf["point_fixed"] = np.union1d(reinf.get("point_fixed", np.zeros(0, dtype=np.int32)), v).astype(np.int32)
+        elif k == "solid_hinges":
+            reinf["hinges"] = np.concatenate([reinf["hinges"], v]).astype(np.float32) if "hinges" in reinf else v
+        elif k == "solid_elastic":
+            reinf["elastic"] = np.concatenate([reinf["elastic"], v]).astype(np.float32) if "elastic" in reinf else v
+        else:
+            reinf[k] = v
+    if geo.findPointAttrib("garment") is not None:
+        gid = np.frombuffer(geo.pointIntAttribValuesAsString("garment"), dtype=np.int32).copy()
+        if gid.any():
+            reinf["point_garment"] = gid
+    reinf.update(garment_layer.collider_arrays(node))
     rkey =zlib.crc32(b"".join(np.ascontiguousarray(reinf[k]).tobytes() for k in sorted(reinf)))
     return dict({"P": P.copy(), "tris": tris, "uv": uv.copy(), "bodyP": bodyP, "bodytris": bodytris, "pairs": pairs, "seam_props": props,
             "seam_table": raw, "seam_lines": lines,
@@ -347,7 +370,9 @@ def write_model(path, info):
                  "fabric_names": np.array([f["name"] for f in info["fabrics"]])}
     for k in ("point_grain", "tri_scale", "tri_density", "hinges", "elastic", "point_mass_add", "button_links",   # reinforcement (garment_fabric.reinforce), buttons (garment_trim; garment_link's comment)
               "trim_points", "trim_rest", "trim_ranges", "trim_params", "trim_spheres", "trim_sphere_cluster", "point_fixed",
-              "trim_mesh_points", "trim_mesh_tris", "trim_mesh_ranges", "trim_point_cluster"):   # OBJ trims (garment_objtrim)
+              "trim_mesh_points", "trim_mesh_tris", "trim_mesh_ranges", "trim_point_cluster",   # OBJ trims (garment_objtrim)
+              "point_layer", "point_front", "point_state", "point_shrink", "point_garment",       # layers and state (garment_layer)
+              "prop_vertices", "prop_indices", "prop_ranges", "prop_params"):                       # colliders (Garment Sim's fourth input)
         if info.get(k) is not None and len(info[k]):
             extra[k] = info[k]
     np.savez(path, vertices=info["P"], indices=info["tris"], panel_verts=info["uv"], panel_indices=info["tris"],
@@ -478,6 +503,8 @@ def _generation(S, info, geo, first=False):
     S.fabrics = info.get("fabrics")
     import garment_objtrim
     S.objkey = garment_objtrim.key(S.node)
+    import garment_layer
+    S.colkey = garment_layer.collider_key(S.node)
     import garment_zipper
     S.zgen, S.zkey, S.zinfo = garment_zipper.genkey(S.node), garment_zipper.key(S.node), info.get("zipper")
     if info.get("unknown_fabrics"):
@@ -492,7 +519,7 @@ def _generation(S, info, geo, first=False):
 class _Session(object):
     def __init__(self):
         self.client = self.error = self.ready = self.timer = self.mesh = self.key = self.seamkey = self.asked = self.waiting = None
-        self.tris = self.patch = self.uv = self.fabrics = self.swp = self.objkey = None
+        self.tris = self.patch = self.uv = self.fabrics = self.swp = self.objkey = self.colkey = None
         self.zms = self.zgen = self.zkey = self.zinfo = None   # zippers (garment_zipper): weight file, model key, live key, ladders
         self.events = collections.deque(maxlen=400)        # (time, what): what was sent to the solver and when it showed (for measuring)
         self.cooks = self.draws = self.ngrab = self.gen = self.dropped = self.sews = 0
@@ -928,16 +955,20 @@ def statistics_text(st):
             "step": "-" if st["step"] is None else "%.2f ms" % st["step"], "state": st["state"]}
 
 
-def sewing_lines(node):
-    """[(a, b), ...] positions of the sewn point pairs of the garment as Garment Sim shows it (Show Sewing Lines)."""
+def sewing_lines(node, inactive=False):
+    """[(a, b), ...] positions of the sewn point pairs of the garment as Garment Sim shows it (Show Sewing Lines); with
+    inactive: those of the inactive seams (Deactivate Sewing Lines, drawn white)."""
     geo = node.geometry()
     if geo is None or geo.findGlobalAttrib("numseams") is None:
         return []
     P = np.frombuffer(geo.pointFloatAttribValuesAsString("P"), dtype=np.float32).reshape(-1, 3)
     out = []
     props = np.array(geo.attribValue("seamprops"), dtype=float).reshape(-1, 10) if geo.findGlobalAttrib("seamprops") is not None else None
+    off = list(geo.attribValue("seaminactive")) if geo.findGlobalAttrib("seaminactive") is not None else []
     for i in range(geo.attribValue("numseams")):
         if props is not None and i < len(props) and props[i][8] > 0.5:   # Hide Sewing
+            continue
+        if bool(i < len(off) and off[i]) != bool(inactive):
             continue
         a, b = (geo.findPointGroup(geo.attribValue("seam%d_%s" % (i, s))) if geo.findGlobalAttrib("seam%d_%s" % (i, s)) is not None else None for s in "ab")
         if a is not None and b is not None:

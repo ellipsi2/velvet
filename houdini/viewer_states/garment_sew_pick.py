@@ -68,6 +68,7 @@ SEAM_COLORS = ((1.0, 0.45, 0.45), (1.0, 0.55, 0.1), (0.45, 0.9, 0.3), (0.95, 0.4
                (0.3, 0.5, 1.0), (1.0, 0.9, 0.2), (0.2, 0.9, 0.75), (0.75, 0.5, 1.0))
 GUIDES = (  # key, colour, width, dotted; drawn in this order
     ("edges", (0.95, 0.95, 0.95), 2.0, False),    # every edge
+    ("seamoff", (1.0, 1.0, 1.0), 5.0, False),     # inactive seams (Deactivate Sewing Lines): white, not sewn
     ("long", (1.0, 0.15, 0.1), 9.0, False),       # Check Sewing Length
     ("notch", (1.0, 1.0, 1.0), 3.0, False),       # the end of each half that meets the same end of the other half
     ("hover", (0.2, 1.0, 1.0), 7.0, False),       # the edge under the pointer (cyan, as in MD)
@@ -631,6 +632,17 @@ class State(object):
         self._dynamic()
         return sorted(self.multi)
 
+    # ---- Deactivate / Activate Sewing Lines (MD; garment_layer): an inactive seam is not sewn, drawn white
+    def set_active(self, on, which=None):
+        """The selected seams (or `which`) active (sewn) or inactive.  -> how many changed."""
+        import garment_layer
+        chosen = sorted(self._chosen() if which is None else which)
+        n = garment_layer.set_seams_active(self.node, chosen, on)
+        self._refresh()
+        self._say("%d %s" % (n, "activated" if on else "deactivated"), "%s Sewing Lines: %d seams %s" % (
+            "Activate" if on else "Deactivate", n, "sewn again" if on else "not sewn (white)"))
+        return n
+
     # ---- Show / Hide Sewing (MD)
     def hide(self, which=None):
         """Hide the selected seams (they still sew; they are not drawn or picked).  -> how many."""
@@ -1091,7 +1103,7 @@ class State(object):
                 def put(item, key, value):                 # an item the caller did not list is left alone
                     if item in states:
                         states[item][key] = value
-                for item in ("reverse", "delete", "properties", "hidesel", "seamlength", "merge", "savestyle", "openstyle"):
+                for item in ("reverse", "delete", "properties", "hidesel", "seamlength", "merge", "savestyle", "openstyle", "seamoff", "seamon"):
                     put(item, "enable", bool(self._chosen()))
                 put("freelength", "enable", self.chain is not None and self.chain["start"] is not None)
                 put("checklength", "value", self.check)
@@ -1122,6 +1134,8 @@ class State(object):
             self.hide()
         elif item == "showall":
             self.show_all()
+        elif item in ("seamoff", "seamon") and self._chosen():
+            self.set_active(item == "seamon")
         elif item == "seamlength":
             self.length_dialog()
         elif item == "freelength":
@@ -1615,6 +1629,7 @@ class State(object):
                                    "panels": (pa.attribValue("panel"), src.prim(b).attribValue("panel")),
                                    "len": (pa.intrinsicValue("measuredperimeter") * (ra[1] - ra[0]), src.prim(b).intrinsicValue("measuredperimeter") * (rb[1] - rb[0])),
                                    "hidden": bool(hidden is not None and hidden.eval()),
+                                   "inactive": bool(node.parm("inactive%d" % (s + 1)) is not None and node.evalParm("inactive%d" % (s + 1))),
                                    "name": node.evalParm("sname%d" % (s + 1)) if node.parm("sname%d" % (s + 1)) else "",
                                    "zipper": node.evalParm("zipper%d" % (s + 1)) if node.parm("zipper%d" % (s + 1)) else 0})
                 for n, r in ((a, ra), (b, rb)):
@@ -1629,7 +1644,8 @@ class State(object):
                  "long": self._halves(halves(lambda i, s: self.check and abs(s["len"][0] - s["len"][1]) > CHECK)),
                  "notch": _lines([self._notch(src.prim(n), e, r) for i, s in made for n, e, r in zip(s["prims"], s["ends"], s["ranges"])])}
         for k in range(len(SEAM_COLORS)):
-            shown["seam%d" % k] = self._halves(halves(lambda i, s: i % len(SEAM_COLORS) == k))
+            shown["seam%d" % k] = self._halves(halves(lambda i, s: i % len(SEAM_COLORS) == k and not s.get("inactive")))
+        shown["seamoff"] = self._halves(halves(lambda i, s: bool(s.get("inactive"))))
         self._show(shown)
         self.cooks = self.node.cookCount() if self.node is not None else -1
         self._dynamic()
@@ -1790,6 +1806,8 @@ def createViewerStateTemplate():
     menu.addActionItem("invert", "Invert Selection")
     menu.addActionItem("hidesel", "Hide Sewing")
     menu.addActionItem("showall", "Show All Sewing")
+    menu.addActionItem("seamoff", "Deactivate Sewing Lines")
+    menu.addActionItem("seamon", "Activate Sewing Lines")
     menu.addActionItem("merge", "Merge")
     menu.addSeparator()
     menu.addActionItem("reverse", "Reverse Sewing (Ctrl+B)")

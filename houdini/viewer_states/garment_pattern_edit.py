@@ -102,6 +102,7 @@ import garment_internal as gi
 import garment_pattern as gp
 import garment_trim_state as gts
 import garment_pleats_state as gps
+import garment_layer as gly
 
 NAME = "garment_pattern_edit"
 MENU = "garment_pattern_menu"
@@ -173,7 +174,8 @@ CLONES = (("clonesymsew", gp.SYM_SEW), ("clonesym", gp.SYM), ("cloneinst", gp.IN
 LINKS = (("linksymsew", gp.SYM_SEW), ("linksym", gp.SYM), ("linkinst", gp.INSTANCE))
 SIZERS = {"sw": "ne", "s": "n", "se": "nw", "e": "w", "ne": "sw", "n": "s", "nw": "se", "w": "e"}   # size handle: the one opposite
 LINES = (("grid", (0.3, 0.3, 0.3), 1.0, False), ("gridmajor", (0.42, 0.42, 0.42), 1.0, False),   # drawn in this order
-         ("grain", (0.55, 0.95, 0.55), 1.5, True), ("linkline", (0.45, 0.8, 1.0), 4.0, False), ("outline", (0.95, 0.95, 0.95), 2.0, False),
+         ("grain", (0.55, 0.95, 0.55), 1.5, True), ("linkline", (0.45, 0.8, 1.0), 4.0, False), ("layerline", gly.LAYER_COLOR, 4.0, False),
+         ("outline", (0.95, 0.95, 0.95), 2.0, False),
          ("internal", (1.0, 0.62, 0.25), 2.0, False), ("hole", (1.0, 0.4, 0.4), 2.0, False), ("baseline", (0.62, 0.62, 0.62), 1.0, True),
          ("locked", (0.45, 0.45, 0.45), 3.0, False), ("meas", (0.75, 0.45, 1.0), 1.0, True),
          ("seamline", (1.0, 1.0, 1.0), 4.0, False), ("seamlink", (1.0, 1.0, 1.0), 1.0, True), ("selline", (1.0, 0.95, 0.2), 5.0, False),
@@ -1376,6 +1378,32 @@ class State(gts.Trim2D, gps.Pleats2D):
             self.trim_menu(item)
         elif item in dict(gps.MENU2D):
             self.pleats_menu(item)
+        elif item in dict(gly.MENU2D):
+            self.layer2d(item)
+
+    def layer2d(self, item, ui=None):
+        """An item of the Layer & State menu (garment_layer.menu2d: Layer, Freeze, Deactivate / Activate, Shrinkage,
+        Deactivate / Activate Sewing Lines) on the selected panels (the seams of the selected segments for the sewing
+        lines).  -> (short, detail) said, or None."""
+        if self.node is None:
+            return None
+        self._commit()
+        names = self._fabric_panels()
+        seams = []
+        sew = gp.downstream(self.node)
+        if sew is not None and self.sel_edges:
+            seams = [i for i, r in enumerate(gp.seam_rows(sew)) if r["a"] in self.sel_edges or r["b"] in self.sel_edges]
+        try:
+            out = gly.menu2d(self.node, names, item, ui=ui or hou.ui, sel_seams=seams)
+        except ValueError as e:
+            a, _, b = str(e).partition("|")
+            self._say(a if b else "Not done", b or a)
+            return None
+        if out is not None:
+            self._say(*out)
+        self._load()
+        self._redraw()
+        return out
 
     def _fabric_panels(self):
         """Names of the selected panels, else the panels of the selected points / segments."""
@@ -3643,7 +3671,9 @@ class State(gts.Trim2D, gps.Pleats2D):
                 pts.extend(tuple(q[:2]) for q in (line if not pts else line[1:]))
             outlines.append(pts)
         boxes = [gp.bbox(pts) if len(pts) >= 2 else None for pts in outlines]
-        self.names = [(p["name"], ((b[0] + b[2]) / 2, (b[1] + b[3]) / 2)) for p, b in zip(self.panels, boxes) if b] if self._disp("shownames") else []
+        self.names = [(p["name"] + gly.tag(p), ((b[0] + b[2]) / 2, (b[1] + b[3]) / 2)) for p, b in zip(self.panels, boxes) if b] if self._disp("shownames") else []
+        # Use Layer: the outlines of panels off layer 0 blue (their layer is written after the name)
+        out["layerline"] = _geo([line for pi, lines in enumerate(self.lines) if gly.layer_of(self.panels[pi]) for k, run, eid, line in lines])
         # 2D Surface: a fill behind the lines (Wireframe: none)
         mode, fill = self._surface(), hou.Geometry()
         if mode != "wireframe":
@@ -3656,7 +3686,7 @@ class State(gts.Trim2D, gps.Pleats2D):
                 poly = raw.createPolygon()
                 for q in raw.createPoints([(x, y, -0.0005) for x, y in (pts[:-1] if pts[0] == pts[-1] else pts)]):
                     poly.addVertex(q)
-                c = FILL.get(mode) or random_color(self.panels[pi]["name"])
+                c = gly.fill_color(self.panels[pi]) or FILL.get(mode) or random_color(self.panels[pi]["name"])   # Freeze ice blue, Deactivate grey
                 poly.setAttribValue("Cd", tuple(c[:3])); poly.setAttribValue("Alpha", float(c[3]))
             if raw.prims():
                 hou.sopNodeTypeCategory().nodeVerb("divide").execute(fill, [raw])   # triangles (concave panels too)
@@ -3673,7 +3703,7 @@ class State(gts.Trim2D, gps.Pleats2D):
                 if row["hidden"]:                          # Hide Sewing: not drawn
                     continue
                 ends = [gi.sub_line(where[e], r) if where.get(e) else None for e, r in ((row["a"], row["ra"]), (row["b"], row["rb"]))]
-                c = SEAM_COLORS[i % len(SEAM_COLORS)]
+                c = gly.INACTIVE_SEAM if gly.seam_inactive(sew, i) else SEAM_COLORS[i % len(SEAM_COLORS)]   # Deactivate Sewing Lines: white
                 for line in [e for e in ends if e]:
                     _add_line(seg, line, c)
                 if all(ends):
@@ -3779,6 +3809,10 @@ def createViewerStateTemplate():
     for item, label in gps.MENU2D:
         pleat.addActionItem(item, label)
     menu.addMenu(pleat)
+    lay = hou.ViewerStateMenu("garment_pattern_layer", "Layer & State")
+    for item, label in gly.MENU2D:
+        lay.addActionItem(item, label)
+    menu.addMenu(lay)
     fab = hou.ViewerStateMenu("garment_pattern_fabric", "Fabric & Reinforcement")
     for item, label in FABRIC2D:
         fab.addActionItem(item, label)

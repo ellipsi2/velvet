@@ -34,8 +34,10 @@ DEFAULT_FABRIC = "Default_Fabric"                     # a panel's fabric (MD: Fa
 # "tapes": [{"tid", "edge" (outline edge id) or "sid" (internal line), "range": [t0, t1], "stretch", "bending" (preset
 # names), "width" (m), "ext": "none" | "to_outline" | "to_tape"}, ...] (Seam Taping); "buttons", "holes", "stitches":
 # its buttons, buttonholes and topstitches (garment_trim); "pleats": the pleats made on it, "elastic": its elastics
-# (garment_pleats)
-PANEL_EXTRA = ("strengthen", "flipnormal", "grain", "tex", "bond", "tapes", "buttons", "holes", "stitches", "pleats", "elastic")
+# (garment_pleats); "layer", "frozen", "deactivate", "solidify", "shrink": its Layer, Freeze, Deactivate, Solidify
+# strength and Shrinkage Weft / Warp (garment_layer)
+PANEL_EXTRA = ("strengthen", "flipnormal", "grain", "tex", "bond", "tapes", "buttons", "holes", "stitches", "pleats", "elastic",
+               "layer", "frozen", "deactivate", "solidify", "shrink")
 # an internal shape's: "fold": {"angle": degrees (180 flat), "strength": 0 - 20, "rendering": "smooth" | "sharp"} (Fold
 # Pattern), "bond": as a panel's (a closed shape: the cloth inside it)
 SHAPE_EXTRA = ("fold", "bond")
@@ -1814,7 +1816,9 @@ def panel_sheet(panels, names, arrange=None):
         if p is None:
             continue
         row = {"name": name, "pdist": p.get("pdist"), "cthick": p.get("cthick"), "fabric": p.get("fabric") or DEFAULT_FABRIC,
-               "linked": "%s with %s" % (LINK_KINDS.get(p["link"]["kind"], "linked"), p["link"]["to"]) if p.get("link") else "not linked"}
+               "linked": "%s with %s" % (LINK_KINDS.get(p["link"]["kind"], "linked"), p["link"]["to"]) if p.get("link") else "not linked",
+               "layer": int(p.get("layer") or 0), "shrink": tuple(p.get("shrink") or (100.0, 100.0)), "frozen": bool(p.get("frozen")),
+               "deactivate": p.get("deactivate"), "solidify": float(p.get("solidify") or 0.0)}
         if arrange is not None:
             r = ga.panel_row(arrange, name)
             row["flip"], row["flat"] = ga.resolved(r, points.get(r["point"], {}))
@@ -1830,6 +1834,10 @@ def sheet_text(rows):
     out = []
     for r in rows:
         s = "%s: Fabric %s, Particle Distance %s, Collision Thickness %s, %s" % (r["name"], r["fabric"], mm(r["pdist"]), mm(r["cthick"]), r["linked"])
+        if "layer" in r:                                   # Layer and simulation state (garment_layer)
+            s += ", Layer %d, Shrinkage %g / %g %%%s%s%s" % (r["layer"], r["shrink"][0], r["shrink"][1], ", Frozen" if r["frozen"] else "",
+                                                             ", Deactivated (%s)" % ("Pattern Only" if r["deactivate"] == "pattern" else "Pattern & Sewing") if r["deactivate"] else "",
+                                                             ", Solidify %g" % r["solidify"] if r["solidify"] else "")
         if "flip" in r:
             s += ", Flip %s, Flat %s (point %s)" % ("on" if r["flip"] else "off", "on" if r["flat"] else "off", r["point"] or "none")
         out.append(s)
@@ -1850,14 +1858,20 @@ def edit_properties(node, names, fabrics=None, arrange=None, ui=None):
         vals = {r[key] for r in rows}
         return vals.pop() if len(vals) == 1 else None
     fab, pd, ct = common("fabric"), common("pdist"), common("cthick")
-    labels = ("Fabric", "Particle Distance (mm, 0: inherited)", "Collision Thickness (mm, 0: inherited)")
+    labels = ("Fabric", "Particle Distance (mm, 0: inherited)", "Collision Thickness (mm, 0: inherited)", "Layer",
+              "Shrinkage Weft (%)", "Shrinkage Warp (%)")
     def mm(key, v):                                         # blank when the panels differ
         return "" if len({r[key] for r in rows}) > 1 else "%g" % ((v or 0.0) * 1000.0)
-    initial = (fab or "", mm("pdist", pd), mm("cthick", ct))
+
+    def same(key, fmt, k=None):
+        vals = {r[key] if k is None else r[key][k] for r in rows}
+        return fmt % vals.pop() if len(vals) == 1 else ""
+    initial = (fab or "", mm("pdist", pd), mm("cthick", ct), same("layer", "%d"), same("shrink", "%g", 0), same("shrink", "%g", 1))
     button, typed = ui.readMultiInput(sheet_text(rows), labels, buttons=("Apply", "Cancel"), default_choice=0, close_choice=1,
                                       title="Pattern Properties", initial_contents=initial)
     if button != 0:
         return {}
+    typed = list(typed) + [""] * (len(labels) - len(typed))   # (a dialog that answers fewer fields leaves the rest)
     done = {}
     t_fab = typed[0].strip()
     if t_fab and t_fab != fab:
@@ -1874,4 +1888,13 @@ def edit_properties(node, names, fabrics=None, arrange=None, ui=None):
         if vals:
             set_panel_properties(node, names, **vals)
             done.update(vals)
+        import garment_layer                               # Layer and Shrinkage Weft / Warp
+        if typed[3].strip() and typed[3].strip() != initial[3]:
+            garment_layer.set_layer(node, names, layer=int(round(number(typed[3], 0.0))))
+            done["layer"] = int(round(number(typed[3], 0.0)))
+        w = typed[4].strip() if typed[4].strip() != initial[4] else ""
+        h = typed[5].strip() if typed[5].strip() != initial[5] else ""
+        if w or h:
+            garment_layer.set_shrink(node, names, number(w) if w else None, number(h) if h else None)
+            done["shrink"] = (number(w) if w else None, number(h) if h else None)
     return done

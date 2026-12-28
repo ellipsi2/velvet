@@ -55,8 +55,8 @@ float fnone[]; int inone[];
 addprimattrib(0, "st0", fnone); addprimattrib(0, "st1", fnone);
 addprimattrib(0, "sseam", inone); addprimattrib(0, "sidx", inone); addprimattrib(0, "sside", inone); addprimattrib(0, "ssegs", inone); addprimattrib(0, "srev", inone);
 int np = nprimitives(0);
-int RA[], RB[], RI[], RN[], RV[]; float A0[], A1[], B0[], B1[];   // the seams made: edges, entry, segments, reverse, stretches
-float props[]; string names[]; int zips[], zsegs[];
+int RA[], RB[], RI[], RN[], RV[], RVA[], SH[]; float A0[], A1[], B0[], B1[];   // the seams made: edges, entry, segments, reverse (b, a), shared sides, stretches
+float props[]; string names[]; int zips[], zsegs[], inact[];
 int k = 0;                                            // seams made so far: `seam` counts those, `seamidx` is the entry in Seams
 for (int i = 0; i < ns; i++) {
     int ea = chi(sprintf("../edgea%d", i + 1)), eb = chi(sprintf("../edgeb%d", i + 1));
@@ -91,6 +91,24 @@ for (int i = 0; i < ns; i++) {
             if ((e == a && min(t1, a1) - max(t0, a0) > 1e-4) || (e == b && min(t1, b1) - max(t0, b0) > 1e-4)) clash = 1;
         }
     }
+    // Shares Stretch (share#, MD's Layer Clone: garment_layer): a side lying exactly on the stretch of a seam made
+    // before is sewn to that seam's points (the same polyline, no new one on the edge); any other overlap is a clash
+    int alias_a = -1, alias_b = -1, aside_a = 0, aside_b = 0;
+    if (clash && chi(sprintf("../share%d", i + 1))) {
+        clash = 0;
+        for (int j = 0; j < k; j++) {
+            for (int side = 0; side < 2; side++) {
+                int e = side ? RB[j] : RA[j]; float t0 = side ? B0[j] : A0[j], t1 = side ? B1[j] : A1[j];
+                if (e == a && min(t1, a1) - max(t0, a0) > 1e-4) {
+                    if (alias_a < 0 && abs(t0 - a0) < 1e-4 && abs(t1 - a1) < 1e-4) { alias_a = j; aside_a = side; } else clash = 1;
+                }
+                if (e == b && min(t1, b1) - max(t0, b0) > 1e-4) {
+                    if (alias_b < 0 && abs(t0 - b0) < 1e-4 && abs(t1 - b1) < 1e-4) { alias_b = j; aside_b = side; } else clash = 1;
+                }
+            }
+        }
+        if (alias_a >= 0 && alias_b >= 0) clash = 1;
+    }
     if (clash) { error("seam %d: edge already sewn there (the stretches of the seams on one edge must not overlap)", i + 1); continue; }
     float la = primintrinsic(0, "measuredperimeter", a) * (a1 - a0), lb = primintrinsic(0, "measuredperimeter", b) * (b1 - b0);
     float L = max(la, lb);
@@ -98,7 +116,23 @@ for (int i = 0; i < ns; i++) {
     // both sides get the same count; panels of different Particle Distances are sewn at the finer one
     float sp = min(spacing(0, prim(0, "panel", a), edgelen), spacing(0, prim(0, "panel", b), edgelen));
     int n = max(1, int(ceil(L / sp - 1e-6)));
-    append(RA, a); append(RB, b); append(RI, i); append(RN, n); append(RV, rev);
+    int reva = 0;                                         // side a emitted against its edge (only to match a shared side)
+    if (alias_b >= 0) {                                   // side b is seam alias_b's points: their count and direction
+        n = RN[alias_b];
+        int db = aside_b ? RV[alias_b] : RVA[alias_b];
+        reva = db != rev; rev = db;
+        append(SH, -1); append(SH, 0); append(SH, alias_b); append(SH, aside_b);
+        b = -1;
+    } else if (alias_a >= 0) {
+        n = RN[alias_a];
+        int da = aside_a ? RV[alias_a] : RVA[alias_a];
+        reva = da; rev = da != rev;
+        append(SH, alias_a); append(SH, aside_a); append(SH, -1); append(SH, 0);
+        a = -1;
+    } else {
+        append(SH, -1); append(SH, 0); append(SH, -1); append(SH, 0);
+    }
+    append(RA, a); append(RB, b); append(RI, i); append(RN, n); append(RV, rev); append(RVA, reva);
     append(A0, a0); append(A1, a1); append(B0, b0); append(B1, b1);
     // Seamline Property (garment_shape._gather): entry, Turned, Fold Angle, Fold Strength, Tension type (0 Ease, 1
     // Stretch), Tension Strength, Ratio, Sublayer (0 none, 1 back, 2 front), Hidden, Pressed (garment_place.press)
@@ -110,6 +144,8 @@ for (int i = 0; i < ns; i++) {
     append(names, chs(sprintf("../sname%d", i + 1)));
     // Zipper (garment_zipper): its id (0: a seam) and 2 x its order along the zipper (+1: it runs against its edge)
     append(zips, chi(sprintf("../zipper%d", i + 1))); append(zsegs, chi(sprintf("../zipseg%d", i + 1)));
+    // Inactive (MD's Deactivate Sewing Lines, garment_layer): the seam is made but not sewn
+    append(inact, chi(sprintf("../inactive%d", i + 1)));
     k++;
 }
 for (int p = 0; p < np; p++) {
@@ -121,7 +157,7 @@ for (int p = 0; p < np; p++) {
             int at = 0;                                       // sorted by the start of the stretch
             while (at < len(t0s) && t0s[at] < t0) at++;
             insert(t0s, at, t0); insert(t1s, at, side ? B1[j] : A1[j]); insert(ks, at, j); insert(is, at, RI[j]);
-            insert(sides, at, side); insert(segs, at, RN[j]); insert(revs, at, side ? RV[j] : 0);
+            insert(sides, at, side); insert(segs, at, RN[j]); insert(revs, at, side ? RV[j] : RVA[j]);
         }
     }
     float per = primintrinsic(0, "measuredperimeter", p);
@@ -139,6 +175,8 @@ setdetailattrib(0, "seamprops", props);
 setdetailattrib(0, "seamnames", names);
 setdetailattrib(0, "seamzip", zips);
 setdetailattrib(0, "seamzseg", zsegs);
+setdetailattrib(0, "seaminactive", inact);
+setdetailattrib(0, "seamshare", SH);                // per seam: (seam, side) whose points side a / b shares, -1 none
 '''
 
 VEX_RESAMPLE = VEX_SPACING + '''
@@ -265,11 +303,27 @@ VEX_SEAM_GROUPS = '''
 // seam -> names of the ORDERED groups Planar Patch made (groups copied in VEX lose their order)
 int ns = detail(1, "numseams");
 setdetailattrib(0, "numseams", ns);
+string ga[], gb[]; resize(ga, ns); resize(gb, ns);
 for (int p = 0; p < nprimitives(1); p++) {
     int s = prim(1, "seam", p);
-    if (s < 0) continue;
+    if (s < 0 || s >= ns) continue;
     string pn = prim(1, "panel", p); int e = prim(1, "edge", p); int side = prim(1, "seamside", p);
-    setdetailattrib(0, sprintf("seam%d_%s", s, side ? "b" : "a"), sprintf("%s_e%d", pn, e));
+    if (side) gb[s] = sprintf("%s_e%d", pn, e); else ga[s] = sprintf("%s_e%d", pn, e);
+}
+// a side that shares the stretch of an earlier seam (Garment Sew: share#, Layer Clone) is that seam's group
+int sh[];
+if (hasdetailattrib(1, "seamshare")) sh = detail(1, "seamshare");
+for (int s = 0; s < ns && len(sh) >= 4 * ns; s++) {
+    for (int side = 0; side < 2; side++) {
+        int j = sh[4 * s + 2 * side];
+        if (j < 0 || j >= s) continue;
+        string g = sh[4 * s + 2 * side + 1] ? gb[j] : ga[j];
+        if (side) gb[s] = g; else ga[s] = g;
+    }
+}
+for (int s = 0; s < ns; s++) {
+    if (ga[s] != "") setdetailattrib(0, sprintf("seam%d_a", s), ga[s]);
+    if (gb[s] != "") setdetailattrib(0, sprintf("seam%d_b", s), gb[s]);
 }
 // Seamline Property of each seam made (Garment Sew: 10 numbers a seam, and its name) for garment_shape._gather
 if (hasdetailattrib(1, "seamprops")) {
@@ -281,6 +335,8 @@ if (hasdetailattrib(1, "seamzip")) {
     int sz[] = detail(1, "seamzip"); int sg[] = detail(1, "seamzseg");
     setdetailattrib(0, "seamzip", sz); setdetailattrib(0, "seamzseg", sg);
 }
+// the inactive seams (Garment Sew: inactive#; garment_layer), not sewn
+if (hasdetailattrib(1, "seaminactive")) { int si[] = detail(1, "seaminactive"); setdetailattrib(0, "seaminactive", si); }
 // the panels' reinforcement and texture (Garment Pattern: garment_fabric.extra_of) for the mesh and the solver
 if (hasdetailattrib(1, "garment_extra")) { string ge = detail(1, "garment_extra"); setdetailattrib(0, "garment_extra", ge); }
 // buttons, buttonholes and topstitches (Garment Pattern: garment_trim.trim_of) for Garment Sim
@@ -354,10 +410,11 @@ def _build_avatar(geo):
     fbx = sub.createNode("file", "avatar_file"); fbx.parm("file").set('`chs("../fbx")`')
     cut = sub.createNode("blast", "skin_parts"); cut.setInput(0, fbx)
     cut.parm("group").set('`chs("../skinparts")`'); cut.parm("grouptype").set("prims"); cut.parm("negate").set(1)
-    skin = sub.createNode("xform", "skin"); skin.setInput(0, cut)      # Avatar Translate (Move to Ground / Center)
+    moved = sub.createNode("xform", "skin_move"); moved.setInput(0, cut)      # Avatar Translate (Move to Ground / Center)
+    skin = _wrangle(sub, "skin", moved, "primitive", 's@collider = opfullpath("..");')   # one collider per avatar (Garment Sim's fourth input)
     skel = sub.createNode("kinefx::fbxcharacterimport", "skeleton"); skel.parm("fbxfile").set('`chs("../fbx")`')
     skmove = sub.createNode("xform", "skeleton_move"); skmove.setInput(0, skel, 1)
-    for x in (skin, skmove):
+    for x in (moved, skmove):
         for k, c in enumerate("xyz"):
             x.parm("t" + c).setExpression('ch("../avatart%s")' % c)
     sk = sub.createNode("null", "skeleton_out"); sk.setInput(0, skmove)
@@ -524,7 +581,7 @@ def build_hdas():
         "proppanel", "Panel", 1, menu_type=hou.menuType.StringReplace,
         item_generator_script="import garment_pattern\nreturn garment_pattern.menu_panel_names(kwargs['node'])",
         item_generator_script_language=hou.scriptLanguage.Python,
-        script_callback="import garment_pattern, garment_fabric; garment_pattern.props_to_parms(kwargs['node']); garment_pattern.fabric_to_parms(kwargs['node']); garment_fabric.tex_to_parms(kwargs['node'])", script_callback_language=hou.scriptLanguage.Python,
+        script_callback="import garment_pattern, garment_fabric, garment_layer; garment_pattern.props_to_parms(kwargs['node']); garment_pattern.fabric_to_parms(kwargs['node']); garment_fabric.tex_to_parms(kwargs['node']); garment_layer.state_to_parms(kwargs['node'])", script_callback_language=hou.scriptLanguage.Python,
         help="The panel whose simulation properties the values below show and set (MD: Property Editor of a pattern, Simulation Properties)."))
     props.addParmTemplate(hou.FloatParmTemplate(
         "ppdist", "Particle Distance", 1, default_value=(0.0,), min=0.0, max=0.7,
@@ -540,6 +597,18 @@ def build_hdas():
         item_generator_script_language=hou.scriptLanguage.Python,
         script_callback="import garment_pattern; garment_pattern.fabric_from_parms(kwargs['node'])", script_callback_language=hou.scriptLanguage.Python,
         help="The panel's fabric: a name in the Fabric List of the Garment Sim node made from this pattern (MD: Property Editor > Fabric). Default_Fabric: Garment Sim's Default Fabric. The panels of one garment are simulated with their own fabrics at once."))
+    cb = dict(script_callback="import garment_layer; garment_layer.state_from_parms(kwargs['node'])", script_callback_language=hou.scriptLanguage.Python)
+    props.addParmTemplate(hou.IntParmTemplate("player", "Layer", 1, default_value=(0,), min=-5, max=10, help=
+        "MD's Use Layer: 0 by default, higher is further out. Where the panel touches a panel of a lower layer the solver pushes it to that panel's outer side (its front), even from inside; different layers collide with Cloth Against Cloth off too.", **cb))
+    props.addParmTemplate(hou.FloatParmTemplate("pshrink", "Shrinkage Weft / Warp", 2, default_value=(100.0, 100.0), min=50.0, max=150.0, help=
+        "MD's Shrinkage (percent, 100: none): the simulated panel is this much of its pattern size along its weft and its warp (its grainline); the 2D pattern stays as drawn.", **cb))
+    props.addParmTemplate(hou.FloatParmTemplate("psolidify", "Solidify", 1, default_value=(0.0,), min=0.0, max=100.0, min_is_strict=True, max_is_strict=True, help=
+        "MD's Solidify strength (0 - 100): how firmly the panel keeps the 3D shape captured with Solidify in the 3D tool (Garment Sim). 0: off.", **cb))
+    props.addParmTemplate(hou.ToggleParmTemplate("pfrozen", "Freeze", default_value=False, help=
+        "MD's Freeze: the panel stays exactly where it is (ice blue) and other cloth still collides with it.", **cb))
+    props.addParmTemplate(hou.StringParmTemplate("pdeactivate", "Deactivate", 1, default_value=("active",), menu_items=("active", "all", "pattern"),
+                                                 menu_labels=("Active", "Deactivate (Pattern & Sewing)", "Deactivate (Pattern Only)"), help=
+        "MD's Deactivate: the panel stays where it is (grey) and other cloth passes through it; Pattern & Sewing also leaves its seams unsewn, Pattern Only keeps them.", **cb))
     ptg.append(props)
     tex = hou.FolderParmTemplate("texture", "Texture and Grainline", folder_type=hou.folderType.Simple)
     tex.addParmTemplate(hou.ToggleParmTemplate("unifiedmap", "Unified Map", default_value=True,
@@ -632,6 +701,10 @@ def build_hdas():
                                                  help="MD's Press: the seam is Turned and pressed flat, its fold spring garment_link.PRESS_K times a Turned seam's."))
     seams.addParmTemplate(hou.IntParmTemplate("mngroup#", "M:N Group", 1, default_value=(0,), min=0, max=100,
                                               help="The seams made by one M:N Segment / Free Sewing or Pleats Sewing share a number (0: none); Edit Sewing selects them as one."))
+    seams.addParmTemplate(hou.ToggleParmTemplate("share#", "Shares Stretch", default_value=False,
+                                                 help="A side may lie exactly on the stretch of a seam above it and is then sewn to that seam's points (MD's Layer Clone sews its copy onto the panel's sewn outline; garment_layer)."))
+    seams.addParmTemplate(hou.ToggleParmTemplate("inactive#", "Inactive", default_value=False,
+                                                 help="MD's Deactivate Sewing Lines: the seam is kept (drawn white) but not sewn; off sews it again at once (garment_layer)."))
     seams.addParmTemplate(hou.IntParmTemplate("zipper#", "Zipper", 1, default_value=(0,), min=0, max=1000,
                                               help="The seam is a piece of zipper with this id (0: a seam; garment_zipper): Garment Sim's zipper slider opens and closes its pairs."))
     seams.addParmTemplate(hou.IntParmTemplate("zipseg#", "Zipper Piece", 1, default_value=(0,), min=0, max=10000,
@@ -683,10 +756,16 @@ def build_hdas():
     # ---- Garment Sim (inputs: Garment Mesh's panels placed around the body, body): the cloth solver drapes it
     sub = geo.createNode("subnet", "garment_sim")
     ins = sub.indirectInputs()
-    tri = _wrangle(sub, "cloth_triangles", ins[0], "primitive", VEX_TRIANGLES)   # unwelded panels: 'pattern' stays on the points
+    garments = sub.createNode("python", "garments"); garments.setInput(0, ins[0]); garments.setInput(1, ins[2])   # the third input's garments in one model
+    garments.parm("python").set("import garment_layer\ngarment_layer.cook_garments(hou.pwd())\n")
+    tri = _wrangle(sub, "cloth_triangles", garments, "primitive", VEX_TRIANGLES)   # unwelded panels: 'pattern' stays on the points
     div = sub.createNode("divide", "body_triangulate"); div.setInput(0, ins[1])
     body = _wrangle(sub, "body_triangles", div, "primitive", VEX_TRIANGLES)
-    last = sub.createNode("python", "last_shape"); last.setInput(0, tri); last.setInput(1, body)   # cooks when panels or body change
+    pin = sub.createNode("python", "props_in"); pin.setInput(0, ins[3])   # the fourth input: other avatars and props (may be empty)
+    pin.parm("python").set("import garment_layer\ngarment_layer.cook_props_in(hou.pwd())\n")
+    pdiv = sub.createNode("divide", "prop_triangulate"); pdiv.setInput(0, pin)
+    props_ = _wrangle(sub, "prop_triangles", pdiv, "primitive", VEX_TRIANGLES)
+    last = sub.createNode("python", "last_shape"); last.setInput(0, tri); last.setInput(1, body); last.setInput(2, props_)   # cooks when panels, body or props change
     last.parm("python").set("import garment_shape\ngarment_shape.last(hou.pwd())\n")
     flat = _wrangle(sub, "last_in_pattern_space", last, "point", "v@P3 = @P; @P = v@pattern;")
     start = _wrangle(sub, "start_from_last", tri, "point", VEX_RESUME, inputs=(flat,))   # a changed mesh lies on the last shape
@@ -772,6 +851,8 @@ def build_hdas():
     edit3d.addParmTemplate(hou.FloatParmTemplate("tapewidth", "Taping Width", 1, default_value=(0.01,), min=0.001, max=0.05, help="Width (metres) of the tape."))
     edit3d.addParmTemplate(hou.StringParmTemplate("bondpreset", "Bond Preset", 1, default_value=("Cotton",), menu_items=("Cotton", "Silk", "Linen", "Canvas", "Leather", "Stiff"),
                                                   help="Bond: the fusible laid on the whole panel or inside a closed internal shape (stretch, bending and density of garment_fabric.BOND_PRESETS)."))
+    edit3d.addParmTemplate(hou.FloatParmTemplate("layeroffset", "Layer Clone Offset", 1, default_value=(0.005,), min=0.0, max=0.05,
+                                                 help="Layer Clone (Over / Under): the copy is laid this far (metres) outside / inside its panel."))
     edit3d.addParmTemplate(hou.FloatParmTemplate("foldangle3d", "Fold Arrangement Angle", 1, default_value=(90.0,), min=-180.0, max=180.0,
                                                  help="Fold Arrangement without dragging: the angle (degrees) the menu's Fold Arrangement turns the picked internal line's side by, toward the front."))
     ptg.append(edit3d)
@@ -797,6 +878,9 @@ def build_hdas():
                                                help="Acceleration (m/s², along Y) of gravity."))
     simf.addParmTemplate(hou.ToggleParmTemplate("avatarcollide", "Avatar-Cloth Collision", default_value=bool(D["avatarcollide"]),
                                                 help="The cloth collides with the body (the second input). Off: it falls through."))
+    simf.addParmTemplate(hou.FloatParmTemplate("avatarthickness", "Avatar Collision Thickness", 1, default_value=(D["avatarthickness"],), min=0.0, max=0.1,
+                                               disable_when="{ avatarcollide == 0 }",
+                                               help="How far (metres, 0 - 0.1) the cloth keeps off the body on top of the Skin Offset (MD: the avatar's Collision Thickness)."))
     simf.addParmTemplate(hou.ToggleParmTemplate("selfcollide", "Cloth Against Cloth", default_value=bool(D["selfcollide"]),
                                                 help="Collisions of the cloth with itself, for layered garments: each point keeps its panel's Collision Thickness (a side) from the other layers. Sewn points are not collided with each other."))
     simf.addParmTemplate(hou.FloatParmTemplate("skinoffset", "Skin Offset", 1, default_value=(D["skinoffset"],), min=0.0, max=0.1,
@@ -810,6 +894,18 @@ def build_hdas():
     simf.addParmTemplate(hou.FloatParmTemplate("groundheight", "Ground Height", 1, default_value=(D["groundheight"],), min=-1.0, max=1.0,
                                                disable_when="{ ground == 0 }", help="Height (metres) of the ground plane."))
     ptg.append(simf)
+    colf = hou.FolderParmTemplate("colliderfolder", "Colliders", folder_type=hou.folderType.Simple)
+    colf.addParmTemplate(hou.LabelParmTemplate("colliderhelp", "Colliders", column_labels=(
+        "The fourth input: other avatars and props, one collider per prim string 'collider' (Garment Avatar sets it), else per 'name'. Not listed: active, thickness 0.",)))
+    cols = hou.FolderParmTemplate("colliders", "Colliders", folder_type=hou.folderType.MultiparmBlock)
+    cols.addParmTemplate(hou.StringParmTemplate("colname#", "Name", 1, menu_type=hou.menuType.StringReplace,
+                                                item_generator_script="import garment_layer\nreturn [x for n in garment_layer.collider_names(kwargs['node']) for x in (n, n)]",
+                                                item_generator_script_language=hou.scriptLanguage.Python, help="The collider's 'collider' (or 'name') value in the fourth input."))
+    cols.addParmTemplate(hou.ToggleParmTemplate("colactive#", "Active", default_value=True, help="Off: the cloth passes through it (MD: Deactivate Avatar / prop)."))
+    cols.addParmTemplate(hou.FloatParmTemplate("colthick#", "Collision Thickness", 1, default_value=(0.0,), min=0.0, max=0.1, min_is_strict=True, max_is_strict=True,
+                                               help="How far (metres, 0 - 0.1) the cloth keeps off it on top of the Skin Offset."))
+    colf.addParmTemplate(cols)
+    ptg.append(colf)
     fab = hou.FolderParmTemplate("fabric", "Default Fabric", folder_type=hou.folderType.Simple)
     fab.addParmTemplate(hou.ButtonParmTemplate(
         "resetfabric", "Reset Default Fabric", script_callback="import garment_shape; garment_shape.reset_fabric(kwargs['node'])",
@@ -909,7 +1005,8 @@ def build_hdas():
     ptg.append(hou.StringParmTemplate("objtrims", "OBJ Trims", 1, is_hidden=True))           # garment_objtrim (json)
     ptg.append(hou.StringParmTemplate("measures3d", "Garment Measures", 1, is_hidden=True))  # garment_measure (json)
     ptg.append(hou.StringParmTemplate("zippers", "Zippers", 1, is_hidden=True))              # garment_zipper (json)
-    _finish(sub, [py, trim, meas], "garment_sim", "Garment Sim", ptg, state="garment_shape_drag", messages="from_solver", inputs=2)   # houdini/viewer_states/garment_shape_drag.py
+    ptg.append(hou.StringParmTemplate("solidshapes", "Solidified Shapes", 1, is_hidden=True))  # garment_layer: the captured Solidify shapes (json)
+    _finish(sub, [py, trim, meas], "garment_sim", "Garment Sim", ptg, state="garment_shape_drag", messages="from_solver", inputs=4)   # houdini/viewer_states/garment_shape_drag.py
 
     _build_avatar(geo)
     _build_arrange(geo)

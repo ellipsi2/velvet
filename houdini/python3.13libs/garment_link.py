@@ -74,7 +74,7 @@ SETTINGS = {"selfcollide": 0, "skinoffset": 0.003, "thickness": 0.0015, "ground"
             "avatarcollide": 1, "staticfriction": 0.45, "kineticfriction": 0.45,
             "timestep": 1.0 / 60.0, "substeps": 10, "iterations": 4, "cgiterations": 15, "nonlinear": 1, "airdamping": 0.0,
             "density": 300.0, "stretchweft": 100.0, "stretchwarp": 100.0, "shear": 10.0, "bendweft": 2.0e-5, "bendwarp": 1.0e-5,
-            "fabricfriction": 0.45, "bucklingratio": 0.0, "bucklingstiffness": 100.0}
+            "fabricfriction": 0.45, "bucklingratio": 0.0, "bucklingstiffness": 100.0, "avatarthickness": 0.0}
 FABRIC = ("density", "stretchweft", "stretchwarp", "shear", "bendweft", "bendwarp", "fabricfriction", "thickness",
           "bucklingratio", "bucklingstiffness")   # Default_Fabric
 BUCKLE_CURV = 20.0                                          # 1/m: the buckling curvature at Buckling Ratio 0+ (5 cm radius; 0 itself: off)
@@ -105,6 +105,16 @@ BUCKLE_CURV = 20.0                                          # 1/m: the buckling 
 TRIM_KC = 1.0e3                                             # N/m: a cloth point against a trim's sphere
 TRIM_KB = 1.0e4                                             # N/m: a trim's sphere against the body or the ground (shared by its footprint)
 TRIM_DMAX = 0.01                                            # m: a trim contact's depth is held to this
+# Layers, Freeze, Deactivate, Shrinkage, colliders and several garments (garment_layer.solver_arrays, all optional in
+# the npz): point_layer (N,) each point's panel's Layer (MD's Use Layer: higher is further out), point_front (N,) +1 / -1
+# its panel's front (-1: Flip Normal), point_state (N,) 1 deactivated (no cloth contact at all: other cloth passes
+# through; kinematic), 2 frozen (kinematic, still collides), point_shrink (N, 2) Shrinkage Weft / Warp as factors of
+# the rest shape along the panel's weft and warp (its grain turned), point_garment (N,) the garment of each point when
+# Garment Sim simulates several in one model.  Contacts between layers push the higher layer to the outer side of the
+# lower (garment_contact.vf_contact); with Cloth Against Cloth off, points of different layers, frozen
+# state or garments still collide (contact mode 1).  prop_vertices / prop_indices / prop_ranges (C, 4) v0 v1 f0 f1 /
+# prop_params (C, 2) active, collision thickness: the static colliders of Garment Sim's fourth input (other avatars,
+# props), each a mesh shape whose margin is its collision thickness (avatarthickness: the body's)
 FOLD_UNIT = 5.0                                             # N/m at the wings per unit of an internal line's Fold Strength (MD 0 - 20: 100 N/m at 20, the seams' strongest)
 DEFAULT_FABRIC = "Default_Fabric"
 # Fabric List (575): more fabrics than Default_Fabric, each with the values of FABRIC; a panel names its fabric (Garment
@@ -119,6 +129,7 @@ DEFAULT_FABRIC = "Default_Fabric"
 PRESETS = {"normal": {"timestep": 1.0 / 60.0, "substeps": 10, "iterations": 4, "cgiterations": 15, "nonlinear": 1, "airdamping": 0.0},
            "animation": {"timestep": 1.0 / 60.0, "substeps": 20, "iterations": 4, "cgiterations": 10, "nonlinear": 1, "airdamping": 0.5},
            "fitting": {"timestep": 1.0 / 60.0, "substeps": 10, "iterations": 10, "cgiterations": 20, "nonlinear": 1, "airdamping": 2.0}}
+BODY_REACH = 0.05                                           # m past a collider's thickness + Skin Offset its contacts are found (solve)
 MAXP = 4096                                                 # seam point pairs; more are not sewn (garment_shape warns)
 MAXZ = 2 * MAXP                                             # zipper weight rows (.zms)
 HDR, CTL, SEW = 16, 8 + MAXG, 4 + 2 * MAXP
@@ -784,6 +795,13 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False, frames=0, every=
         if np.abs(grain).max(initial=0.0) > 1e-9:          # Grainline: the panel's weft / warp axes turned by its grain angle
             c, s_ = np.cos(-grain), np.sin(-grain)          # (pattern positions turned the other way: the same rest shape)
             uv = np.c_[c * uv[:, 0] - s_ * uv[:, 1], s_ * uv[:, 0] + c * uv[:, 1]]
+        shrink = np.asarray(d["point_shrink"], dtype=np.float64).reshape(-1, 2) if "point_shrink" in d and len(d["point_shrink"]) == nv else np.ones((nv, 2))
+        if np.abs(shrink - 1.0).max(initial=0.0) > 1e-9:   # Shrinkage Weft / Warp: the rest shape scaled along weft (x) and warp (y)
+            uv = uv * shrink                                # of the turned frame; the 2D pattern stays as drawn
+        lay_np = np.asarray(d["point_layer"], dtype=np.int32) if "point_layer" in d and len(d["point_layer"]) == nv else np.zeros(nv, dtype=np.int32)
+        front_np = np.asarray(d["point_front"], dtype=np.float32) if "point_front" in d and len(d["point_front"]) == nv else np.ones(nv, dtype=np.float32)
+        pstate = np.asarray(d["point_state"], dtype=np.int32) if "point_state" in d and len(d["point_state"]) == nv else np.zeros(nv, dtype=np.int32)
+        garm = np.asarray(d["point_garment"], dtype=np.int32) if "point_garment" in d and len(d["point_garment"]) == nv else np.zeros(nv, dtype=np.int32)
         t = uv[uvidx]
         neg = ((t[:, 1, 0] - t[:, 0, 0]) * (t[:, 2, 1] - t[:, 0, 1]) - (t[:, 2, 0] - t[:, 0, 0]) * (t[:, 1, 1] - t[:, 0, 1])) < 0
         tris[neg] = tris[neg][:, [0, 2, 1]]; uvidx[neg] = uvidx[neg][:, [0, 2, 1]]   # counter-clockwise in pattern space
@@ -827,6 +845,7 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False, frames=0, every=
             else np.full(nv, -1, dtype=np.int32)
         fixed = np.asarray(d["point_fixed"], dtype=np.int64) if "point_fixed" in d else np.zeros(0, dtype=np.int64)
         fixed = fixed[(fixed >= 0) & (fixed < nv)]
+        fixed = np.union1d(fixed, np.flatnonzero(pstate != 0)).astype(np.int64)   # Freeze and Deactivate: kinematic
         t2 = uv[uvidx]
         area = ((t2[:, 1, 0] - t2[:, 0, 0]) * (t2[:, 2, 1] - t2[:, 0, 1]) - (t2[:, 2, 0] - t2[:, 0, 0]) * (t2[:, 1, 1] - t2[:, 0, 1])) / 2.0
         valid = area > 0.0                                  # as add_cloth_mesh keeps them (degenerate triangles dropped)
@@ -865,9 +884,24 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False, frames=0, every=
         # inside from outside by ray parity and the order does not matter; on an open one (an avatar's skin: neck,
         # wrists) it uses the face normals, and in Houdini order every point outside read as inside and the cloth
         # was pushed into the body (za_avatar.out)
+        import copy as copy_
+
+        def shape_cfg(margin):
+            c_ = copy_.copy(b.default_shape_cfg)
+            c_.margin = float(max(margin, 0.0))             # the collider's collision thickness: the cloth keeps it on top of the Skin Offset
+            return c_
         if cfg["avatarcollide"]:
             b.add_shape_mesh(body=b.add_body(), xform=wp.transform(p=wp.vec3(0, 0, 0), q=wp.quat_identity()),
-                             mesh=newton.Mesh(d["body_vertices"], d["body_indices"][:, [0, 2, 1]].reshape(-1)))
+                             mesh=newton.Mesh(d["body_vertices"], d["body_indices"][:, [0, 2, 1]].reshape(-1)), cfg=shape_cfg(cfg["avatarthickness"]))
+        props_used = []                                     # Garment Sim's other avatars and props (its fourth input)
+        if "prop_ranges" in d:
+            pv_, pi_ = np.asarray(d["prop_vertices"], dtype=np.float32).reshape(-1, 3), np.asarray(d["prop_indices"], dtype=np.int64).reshape(-1, 3)
+            for (v0, v1, f0, f1), (on_, th_) in zip(np.asarray(d["prop_ranges"], dtype=np.int64).reshape(-1, 4), np.asarray(d["prop_params"], dtype=np.float64).reshape(-1, 2)):
+                ok_ = f1 > f0 and v1 > v0 and pi_[f0:f1].min() >= 0 and pi_[f0:f1].max() < v1 - v0
+                if ok_ and on_ > 0:
+                    b.add_shape_mesh(body=b.add_body(), xform=wp.transform(p=wp.vec3(0, 0, 0), q=wp.quat_identity()),
+                                     mesh=newton.Mesh(pv_[v0:v1], pi_[f0:f1][:, [0, 2, 1]].reshape(-1)), cfg=shape_cfg(th_))
+                props_used.append((bool(ok_ and on_ > 0), float(th_), int(f1 - f0)))
         if cfg["ground"]:
             b.add_ground_plane(height=cfg["groundheight"])
         model = b.finalize()
@@ -954,8 +988,23 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False, frames=0, every=
         rad = np.asarray(d["thickness_points"], dtype=np.float32) if "thickness_points" in d and len(d["thickness_points"]) == n else np.full(n, cfg["thickness"], dtype=np.float32)
         col.radius = float(max(rad.max(), 1.0e-5)) * (1.0 + gc_.MARGIN)
         col.friction_epsilon = eps
-        if not cfg["selfcollide"]:                          # cloth against cloth off: no candidates are gathered
+        # contact groups: a deactivated panel's points -1 (no cloth contact), else one group per (garment, layer,
+        # frozen); with Cloth Against Cloth off only different groups collide (mode 1), with nothing to collide no
+        # candidates are gathered
+        live = (pstate & 1) == 0
+        key_ = np.c_[garm, lay_np, (pstate & 2) != 0].astype(np.int64)
+        _, grp_np = np.unique(key_, axis=0, return_inverse=True)
+        grp_np = np.where(live, grp_np.reshape(-1), -1).astype(np.int32)
+        ngroups = len(np.unique(grp_np[live])) if live.any() else 0
+        cmode = 0 if cfg["selfcollide"] else 1
+        cloth_on = bool(cfg["selfcollide"]) or ngroups > 1
+        layered = live.any() and len(np.unique(lay_np[live])) > 1
+        if not cloth_on:                                    # cloth against cloth off: no candidates are gathered
             col.stiff_vf = col.stiff_ee = col.stiff_ef = 0.0
+        grp, lay = wp.array(grp_np, dtype=wp.int32), wp.array(lay_np, dtype=wp.int32)
+        mtri = model.tri_indices.numpy()
+        tsign = wp.array(front_np[mtri[:, 0]].astype(np.float32) if len(mtri) else np.ones(1, dtype=np.float32), dtype=float)
+        pnrm = wp.zeros(n, dtype=wp.vec3)
         radius = wp.array(rad, dtype=float)
         weld = wp.array(np.arange(n, dtype=np.int32), dtype=wp.int32)
         tangled = wp.zeros(n, dtype=wp.int32)              # points of an edge through a face, or of that face (ef_untangle)
@@ -1041,18 +1090,23 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False, frames=0, every=
                     contacts.soft_contact_particle, contacts.soft_contact_count, contacts.soft_contact_max, contacts.soft_contact_shape,
                     contacts.soft_contact_body_pos, contacts.soft_contact_body_vel, contacts.soft_contact_normal,
                     model.shape_margin, model.shape_body, s_in.body_q, pull, s_in.particle_qd, friction], outputs=[rhs, hd])
-            if cfg["selfcollide"]:
+            if cloth_on:
                 tangled.zero_()
+                if layered:                                 # the points' front normals: which faces lie in layers (vf_contact)
+                    pnrm.zero_()
+                    wp.launch(gc_.point_normals, dim=len(mtri), inputs=[q, model.tri_indices, tsign], outputs=[pnrm])
                 wp.launch(gc_.ef_untangle, dim=model.edge_count, inputs=[q, model.tri_indices, model.edge_indices, col.broad_phase_ef, weld, radius,
-                                                                       diags, col.stiff_ef, ccount, MAXC, cidx, cw, ca, uvp, comp, reach], outputs=[tangled, rhs, hd])
+                                                                       diags, col.stiff_ef, ccount, MAXC, cidx, cw, ca, uvp, comp, reach, grp, cmode], outputs=[tangled, rhs, hd])
                 wp.launch(gc_.vf_contact, dim=n, inputs=[q, x_prev, model.tri_indices, col.broad_phase_vf, weld, radius, diags, col.stiff_vf,
-                                                       tangled, ccount, MAXC, cidx, cw, ca, uvp, comp, cfric, friction, eps * dt, s_in.particle_qd, dt], outputs=[rhs, hd])
+                                                       tangled, ccount, MAXC, cidx, cw, ca, uvp, comp, cfric, friction, eps * dt, s_in.particle_qd, dt,
+                                                       grp, cmode, lay, tsign, pnrm], outputs=[rhs, hd])
                 wp.launch(gc_.ee_contact, dim=model.edge_count, inputs=[q, x_prev, model.edge_indices, col.broad_phase_ee, weld, radius, diags,
-                                                                      col.stiff_ee, tangled, ccount, MAXC, cidx, cw, ca, uvp, comp, cfric, friction, eps * dt, s_in.particle_qd, dt], outputs=[rhs, hd])
+                                                                      col.stiff_ee, tangled, ccount, MAXC, cidx, cw, ca, uvp, comp, cfric, friction, eps * dt, s_in.particle_qd, dt,
+                                                                      grp, cmode], outputs=[rhs, hd])
 
         def multiply(x):
             hx = mul(x)
-            if cfg["selfcollide"]:
+            if cloth_on:
                 wp.launch(gc_.contact_mul, dim=MAXC, inputs=[x, ccount, MAXC, cidx, cw, ca], outputs=[hx])
             wp.launch(seam_mul, dim=MAXP, inputs=[x, pa, pb, count, SPRING], outputs=[hx])
             wp.launch(extra_mul, dim=MAXP, inputs=[x, pa, pb, count, props], outputs=[hx])
@@ -1067,7 +1121,11 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False, frames=0, every=
 
         s0, s1 = model.state(), model.state()
         control_ = model.control()
-        pipe = newton.CollisionPipeline(model) if shapes else None
+        # The body contacts are found once a frame within the shape's thickness + Skin Offset + this gap.  Newton's 1 cm
+        # lost points that closing seams pulled deeper into the body (layer clones on both sides of the T-shirt's
+        # armholes: 17 points 22 mm inside for good, every one found within reach of the surface was pushed out);
+        # beyond the thickness a contact gives no force (body_contact), so the wider reach only finds them
+        pipe = newton.CollisionPipeline(model, soft_contact_gap=BODY_REACH) if shapes else None
         contacts = pipe.contacts() if shapes else None
         damp = float(np.exp(-max(cfg["airdamping"], 0.0) * DT))   # Air Damping: velocity lost per second, as e^-c
         with wp.ScopedCapture() as cap:                     # one frame = SUB substeps, replayed as a CUDA graph
@@ -1117,6 +1175,13 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False, frames=0, every=
             print("buttons: %d points carry %.2f g of buttons (at most %.3f g a point), %d fastened (gap %s m, thread slack %s m)" % (
                 int((madd > 0).sum()), float(madd.sum() * 1000), float(madd.max(initial=0.0) * 1000), nk,
                 sorted({round(float(x), 4) for x in blinks[:, 12]}) if nk else [], sorted({round(float(x), 4) for x in blinks[:, 13] - blinks[:, 12]}) if nk else []), flush=True)
+        if layered or pstate.any() or np.abs(shrink - 1.0).max(initial=0.0) > 1e-9 or garm.any() or props_used or cfg["avatarthickness"] > 0 or (cloth_on and not cfg["selfcollide"]):
+            print("layers: %d points in layers %s, %d frozen, %d deactivated (no cloth contact), shrinkage weft x %s warp x %s, %d garments, "
+                  "%d contact groups (cloth against cloth %s), avatar collision thickness %.4f m, %d props %s" % (
+                      nv, sorted({int(x) for x in np.unique(lay_np)}), int(((pstate & 2) != 0).sum()), int(((pstate & 1) != 0).sum()),
+                      sorted({round(float(x), 3) for x in np.unique(shrink[:, 0])}), sorted({round(float(x), 3) for x in np.unique(shrink[:, 1])}),
+                      len(np.unique(garm)), ngroups, "all" if cfg["selfcollide"] else ("between groups" if cloth_on else "off"), cfg["avatarthickness"],
+                      len(props_used), ["%s %.4f m %d triangles" % ("on" if a_ else "off", t_, f_) for a_, t_, f_ in props_used]), flush=True)
         if ntc or len(fixed):
             print("trims: %d OBJ trims (%d active, %d frozen), %d footprint points, %d colliding meshes (%d triangles), %d cloth points under "
                   "them, %d spheres against the body, stiffness %s N/m a point, %d points fixed" % (

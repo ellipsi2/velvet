@@ -68,6 +68,7 @@ import garment_fabric as gf
 import garment_trim_state as gts
 import garment_objtrim_state as gos
 import garment_zipper_state as gzs
+import garment_layer
 
 NAME = garment_shape.STATE
 MENU = NAME + "_menu"
@@ -82,7 +83,7 @@ DISPLAY = (("showgarment", "Show Garment"), ("showavatar", "Show Avatar"), ("sho
            ("showsewing", "Show Sewing Lines"), ("showstats", "Show Statistics")) + gts.SHOW3D + gos.SHOW3D + gzs.SHOW3D
 SURFACES = ("solid", "wireframe", "translucent")
 AVATAR = (("avatarshow", "Show Avatar"), ("avatarcollide", "Avatar Collision"), ("avatarground", "Move Avatar to Ground"),
-          ("avatarcenter", "Move Avatar to Center"), ("avatarreset", "Reset Avatar Transform"))
+          ("avatarcenter", "Move Avatar to Center"), ("avatarreset", "Reset Avatar Transform"), ("avatarthick", "Avatar Collision Thickness..."))
 SAME = (("samefabric", "fabric", "Same Fabric"), ("samepdist", "pdist", "Same Particle Distance"), ("samecthick", "cthick", "Same Collision Thickness"))
 EDIT3D = (("copy3d", "Copy (Ctrl+C)"), ("paste3d", "Paste (Ctrl+V)"), ("pastesym3d", "Paste Symmetrically (Ctrl+R)"),
           ("strengthen3d", "Strengthen / Unstrengthen (Ctrl+H)"), ("flipnormal3d", "Flip Normal"), ("bond3d", "Bond"),
@@ -95,7 +96,7 @@ SUPER = {"superover": "over", "superunder": "under", "superside": "side"}
 FOLD_DRAG = 0.5                                        # degrees of Fold Arrangement per pixel dragged up
 TAPE_DRAG = 0.05                                       # Seam Taping: a drag over less of the edge than this tapes all of it
 CLOTH_ITEMS = ("gizmobigger", "gizmosmaller", "gizmoreset", "pinchsym", "simulate", "properties", "sew3d", "editline3d") + tuple(k for k, _, _ in SAME) + tuple(k for k, _ in DISPLAY) \
-    + tuple(k for k, _ in EDIT3D) + tuple(k for k, _, _ in MODES3D)
+    + tuple(k for k, _ in EDIT3D) + tuple(k for k, _, _ in MODES3D) + tuple(k for k, _ in garment_layer.MENU3D)
 HUD = {"title": "Garment Statistics", "icon": ICON, "rows": [{"id": k, "label": label} for k, label in garment_shape.STAT_ROWS]}
 BIGGER, SMALLER, RESET = ("+", "shift+=", "shift++", "plus", "numpad+", "kp+"), ("-", "minus", "numpad-", "kp-"), ("=", "equal")
 
@@ -128,6 +129,9 @@ class State(gts.Trim3D, gos.ObjTrim3D, gzs.Zipper3D):
         d = hou.GeometryDrawable(scene_viewer, hou.drawableGeometryType.Line, state_name + "_sewing", hou.Geometry())
         d.setParams({"color1": hou.Vector4(1.0, 0.35, 0.25, 1.0), "line_width": 1.5})
         self.draw["sewing"] = d                            # Show Sewing Lines: a line between the sewn points
+        d = hou.GeometryDrawable(scene_viewer, hou.drawableGeometryType.Line, state_name + "_sewingoff", hou.Geometry())
+        d.setParams({"color1": hou.Vector4(tuple(garment_layer.INACTIVE_SEAM) + (1.0,)), "line_width": 1.5})
+        self.draw["sewingoff"] = d                         # ... of the inactive seams (Deactivate Sewing Lines): white
         self.ray, self.hud_at, self.hud_on, self.on_avatar = None, 0.0, False, False
         self.mode3d, self.first3d, self.lines3d = None, None, []
         self.tdrag = None                                  # Seam Taping: the edge pressed on (_edge3d) while dragging
@@ -174,6 +178,7 @@ class State(gts.Trim3D, gos.ObjTrim3D, gzs.Zipper3D):
         if S is not None and S.log and S.log[-1][1] != getattr(self, "sew_frame", None) and self._parm("showsewing"):
             self.sew_frame = S.log[-1][1]                  # Show Sewing Lines follows the simulated cloth, a frame at a time
             self.draw["sewing"].setGeometry(_lines(garment_shape.sewing_lines(self.node)))
+            self.draw["sewingoff"].setGeometry(_lines(garment_shape.sewing_lines(self.node, inactive=True)))
         for d in self.draw.values():
             d.draw(handle)
         if S is not None:
@@ -992,6 +997,7 @@ class State(gts.Trim3D, gos.ObjTrim3D, gzs.Zipper3D):
                 if self.hot in parts:
                     shown["gactive"] = _lines([parts[self.hot]])
         shown["sewing"] = _lines(garment_shape.sewing_lines(self.node)) if self._parm("showsewing") else hou.Geometry()
+        shown["sewingoff"] = _lines(garment_shape.sewing_lines(self.node, inactive=True)) if self._parm("showsewing") else hou.Geometry()
         shown["pick3d"] = _lines(self._picked3d()) if self.mode3d is not None else hou.Geometry()
         if self.mode3d == "fold" and not self._simulating():   # Fold Arrangement dragged: the turned side's points (the pinch's drawable)
             self.draw["pinch"].setGeometry(self._fold_preview() if self.fdrag is not None and abs(self.fdrag["angle"]) > 0.1 else hou.Geometry())
@@ -1177,6 +1183,12 @@ class State(gts.Trim3D, gos.ObjTrim3D, gzs.Zipper3D):
             self._say("%s %s" % (dict(DISPLAY)[item], "on" if on else "off"))
             if item == "showstats":
                 self._hud()
+        elif item == "avatarthick":
+            said = garment_layer.avatar_thickness(self.node, hou.ui)
+            if said:
+                self._say("Avatar Collision Thickness", said)
+        elif item in dict(garment_layer.MENU3D):
+            self.layer3d(item)
         elif item in dict(AVATAR):
             try:
                 self._say(dict(AVATAR)[item], garment_shape.avatar_action(self.node, item))
@@ -1211,6 +1223,23 @@ class State(gts.Trim3D, gos.ObjTrim3D, gzs.Zipper3D):
                 "flipnormal3d": self.flip3d, "bond3d": self.bond3d, "bondshape3d": lambda: self.bond3d(shape=True), "symstate3d": self.symstate3d,
                 "smart3d": lambda: self.place3d("side"), "foldarrange3d": self.fold3d, "foldprops3d": lambda: self.fold_props(ui),
                 "applyfabric3d": lambda: self.apply_fabric3d(ui=ui), "applynewfabric3d": lambda: self.apply_fabric3d(new=True)}[item]()
+
+    def layer3d(self, item, ui=None):
+        """An item of the Layer & State menu (garment_layer.menu3d: Layer, Layer Clone, Freeze, Deactivate, Solidify,
+        Shrinkage, Deactivate / Activate Sewing Lines) on the selected panels (or the one under the pointer).
+        -> (short, detail) said, or None."""
+        names = self._panels_here()
+        try:
+            out = garment_layer.menu3d(self.node, names, item, ui=ui or hou.ui)
+        except ValueError as e:
+            a, _, b = str(e).partition("|")
+            self._say(a if b else "Not done", b or a)
+            return None
+        if out is not None:
+            self._say(*out)
+            if item.startswith("layerclone"):
+                self.cache = None
+        return out
 
     def properties(self, ui=None):
         """MD's Property Editor for the selected panels (or the one under the pointer): Fabric, Particle Distance and
@@ -1284,6 +1313,10 @@ def createViewerStateTemplate():
     for item, _, label in MODES3D:
         edit.addToggleItem(item, label, False)
     menu.addMenu(edit)
+    layer = hou.ViewerStateMenu(NAME + "_layer", "Layer & State")
+    for item, label in garment_layer.MENU3D:
+        layer.addActionItem(item, label)
+    menu.addMenu(layer)
     menu.addSeparator()
     menu.addActionItem("properties", "Properties...")
     same = hou.ViewerStateMenu(NAME + "_same", "Select All with Same Property")

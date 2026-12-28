@@ -87,6 +87,10 @@ MARGIN = 0.5                        # a contact's reach: (1 + MARGIN) x its thic
 HOLD = 0.1                          # ... and from (1 + HOLD) x the thickness on for the contacts' Hessian and friction
 DAMPING = 1.0                       # cloth contacts resist the layers' motion toward each other with DAMPING x their stiffness
 PUSH_SPEED = 1.0                    # m/s: the fastest a contact pushes a point out of the body or the ground
+LAYER_COS = 0.8                     # Layer: two panels lie in layers where their fronts are within 37 degrees (overlapping); at
+                                    # a seam or a fold, where they meet at an angle, the contact keeps the side as without layers.
+                                    # At 60 degrees two T-shirts (tests/test_layers_state.py multi) crept on, 0.3 mm per 500 frames
+                                    # (with the edges' contacts also pushed along the layers; at 37 one run rested)
 VIN = 0.01                          # m/s: a point moving into the body this fast or faster is pushed out with the whole depth
 STRIBECK = 0.01                     # m/s: the slip speed at which friction has gone most of the way from static to kinetic
 FRICTION_CAP = 1.0e5                # N/m: the stiffest the cloth-against-cloth friction damper gets
@@ -260,11 +264,48 @@ def _slip_friction(ru: wp.vec3, rv: wp.vec3, nn: wp.vec3, limit: float, eps_dt: 
 
 
 @wp.func
+def _grouped(i: int, j: int, grp: wp.array(dtype=wp.int32), mode: int):
+    # points i and j may touch: neither is of a deactivated panel (group -1: other cloth passes through it), and with
+    # Cloth Against Cloth off (mode 1) only points of different groups (another layer, a frozen panel, another
+    # garment) collide
+    if grp[i] < 0 or grp[j] < 0:
+        return False
+    if mode == 1 and grp[i] == grp[j]:
+        return False
+    return True
+
+
+@wp.func
+def _layered(i: int, j: int, lay: wp.array(dtype=wp.int32), pn: wp.array(dtype=wp.vec3)):
+    # points i and j are of different layers lying over each other: their front normals within 60 degrees
+    if lay[i] == lay[j]:
+        return False
+    a = pn[i]
+    b = pn[j]
+    la = wp.length(a)
+    lb = wp.length(b)
+    if la < 1.0e-20 or lb < 1.0e-20:
+        return False
+    return wp.dot(a, b) > LAYER_COS * la * lb
+
+
+@wp.func
+def _pair_k(stiff: float, x: float, y: float):
+    # the contact stiffness of two sides with diagonals x and y: in series; a frozen side (diagonal 0: it does not
+    # move) leaves the other's, as two equal sides would give (with the series form a frozen layer took no contact)
+    if x > 0.0 and y > 0.0:
+        return stiff * x * y / (x + y)
+    return stiff * (x + y) * 0.5
+
+
+@wp.func
 def _vf_usable(v: int, a: int, b: int, c: int, q: wp.array(dtype=wp.vec3), weld: wp.array(dtype=wp.int32),
                tangled: wp.array(dtype=wp.int32), rad: wp.array(dtype=float), uvp: wp.array(dtype=wp.vec3),
-               comp: wp.array(dtype=wp.int32)):
+               comp: wp.array(dtype=wp.int32), grp: wp.array(dtype=wp.int32), mode: int):
     # a vertex-face pair that can be a contact: not a corner of the face in the welded garment, not both in a tangle
     # (ef_untangle alone moves it apart), a face with an area, and not as close in the flat pattern (the cloth itself)
+    if not _grouped(v, a, grp, mode):
+        return False
     wv = weld[v]
     if weld[a] == wv or weld[b] == wv or weld[c] == wv:
         return False
@@ -285,7 +326,8 @@ def vf_contact(q: wp.array(dtype=wp.vec3), q_prev: wp.array(dtype=wp.vec3), tri:
                tangled: wp.array(dtype=wp.int32), cnt: wp.array(dtype=wp.int32), cmax: int, cidx: wp.array2d(dtype=wp.int32),
                cw: wp.array2d(dtype=float), ca: wp.array(dtype=wp.mat33), uvp: wp.array(dtype=wp.vec3), comp: wp.array(dtype=wp.int32),
                fric: wp.array(dtype=float), on: wp.array(dtype=float), eps_dt: float, qd: wp.array(dtype=wp.vec3), dt: float,
-               rhs: wp.array(dtype=wp.vec3), hd: wp.array(dtype=wp.mat33)):
+               grp: wp.array(dtype=wp.int32), mode: int, lay: wp.array(dtype=wp.int32), tsign: wp.array(dtype=float),
+               pn: wp.array(dtype=wp.vec3), rhs: wp.array(dtype=wp.vec3), hd: wp.array(dtype=wp.mat33)):
     v = wp.tid()
     x = q[v]
     wv = weld[v]
@@ -300,7 +342,7 @@ def vf_contact(q: wp.array(dtype=wp.vec3), q_prev: wp.array(dtype=wp.vec3), tri:
         a = tri[f, 0]
         b = tri[f, 1]
         c = tri[f, 2]
-        if over == 0 and _vf_usable(v, a, b, c, q, weld, tangled, rad, uvp, comp):
+        if over == 0 and _vf_usable(v, a, b, c, q, weld, tangled, rad, uvp, comp, grp, mode):
             cp, w, feature = triangle_closest_point(q[a], q[b], q[c], x)
             th = rad[v] + w[0] * rad[a] + w[1] * rad[b] + w[2] * rad[c]
             if w[0] > 0.0 and w[1] > 0.0 and w[2] > 0.0 and wp.length(x - cp) < th * (1.0 + MARGIN):
@@ -310,7 +352,7 @@ def vf_contact(q: wp.array(dtype=wp.vec3), q_prev: wp.array(dtype=wp.vec3), tri:
         a = tri[f, 0]
         b = tri[f, 1]
         c = tri[f, 2]
-        if not _vf_usable(v, a, b, c, q, weld, tangled, rad, uvp, comp):
+        if not _vf_usable(v, a, b, c, q, weld, tangled, rad, uvp, comp, grp, mode):
             continue
         n = _tri_normal(q[a], q[b], q[c])
         cp, w, feature = triangle_closest_point(q[a], q[b], q[c], x)   # Newton's: the face, one of its edges or corners
@@ -323,7 +365,14 @@ def vf_contact(q: wp.array(dtype=wp.vec3), q_prev: wp.array(dtype=wp.vec3), tri:
             continue
         pvec = q_prev[v] - (w[0] * q_prev[a] + w[1] * q_prev[b] + w[2] * q_prev[c])
         nn = wp.vec3(0.0)
-        if inside:                                          # over the face: pushed out to the side it was on before
+        if inside and _layered(v, a, lay, pn):
+            # Layer (MD's Use Layer): over a face of another layer lying over it the vertex goes to the outer side (the
+            # front, the pattern's ccw normal times tsign) of a lower layer and to the inner side of a higher one,
+            # whichever side it is on now: a layer that started inside the one below it is pushed through to its outside
+            nn = n * tsign[f]
+            if lay[v] < lay[a]:
+                nn = -nn
+        elif inside:                                        # over the face: pushed out to the side it was on before
             d = wp.dot(dvec, n)
             dp = wp.dot(pvec, n)
             side = wp.sign(dp) if wp.abs(dp) > 1.0e-9 else (wp.sign(d) if wp.abs(d) > 1.0e-9 else 1.0)
@@ -340,7 +389,9 @@ def vf_contact(q: wp.array(dtype=wp.vec3), q_prev: wp.array(dtype=wp.vec3), tri:
         depth = wp.max(depth, 0.0)
         fs = (diag[a] + diag[b] + diag[c]) / 3.0
         vs = diag[v]
-        k = stiff * vs * fs / (vs + fs)
+        k = _pair_k(stiff, vs, fs)
+        if k <= 0.0:
+            continue                                        # both sides frozen
         force = nn * (k * depth)
         A = k * wp.outer(nn, nn)
         un = wp.dot((x - q_prev[v]) - (w[0] * (q[a] - q_prev[a]) + w[1] * (q[b] - q_prev[b]) + w[2] * (q[c] - q_prev[c])), nn)
@@ -371,6 +422,7 @@ def ee_contact(q: wp.array(dtype=wp.vec3), q_prev: wp.array(dtype=wp.vec3), edge
                tangled: wp.array(dtype=wp.int32), cnt: wp.array(dtype=wp.int32), cmax: int, cidx: wp.array2d(dtype=wp.int32), cw: wp.array2d(dtype=float),
                ca: wp.array(dtype=wp.mat33), uvp: wp.array(dtype=wp.vec3), comp: wp.array(dtype=wp.int32),
                fric: wp.array(dtype=float), on: wp.array(dtype=float), eps_dt: float, qd: wp.array(dtype=wp.vec3), dt: float,
+               grp: wp.array(dtype=wp.int32), mode: int,
                rhs: wp.array(dtype=wp.vec3), hd: wp.array(dtype=wp.mat33)):
     e = wp.tid()
     a0 = edges[e, 2]
@@ -392,6 +444,8 @@ def ee_contact(q: wp.array(dtype=wp.vec3), q_prev: wp.array(dtype=wp.vec3), edge
         if wb0 == wa0 or wb0 == wa1 or wb1 == wa0 or wb1 == wa1:
             continue                                        # edges that share a point of the welded garment
         if (tangled[a0] != 0 or tangled[a1] != 0) and (tangled[b0] != 0 or tangled[b1] != 0):
+            continue
+        if not _grouped(a0, b0, grp, mode):
             continue
         x2 = q[b0]
         x3 = q[b1]
@@ -416,6 +470,9 @@ def ee_contact(q: wp.array(dtype=wp.vec3), q_prev: wp.array(dtype=wp.vec3), edge
             continue                                        # as close in the flat pattern: the cloth itself
         pvec = wp.lerp(q_prev[a0], q_prev[a1], s) - wp.lerp(q_prev[b0], q_prev[b1], t)
         nn = wp.vec3(0.0)
+        # (Layer: no direction between edges.  Edges of two layers lying over each other cross everywhere in
+        # projection; pushed along the lower's normals the pairs at two T-shirts' necklines never came to rest, and the
+        # faces' contacts (vf_contact) already put the layers in order)
         if wp.dot(pvec, dvec) < 0.0 and wp.length(pvec) > 1.0e-9:
             nn = wp.normalize(pvec)                         # they crossed in this substep: back to the side they came from
         elif dist > 1.0e-9:
@@ -427,7 +484,9 @@ def ee_contact(q: wp.array(dtype=wp.vec3), q_prev: wp.array(dtype=wp.vec3), edge
             continue
         depth = wp.max(depth, 0.0)
         k1 = (diag[b0] + diag[b1]) / 2.0
-        k = stiff * k0 * k1 / (k0 + k1)
+        k = _pair_k(stiff, k0, k1)
+        if k <= 0.0:
+            continue
         force = nn * (k * depth)
         A = k * wp.outer(nn, nn)
         un = wp.dot(wp.lerp(x0 - q_prev[a0], x1 - q_prev[a1], s) - wp.lerp(x2 - q_prev[b0], x3 - q_prev[b1], t), nn)
@@ -472,6 +531,7 @@ def ef_untangle(q: wp.array(dtype=wp.vec3), tri: wp.array2d(dtype=int), edges: w
                 weld: wp.array(dtype=wp.int32), rad: wp.array(dtype=float), diag: wp.array(dtype=float), stiff: float,
                 cnt: wp.array(dtype=wp.int32), cmax: int, cidx: wp.array2d(dtype=wp.int32), cw: wp.array2d(dtype=float),
                 ca: wp.array(dtype=wp.mat33), uvp: wp.array(dtype=wp.vec3), comp: wp.array(dtype=wp.int32), reach: wp.array(dtype=float),
+                grp: wp.array(dtype=wp.int32), mode: int,
                 tangled: wp.array(dtype=wp.int32), rhs: wp.array(dtype=wp.vec3), hd: wp.array(dtype=wp.mat33)):
     # Newton's solve_untangling_kernel (an edge through a face is pushed out along the gradient of the intersection
     # contour) with faces that share a point of the welded garment with the edge skipped and per point thickness
@@ -506,6 +566,8 @@ def ef_untangle(q: wp.array(dtype=wp.vec3), tri: wp.array2d(dtype=int), edges: w
         w1 = weld[c1]
         w2 = weld[c2]
         if w0 == wa or w0 == wb or w1 == wa or w1 == wb or w2 == wa or w2 == wb:
+            continue
+        if not _grouped(a, c0, grp, mode):
             continue
         if _near(a, c0, uvp, comp, reach) or _near(a, c1, uvp, comp, reach) or _near(a, c2, uvp, comp, reach) or _near(b, c0, uvp, comp, reach) or _near(b, c1, uvp, comp, reach) or _near(b, c2, uvp, comp, reach):
             continue                                        # one edge apart in the pattern: a fold, the bending's to keep open
@@ -543,7 +605,9 @@ def ef_untangle(q: wp.array(dtype=wp.vec3), tri: wp.array2d(dtype=int), edges: w
             continue
         G = wp.normalize(G)
         k1 = (diag[c0] + diag[c1] + diag[c2]) / 3.0
-        k = stiff * k0 * k1 / (k0 + k1)
+        k = _pair_k(stiff, k0, k1)
+        if k <= 0.0:
+            continue
         # Newton pushes with k * 2 thickness as long as the edge goes through the face and with nothing once it is out: in
         # a fold that force switched on and off every few frames and the cloth never came to rest (zj_self_jitter.out).
         # Here it grows from 0 with how far the edge is through (the nearer end's distance from the face's plane) and
@@ -592,6 +656,20 @@ def contact_mul(x: wp.array(dtype=wp.vec3), cnt: wp.array(dtype=wp.int32), cmax:
                 if j != i:
                     y = y + (A * x[cidx[c, j]]) * cw[c, j]
             wp.atomic_add(hx, cidx[c, i], y * cw[c, i])
+
+
+@wp.kernel
+def point_normals(q: wp.array(dtype=wp.vec3), tri: wp.array2d(dtype=int), tsign: wp.array(dtype=float), pn: wp.array(dtype=wp.vec3)):
+    # Layer: each point's front normal (the outer side of its panel), the area-weighted sum of its triangles'; ee_contact
+    # normalizes it (zeroed before)
+    f = wp.tid()
+    a = tri[f, 0]
+    b = tri[f, 1]
+    c = tri[f, 2]
+    n = wp.cross(q[b] - q[a], q[c] - q[a]) * tsign[f]
+    wp.atomic_add(pn, a, n)
+    wp.atomic_add(pn, b, n)
+    wp.atomic_add(pn, c, n)
 
 
 @wp.kernel
