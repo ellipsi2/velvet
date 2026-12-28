@@ -74,6 +74,7 @@ def cook(py):
     S = session(asset)
     settings = solver_settings(asset)
     if S is None:
+        _fold_normals(geo)
         kept = asset.parm("shape_kept").evalAsGeometry()
         if kept is None:
             raise hou.NodeWarning("Not simulated yet: press Simulate.")
@@ -99,6 +100,16 @@ def cook(py):
     if len(S.P) == n:
         geo.setPointFloatAttribValuesFromString("P", S.P.tobytes(), hou.numericData.Float32)
         S.cooks += 1
+    _fold_normals(geo)
+
+
+def _fold_normals(geo):
+    """Fold Rendering sharp of internal lines: the garment's normals split along them (garment_fabric)."""
+    import garment_fabric
+    try:
+        garment_fabric.apply_fold_normals(geo)
+    except (hou.Error, ValueError, IndexError):
+        pass
 
 
 def last(py):
@@ -171,28 +182,51 @@ def _gather(geo, body, node):
         thick = np.where(own > 0.0, own, thick).astype(np.float32)
     tri_fabric = point_fabric[tris[:, 0]] if len(tris) else np.zeros(0, dtype=np.int32)
     raw = np.array(geo.attribValue("seamprops"), dtype=np.float32).reshape(-1, 10) if geo.findGlobalAttrib("seamprops") is not None else np.zeros((0, 10), dtype=np.float32)
-    props = _seam_props(uv, tris, pairs, seam_of, lines, raw, thick)
-    return {"P": P.copy(), "tris": tris, "uv": uv.copy(), "bodyP": bodyP, "bodytris": bodytris, "pairs": pairs, "seam_props": props,
+    patch = np.array(geo.pointStringAttribValues("patch"))
+    # Strengthen, Bond, Seam Taping, Grainline, Fold Pattern of internal lines and Flip Normal (Garment Pattern:
+    # garment_fabric), as the solver's per-triangle multipliers, fold hinges and grain (garment_link's comment)
+    import garment_fabric
+    extra = garment_fabric.extra_of_geo(geo)
+    rf = garment_fabric.reinforce(uv, tris, patch, extra) if extra else None
+    reinf = garment_fabric.solver_arrays(rf) if rf is not None else {}
+    props = _seam_props(uv, tris, pairs, seam_of, lines, raw, thick, None if rf is None else rf["flip"])
+    # Press (garment_place.press): a pressed Turned seam is also ironed flat, the triangles of its panels within
+    # garment_link.PRESS_WIDTH of its points (pattern distance) bend PRESS_BEND times as stiffly (an edge takes the
+    # larger of its two triangles'), so the layers beside the fold stay flat
+    pressed = [i for i in lines if i < len(raw) and raw[i][1] > 0 and raw[i][9] > 0]
+    if pressed and len(tris):
+        cen = uv[tris].mean(axis=1)
+        tri_panel = patch[tris[:, 0]]
+        near = np.zeros(len(tris), dtype=bool)
+        for p in np.unique(np.concatenate([np.r_[lines[i][0], lines[i][1]] for i in pressed])):
+            near |= (tri_panel == patch[p]) & (np.linalg.norm(cen - uv[p], axis=1) < garment_link.PRESS_WIDTH)
+        ts = np.array(reinf["tri_scale"], dtype=np.float32) if "tri_scale" in reinf else np.ones((len(tris), 4), dtype=np.float32)
+        ts[near, 3] *= garment_link.PRESS_BEND
+        reinf["tri_scale"] = ts
+    rkey = zlib.crc32(b"".join(np.ascontiguousarray(reinf[k]).tobytes() for k in sorted(reinf)))
+    return dict({"P": P.copy(), "tris": tris, "uv": uv.copy(), "bodyP": bodyP, "bodytris": bodytris, "pairs": pairs, "seam_props": props,
             "seam_table": raw, "seam_lines": lines,
-            "patch": np.array(geo.pointStringAttribValues("patch")), "thickness": thick,
+            "patch": patch, "thickness": thick,
             "fabrics": fabrics, "fabric_table": table, "point_fabric": point_fabric, "tri_fabric": tri_fabric.astype(np.int32), "unknown_fabrics": unknown,
             "seam_of": np.array(seam_of, dtype=np.int32), "settings": settings, "seamkey": zlib.crc32(pairs.tobytes()) ^ zlib.crc32(props.tobytes()),
-            "key": "%d %08x %08x %d %08x %08x %08x %08x %s" % (len(P), zlib.crc32(uv.tobytes()), zlib.crc32(tris.tobytes()), len(bodyP), zlib.crc32(bodyP.tobytes()),
-                                                              zlib.crc32(thick.tobytes()), zlib.crc32(table.tobytes()), zlib.crc32(point_fabric.tobytes()),
-                                                              sorted(settings.items()))}
+            "key": "%d %08x %08x %d %08x %08x %08x %08x %08x %s" % (len(P), zlib.crc32(uv.tobytes()), zlib.crc32(tris.tobytes()), len(bodyP), zlib.crc32(bodyP.tobytes()),
+                                                                   zlib.crc32(thick.tobytes()), zlib.crc32(table.tobytes()), zlib.crc32(point_fabric.tobytes()), rkey,
+                                                                   sorted(settings.items()))}, **reinf)
 
 
 # Seamline Property (Garment Sew: Turned, Fold Angle / Strength, Tension, Sublayer) as the solver's pair properties
-SEAM_ROW = ("entry", "turned", "foldangle", "foldstrength", "tensiontype", "tension", "ratio", "sublayer", "hidden", "spare")
+SEAM_ROW = ("entry", "turned", "foldangle", "foldstrength", "tensiontype", "tension", "ratio", "sublayer", "hidden", "pressed")
 
 
-def _seam_props(uv, tris, pairs, seam_of, lines, raw, thick):
+def _seam_props(uv, tris, pairs, seam_of, lines, raw, thick, flip=None):
     """(K, garment_link.NPROP) properties of the seam pairs (garment_link.PROPS).  For each pair's two points: the
     triangle on the seam segment to the next point of that side, counter-clockwise in pattern space (its normal is the
     front of the pattern; its point off the seam is the wing the fold turns), the next and previous point along the
     seam; the fold stiffness and target bend of the seam's Fold Angle (Turned: 360 at garment_link.TURNED_K), the
     tension springs' rest lengths (pattern distance to the next point, of the longer side for Ease, the shorter for
-    Stretch, times Ratio) and the sublayer offset (two collision thicknesses)."""
+    Stretch, times Ratio) and the sublayer offset (two collision thicknesses).  flip (N,) bool: the point's panel has
+    Flip Normal, its front is the other side (the triangle's points taken clockwise).  Pressed (the row's last
+    number, garment_place.press): Turned at garment_link.PRESS_K times its fold spring (and ironed flat: _gather)."""
     import garment_link as gl
     out = gl.no_props(len(pairs))
     if not len(pairs) or not len(raw):
@@ -221,6 +255,8 @@ def _seam_props(uv, tris, pairs, seam_of, lines, raw, thick):
             area = (uv2[u][0] - uv2[p][0]) * (uv2[v][1] - uv2[p][1]) - (uv2[v][0] - uv2[p][0]) * (uv2[u][1] - uv2[p][1])
             if area < 0:
                 u, v = v, u
+            if flip is not None and flip[p]:
+                u, v = v, u
             return u, v, w, nxt, prv
         return -1, -1, -1, nxt, prv
 
@@ -240,7 +276,7 @@ def _seam_props(uv, tris, pairs, seam_of, lines, raw, thick):
             if r is not None:
                 turned, angle, strength = int(r[1]), float(r[2]), float(r[3])
                 if turned:
-                    angle, strength = 360.0, gl.TURNED_K
+                    angle, strength = 360.0, gl.TURNED_K * (gl.PRESS_K if len(r) > 9 and r[9] > 0 else 1.0)
                 if strength > 0 and ua >= 0 and ib >= 0:
                     o[col["fk"]] = strength
                     o[col["fbend"]] = np.radians(180.0 - angle)
@@ -262,6 +298,9 @@ def write_model(path, info):
     if "fabric_table" in info:                             # Fabric List (garment_link.DEFAULT_FABRIC's comment)
         extra = {"fabric_table": info["fabric_table"], "tri_fabric": info["tri_fabric"], "point_fabric": info["point_fabric"],
                  "fabric_names": np.array([f["name"] for f in info["fabrics"]])}
+    for k in ("point_grain", "tri_scale", "tri_density", "hinges"):   # reinforcement (garment_fabric.reinforce; garment_link's comment)
+        if info.get(k) is not None and len(info[k]):
+            extra[k] = info[k]
     np.savez(path, vertices=info["P"], indices=info["tris"], panel_verts=info["uv"], panel_indices=info["tris"],
              body_vertices=info["bodyP"], body_indices=info["bodytris"], thickness_points=info["thickness"], **extra, **info["settings"])
 
@@ -269,7 +308,8 @@ def write_model(path, info):
 # ---- Fabric List (MD: Fabric List Window): Default_Fabric (the Default Fabric folder) and the fabrics of the Fabric
 # List multiparm; a panel names its fabric in Garment Pattern
 FABRIC_PARMS = {"name": "fname%d", "density": "fdensity%d", "stretchweft": "fstretchweft%d", "stretchwarp": "fstretchwarp%d", "shear": "fshear%d",
-                "bendweft": "fbendweft%d", "bendwarp": "fbendwarp%d", "fabricfriction": "ffriction%d", "thickness": "fthickness%d"}
+                "bendweft": "fbendweft%d", "bendwarp": "fbendwarp%d", "fabricfriction": "ffriction%d", "thickness": "fthickness%d",
+                "bucklingratio": "fbucklingratio%d", "bucklingstiffness": "fbucklingstiffness%d"}
 
 
 def fabric_list(node):
@@ -358,6 +398,8 @@ def reset_fabric(node):
     with hou.undos.group("Reset Default Fabric"):
         for k in garment_link.FABRIC:
             node.parm(k).revertToDefaults()
+        import garment_fabric
+        garment_fabric.sync_detail(node)
 
 
 def _sew(S, info):

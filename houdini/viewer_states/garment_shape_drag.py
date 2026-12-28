@@ -32,7 +32,19 @@ are found through the cloth's pattern positions, so the seam is Garment Sew's li
 windows; the notch end is the end of the edge nearer the click).  Esc forgets the first edge.
 3D Edit Line (the menu): click near an internal line or baseline on the garment to pick it (Shift: more); right mouse
 button > Trace as an Internal Shape / Internal Lines, Convert to Internal Shape / to Hole make the same edits as the
-pattern tool's (garment_internal)."""
+pattern tool's (garment_internal).
+3D garment editing (right mouse button > Edit 3D; garment_place, garment_fabric), on the selected panels or the one
+under the pointer: Ctrl+C / Ctrl+V / Ctrl+R copy, paste (Garment Sim's Paste Offset away) and paste symmetrically (in
+the avatar's plane of symmetry), the copies numbered and arranged where their 3D shape goes; Ctrl+H Strengthen /
+Unstrengthen; the arrow keys move the selected panels (Left / Right X, Up / Down Y, Ctrl+Up / Down Z, Shift ten
+times Arrow Key Step), in the running simulation too; Flip Normal; Bond (the whole panel, or the closed internal shape
+picked with 3D Edit Line); Symmetrical 3D State (the symmetric partner takes the panel's 3D shape mirrored); Smart
+Arrangement and Superimpose Over / Under / Side (the panel placed at its seam to the panel it is sewn to: carrying on
+its surface, or laid on it Superimpose Offset outside / inside); Apply Fabric / Apply New Fabric.  Modes: Seam Taping
+(click an edge or internal line: a tape of Garment Sim's Taping settings), Press (click a sewn edge: its seam Turned and
+pressed flat), Fold Arrangement (click an internal line, then press and drag up / down: its smaller side turns about
+the line, the symmetric partner's too, and the line's Fold Angle becomes the fold; the menu's Fold Arrangement turns it
+by Fold Arrangement Angle; Fold Properties... sets Fold Angle, Strength and Rendering)."""
 import time
 
 import numpy as np
@@ -41,6 +53,8 @@ import garment_gizmo as gz
 import garment_link, garment_shape
 import garment_pattern as gp
 import garment_internal as gi
+import garment_place as gpl
+import garment_fabric as gf
 
 NAME = garment_shape.STATE
 MENU = NAME + "_menu"
@@ -57,7 +71,18 @@ SURFACES = ("solid", "wireframe", "translucent")
 AVATAR = (("avatarshow", "Show Avatar"), ("avatarcollide", "Avatar Collision"), ("avatarground", "Move Avatar to Ground"),
           ("avatarcenter", "Move Avatar to Center"), ("avatarreset", "Reset Avatar Transform"))
 SAME = (("samefabric", "fabric", "Same Fabric"), ("samepdist", "pdist", "Same Particle Distance"), ("samecthick", "cthick", "Same Collision Thickness"))
-CLOTH_ITEMS = ("gizmobigger", "gizmosmaller", "gizmoreset", "pinchsym", "simulate", "properties", "sew3d", "editline3d") + tuple(k for k, _, _ in SAME) + tuple(k for k, _ in DISPLAY)
+EDIT3D = (("copy3d", "Copy (Ctrl+C)"), ("paste3d", "Paste (Ctrl+V)"), ("pastesym3d", "Paste Symmetrically (Ctrl+R)"),
+          ("strengthen3d", "Strengthen / Unstrengthen (Ctrl+H)"), ("flipnormal3d", "Flip Normal"), ("bond3d", "Bond"),
+          ("bondshape3d", "Bond Picked Internal Shape"), ("symstate3d", "Symmetrical 3D State"), ("smart3d", "Smart Arrangement"),
+          ("superover", "Superimpose Over"), ("superunder", "Superimpose Under"), ("superside", "Superimpose Side"),
+          ("foldarrange3d", "Fold Arrangement (Picked Line)"), ("foldprops3d", "Fold Properties..."),
+          ("applyfabric3d", "Apply Fabric..."), ("applynewfabric3d", "Apply New Fabric"))
+MODES3D = (("tape3d", "tape", "Seam Taping"), ("press3d", "press", "Press"), ("fold3d", "fold", "Fold Arrangement (Drag)"))
+SUPER = {"superover": "over", "superunder": "under", "superside": "side"}
+FOLD_DRAG = 0.5                                        # degrees of Fold Arrangement per pixel dragged up
+TAPE_DRAG = 0.05                                       # Seam Taping: a drag over less of the edge than this tapes all of it
+CLOTH_ITEMS = ("gizmobigger", "gizmosmaller", "gizmoreset", "pinchsym", "simulate", "properties", "sew3d", "editline3d") + tuple(k for k, _, _ in SAME) + tuple(k for k, _ in DISPLAY) \
+    + tuple(k for k, _ in EDIT3D) + tuple(k for k, _, _ in MODES3D)
 HUD = {"title": "Garment Statistics", "icon": ICON, "rows": [{"id": k, "label": label} for k, label in garment_shape.STAT_ROWS]}
 BIGGER, SMALLER, RESET = ("+", "shift+=", "shift++", "plus", "numpad+", "kp+"), ("-", "minus", "numpad-", "kp-"), ("=", "equal")
 
@@ -88,7 +113,9 @@ class State(object):
         d.setParams({"color1": hou.Vector4(1.0, 0.35, 0.25, 1.0), "line_width": 1.5})
         self.draw["sewing"] = d                            # Show Sewing Lines: a line between the sewn points
         self.ray, self.hud_at, self.hud_on, self.on_avatar = None, 0.0, False, False
-        self.mode3d, self.first3d, self.lines3d = None, None, []   # "sew" (3D Segment Sewing) / "line" (3D Edit Line), first edge, picked lines
+        self.mode3d, self.first3d, self.lines3d = None, None, []
+        self.tdrag = None                                  # Seam Taping: the edge pressed on (_edge3d) while dragging
+        self.fdrag = None                                  # Fold Arrangement being dragged: {"sid", "y0", "angle", "pivot"}   # "sew" (3D Segment Sewing) / "line" (3D Edit Line), first edge, picked lines
         self.m3d = None                                    # M:N 3D Segment Sewing being made (Shift): {"sides": [[stretches], [..]], "side"}
 
     def _say(self, short, detail=None):
@@ -272,10 +299,15 @@ class State(object):
     def set_mode3d(self, mode):
         self.mode3d = mode if mode != self.mode3d else None
         self.first3d, self.lines3d, self.m3d = None, [], None
-        self._say({"sew": "3D Segment Sewing", "line": "3D Edit Line", None: "Select/Move"}[self.mode3d],
+        self.fdrag = self.tdrag = None
+        self._say({"sew": "3D Segment Sewing", "line": "3D Edit Line", "tape": "Seam Taping", "press": "Press", "fold": "Fold Arrangement",
+                   None: "Select/Move"}[self.mode3d],
                   {"sew": "the sewable edges are drawn bold: click near one, then near the edge to sew it to (Shift: several, M:N; "
                           "letting Shift go or Enter ends a side; Esc: forget them)",
                    "line": "click near an internal line or baseline (Shift: more), then right mouse button: Trace / Convert",
+                   "tape": "click near an edge or an internal line: it is taped (Garment Sim's Taping settings)",
+                   "press": "click near a sewn edge: its seam is Turned and pressed flat",
+                   "fold": "click near an internal line, then press and drag up / down: its side folds about the line",
                    None: "Select/Move"}[self.mode3d])
         self._update()
 
@@ -299,6 +331,19 @@ class State(object):
 
     def _mode3d_event(self, ev, reason):
         R_ = hou.uiEventReason
+        if self.mode3d == "fold" and self.fdrag is not None and reason in (R_.Active, R_.Changed):
+            self.fold_drag(self._mouse(ev, self.fdrag["pivot"])[1] - self.fdrag["y0"], commit=reason == R_.Changed)
+            return True
+        if self.mode3d == "tape" and reason in (R_.Start, R_.Active, R_.Changed, R_.Picked):
+            # Seam Taping: a click tapes the whole edge or line, a drag along it the stretch dragged over
+            origin, direction = ev.ray()
+            if reason == R_.Start:
+                self.tdrag = self._edge3d(origin, direction)
+                return True
+            if reason == R_.Active:
+                return True
+            start, self.tdrag = self.tdrag, None
+            return self.click_tape3d(origin, direction, start if reason == R_.Changed else None)
         if reason not in (R_.Start, R_.Picked):
             return reason != R_.Located
         now = time.monotonic()
@@ -308,6 +353,16 @@ class State(object):
         origin, direction = ev.ray()
         if self.mode3d == "sew":
             return self.click_sew3d(origin, direction, self._shift(ev))
+        if self.mode3d == "press":
+            return self.click_press3d(origin, direction)
+        if self.mode3d == "fold":
+            if reason == R_.Start and self.lines3d:         # press with a line picked: drag the fold
+                line = self._line3d(self.lines3d[0])
+                if line is not None and len(line):
+                    pivot = np.asarray(line, dtype=float).mean(axis=0)
+                    self.fdrag = {"sid": self.lines3d[0], "y0": self._mouse(ev, pivot)[1], "angle": 0.0, "pivot": pivot}
+                    return True
+            return self.click_line3d(origin, direction, False, open_only=True)
         return self.click_line3d(origin, direction, self._shift(ev))
 
     def click_sew3d(self, origin, direction, shift=False):
@@ -363,6 +418,8 @@ class State(object):
         self.first3d = None
         self._say("Sewn", "seam %d: %s edge %d <-> %s edge %d (also in the pattern window).  Space: simulate" % (
             made[0], geo.prim(a[0]).attribValue("panel"), geo.prim(a[0]).attribValue("edge"), prim.attribValue("panel"), prim.attribValue("edge")))
+        if self.node.parm("smartarrange") is not None and self._parm("smartarrange"):   # Smart Arrangement: the panel sewn second goes to the seam
+            self._run("Smart Arrangement", gpl.place_at_seam, self.node, prim.attribValue("panel"), "side")
         self._update()
         return made[0]
 
@@ -417,9 +474,9 @@ class State(object):
                 polys.append(line)
         return polys
 
-    def click_line3d(self, origin, direction, shift=False):
-        """A click of 3D Edit Line: the internal line or baseline of the hit panel nearest the hit (in pattern space).
-        -> its shape id or None."""
+    def click_line3d(self, origin, direction, shift=False, open_only=False):
+        """A click of 3D Edit Line (and Fold Arrangement: open lines only): the internal line or baseline of the hit
+        panel nearest the hit (in pattern space).  -> its shape id or None."""
         hit = garment_shape.pattern_at(self.node, origin, direction)
         pat = garment_shape.pattern_of(self.node)
         if hit is None or pat is None:
@@ -429,6 +486,8 @@ class State(object):
         panel = next((p for p in panels if p["name"] == hit[0]), None)
         best = None
         for s in (panel or {}).get("internals") or ():
+            if open_only and (s.get("closed") or s.get("baseline")):
+                continue
             line = gi.shape_samples(s)
             for a, b in zip(line, line[1:]):
                 d = gp._seg_near(hit[1], a, b)[0]
@@ -439,7 +498,10 @@ class State(object):
             return None
         sid = best[1]
         self.lines3d = (self.lines3d + [sid] if sid not in self.lines3d else [x for x in self.lines3d if x != sid]) if shift else [sid]
-        self._say("%d lines picked" % len(self.lines3d), "right mouse button: Trace as an Internal Shape / Lines, Convert to Internal Shape / Hole")
+        if self.mode3d == "fold":
+            self._say("Line picked", "press and drag up / down to fold at the line (right mouse button: Fold Arrangement, Fold Properties...)")
+        else:
+            self._say("%d lines picked" % len(self.lines3d), "right mouse button: Trace as an Internal Shape / Lines, Convert to Internal Shape / Hole, Bond Picked Internal Shape")
         self._update()
         return sid
 
@@ -459,6 +521,242 @@ class State(object):
         self.lines3d = []
         self._update()
         return out
+
+    # ---- 3D garment editing (garment_place, garment_fabric)
+    def _line3d(self, sid):
+        pat = garment_shape.pattern_of(self.node)
+        if pat is None:
+            return None
+        panel, s = gp.ishape(gp.load(pat)[0], sid)
+        return None if s is None else garment_shape.pattern_to_3d(self.node, panel["name"], gi.shape_samples(s))
+
+    def _run(self, short, fn, *args, **kwargs):
+        """fn(*args) with its ValueError ("short|detail") said; -> its result or None."""
+        try:
+            return fn(*args, **kwargs)
+        except ValueError as e:
+            a, _, b = str(e).partition("|")
+            self._say(a if b else "Not done: " + short, b or a)
+            return None
+
+    def _edge3d(self, origin, direction):
+        """(panel, edge id, internal shape id or None, fraction) of the edge or internal line near the click, or None."""
+        e = self._edge_at(origin, direction)
+        if e is None or e[2] > EDGE_PICK:
+            return None
+        prim, t, _ = e
+        geo = prim.geometry()
+        sid = prim.attribValue("shape") if geo.findPrimAttrib("internal") is not None and prim.attribValue("internal") else None
+        return prim.attribValue("panel"), prim.attribValue("edgeid"), sid, t
+
+    def click_tape3d(self, origin, direction, start=None):
+        """Seam Taping: the edge (or internal line) near the click taped with Garment Sim's Taping settings; start: the
+        _edge3d of the press of a drag, which tapes the stretch from there to here when both are on the same edge or
+        line (TAPE_DRAG of it or more; else the whole).  -> the tape id or None."""
+        e = self._edge3d(origin, direction)
+        pat = garment_shape.pattern_of(self.node)
+        if e is None and start is not None:
+            e = start
+        if e is None or pat is None:
+            self._say("No edge there", "click on the cloth near an edge or internal line")
+            return None
+        panel, eid, sid, t = e
+        rng = (0.0, 1.0)
+        if start is not None and tuple(start[:3]) == (panel, eid, sid) and abs(t - start[3]) >= TAPE_DRAG:
+            rng = (min(t, start[3]), max(t, start[3]))
+        tid = self._run("Seam Taping", gf.add_tape, pat, panel, edge=None if sid is not None else eid, sid=sid, rng=rng,
+                        stretch=self._parm("tapestretch"), bending=self._parm("tapebending"), width=self._parm("tapewidth"), ext=self._parm("tapeext"))
+        if tid is not None:
+            self._say("Taped", "%s %s: tape %d (stretch %s, bending %s)" % (panel, "internal line %d" % sid if sid is not None else "edge %d" % eid,
+                                                                         tid, self._parm("tapestretch"), self._parm("tapebending")))
+        self._update()
+        return tid
+
+    def click_press3d(self, origin, direction):
+        """Press: the seam on the sewn edge near the click Turned and pressed flat.  -> the seam number or None."""
+        e = self._edge3d(origin, direction)
+        sew = garment_shape.sew_of(self.node)
+        i = gpl.seam_at_edge(sew, e[1], e[3]) if e is not None and sew is not None else None
+        if i is None:
+            self._say("No seam there", "click on the cloth near a sewn edge")
+            return None
+        on = not sew.evalParm("pressed%d" % i)
+        gpl.press(sew, i, on)
+        self._say("Pressed" if on else "Press taken back", "seam %d %s" % (i, "Turned and pressed flat" if on else "Turned, not pressed"))
+        self._update()
+        return i
+
+    def fold_drag(self, dy, commit=False):
+        """Fold Arrangement dragged dy pixels up: the side of the picked line turns FOLD_DRAG degrees a pixel (shown
+        while dragging); on release it is made (garment_place.fold_arrangement).  -> {line: fold angle} on release."""
+        f = self.fdrag
+        f["angle"] = float(dy) * FOLD_DRAG
+        if not commit:
+            self._say("Fold %.0f deg" % f["angle"], "release to fold the line's side by %.0f degrees" % f["angle"])
+            self._update()
+            return None
+        self.fdrag = None
+        if abs(f["angle"]) < 0.5:
+            self._update()
+            return None
+        return self.fold3d(f["sid"], f["angle"])
+
+    def fold3d(self, sid=None, degrees=None):
+        """Fold Arrangement of the picked line (or `sid`) by `degrees` (Fold Arrangement Angle)."""
+        sid = sid if sid is not None else (self.lines3d[0] if self.lines3d else None)
+        if sid is None:
+            self._say("No line picked", "Fold Arrangement: click near an internal line first (Fold Arrangement mode or 3D Edit Line)")
+            return None
+        degrees = self._parm("foldangle3d") if degrees is None else degrees
+        out = self._run("Fold Arrangement", gpl.fold_arrangement, self.node, sid, degrees)
+        if out is not None:
+            self._say("Folded %.0f deg" % degrees, "fold angle now %s" % ", ".join("line %d: %.0f deg" % kv for kv in out.items()))
+        self._update()
+        return out
+
+    def fold_props(self, ui=None):
+        """Fold Properties... of the picked line: Fold Angle (180 flat), Fold Strength (0 - 20), Fold Rendering."""
+        ui = ui or hou.ui
+        pat = garment_shape.pattern_of(self.node)
+        if pat is None or not self.lines3d:
+            self._say("No line picked", "click near an internal line first")
+            return None
+        panel, s = gp.ishape(gp.load(pat)[0], self.lines3d[0])
+        f = dict({"angle": 180.0, "strength": 0.0, "rendering": "smooth"}, **(s.get("fold") or {}))
+        b, vals = ui.readMultiInput("Fold of internal line %d" % s["sid"], ("Fold Angle (deg)", "Fold Strength (0-20)", "Fold Rendering (smooth/sharp)"),
+                                    buttons=("OK", "Cancel"), default_choice=0, close_choice=1, title="Fold Properties",
+                                    initial_contents=("%g" % f["angle"], "%g" % f["strength"], f["rendering"]))
+        if b != 0:
+            return None
+        r = vals[2].strip().lower()
+        out = self._run("Fold Properties", gf.set_fold, pat, s["sid"], angle=gp.number(vals[0]), strength=gp.number(vals[1]),
+                        rendering=r if r in gf.FOLD_RENDER else None)
+        if out is not None:
+            self._say("Fold set", "line %d: angle %g, strength %g, %s" % (s["sid"], out["angle"], out["strength"], out["rendering"]))
+        return out
+
+    def _fold_preview(self):
+        try:
+            pat = garment_shape.pattern_of(self.node)
+            panels, _ = gp.load(pat)
+            panel, s = gp.ishape(panels, self.fdrag["sid"])
+            P, how = gpl.state3d(self.node)
+            patch, uv, tris = gpl.mesh(self.node)
+            g = gpl.fold_geometry(P, patch, uv, tris, panel["name"], gi.shape_samples(s), bool(panel.get("flipnormal")))
+            X = gpl.rotate(P[g["moving"]], g["o"], g["t"], g["sign"] * np.radians(self.fdrag["angle"]))
+            out = hou.Geometry()
+            out.createPoints([tuple(float(c) for c in q) for q in X])
+            return out
+        except (ValueError, hou.Error, TypeError):
+            return hou.Geometry()
+
+    def copy3d(self):
+        names = self._panels_here()
+        got = self._run("Copy", gpl.copy_panels, self.node, names)
+        if got:
+            self._say("Copied %d" % len(got), "%s: Ctrl+V pastes, Ctrl+R pastes symmetrically" % ", ".join(got))
+        return got
+
+    def paste3d(self, symmetric=False):
+        got = self._run("Paste", gpl.paste_panels, self.node, symmetric)
+        if got:
+            self.selected, self.cache = list(got), None
+            self._say("Pasted %d" % len(got), "%s%s" % (", ".join(got), " (mirrored)" if symmetric else ""))
+        self._update()
+        return got
+
+    def _pattern_here(self):
+        names, pat = self._panels_here(), garment_shape.pattern_of(self.node)
+        if not names or pat is None:
+            self._say("Nothing selected", "click a panel first (simulation off), or open the menu over a panel")
+            return None, None
+        return names, pat
+
+    def strengthen3d(self):
+        names, pat = self._pattern_here()
+        if names is None:
+            return None
+        on = self._run("Strengthen", gf.toggle_strengthen, pat, names)
+        if on is not None:
+            self._say("Strengthened" if on else "Unstrengthened", "%s %s" % (", ".join(names), "strengthened: stiffer against stretching and bending (orange)"
+                                                                           if on else "back to its fabric"))
+        return on
+
+    def flip3d(self):
+        names, pat = self._pattern_here()
+        if names is None:
+            return None
+        out = self._run("Flip Normal", gf.flip_normal, pat, names)
+        if out is not None:
+            self._say("Flip Normal", ", ".join("%s %s" % (k, "flipped" if v else "back") for k, v in out.items()))
+        return out
+
+    def bond3d(self, shape=False):
+        names, pat = self._pattern_here() if not shape else ([], garment_shape.pattern_of(self.node))
+        preset = self._parm("bondpreset")
+        if shape:
+            if pat is None or not self.lines3d:
+                self._say("No shape picked", "3D Edit Line: click near a closed internal shape first")
+                return None
+            got = [sid for sid in self.lines3d if self._run("Bond", lambda k: gf.set_shape_bond(pat, k, preset) or True, sid)]
+            if got:
+                self._say("Bonded", "%s inside internal shape %s" % (preset, ", ".join(str(k) for k in got)))
+            return got
+        if names is None:
+            return None
+        self._run("Bond", gf.set_bond, pat, names, preset)
+        self._say("Bonded", "%s: %s on the whole panel" % (", ".join(names), preset))
+        return names
+
+    def symstate3d(self):
+        names = self._panels_here()
+        got = self._run("Symmetrical 3D State", gpl.symmetric_state, self.node, names) if names else None
+        if got:
+            self._say("Symmetrical 3D State", "%s now mirror %s" % (", ".join(got), ", ".join(names)))
+        elif not names:
+            self._say("Nothing selected", "click a panel first")
+        self._update()
+        return got
+
+    def place3d(self, mode):
+        names = self._panels_here()
+        done = []
+        for n in names:
+            got = self._run("Arrangement", gpl.place_at_seam, self.node, n, mode)
+            if got is not None:
+                done.append("%s at %s" % (n, got[0]))
+        if done:
+            self._say({"side": "Smart Arrangement", "over": "Superimpose Over", "under": "Superimpose Under"}[mode], ", ".join(done))
+        self._update()
+        return done
+
+    def apply_fabric3d(self, new=False, ui=None):
+        names, pat = self._pattern_here()
+        if names is None:
+            return None
+        if new:
+            name = gf.apply_new_fabric(self.node, names)
+        else:
+            ui = ui or hou.ui
+            fabrics = garment_shape.fabric_names(self.node)
+            got = ui.selectFromList(fabrics, exclusive=True, title="Apply Fabric", message="Fabric for %s" % ", ".join(names))
+            if not got:
+                return None
+            name = fabrics[got[0]]
+            gf.apply_fabric(self.node, name, names)
+        self._say("Fabric applied", "%s: %s" % (", ".join(names), name))
+        return name
+
+    def arrow3d(self, key):
+        """Move with Arrow Keys: the selected panels moved by Arrow Key Step.  -> the displacement or None."""
+        d = gpl.arrow_step(key, self._parm("arrowstep3d"))
+        if d is None or not self.selected:
+            return None
+        gpl.move_by(self.node, list(self.selected), d)
+        self.cache = None
+        self._say("Moved", "%s moved %.1f mm (%s)" % (", ".join(self.selected), np.linalg.norm(d) * 1000, key))
+        self._update()
+        return d
 
     def _picked3d(self):
         """Lines on the garment: the first edge of 3D Segment Sewing, the lines picked by 3D Edit Line."""
@@ -657,6 +955,8 @@ class State(object):
                     shown["gactive"] = _lines([parts[self.hot]])
         shown["sewing"] = _lines(garment_shape.sewing_lines(self.node)) if self._parm("showsewing") else hou.Geometry()
         shown["pick3d"] = _lines(self._picked3d()) if self.mode3d is not None else hou.Geometry()
+        if self.mode3d == "fold" and not self._simulating():   # Fold Arrangement dragged: the turned side's points (the pinch's drawable)
+            self.draw["pinch"].setGeometry(self._fold_preview() if self.fdrag is not None and abs(self.fdrag["angle"]) > 0.1 else hou.Geometry())
         shown["free3d"] = _lines(self._free3d()) if self.mode3d == "sew" else hou.Geometry()   # MD: the sewable edges bold
         for k, geo in shown.items():
             self.draw[k].setGeometry(geo)
@@ -679,8 +979,8 @@ class State(object):
             self.set_mode3d("sew")
         elif key in ("enter", "return") and self.m3d is not None:
             self.close3d()
-        elif key in ("esc", "escape") and self.mode3d is not None and (self.first3d is not None or self.lines3d or self.m3d is not None):
-            self.first3d, self.lines3d, self.m3d = None, [], None
+        elif key in ("esc", "escape") and self.mode3d is not None and (self.first3d is not None or self.lines3d or self.m3d is not None or self.fdrag is not None):
+            self.first3d, self.lines3d, self.m3d, self.fdrag, self.tdrag = None, [], None, None, None
             self._say("Cancelled")
             self._update()
         elif key in KEYS:
@@ -691,6 +991,14 @@ class State(object):
             self._toggle_sim()
         elif key == "ctrl+q":
             self._symmetric(not self._parm("pinchsym"))
+        elif key == "ctrl+c":
+            self.copy3d()
+        elif key in ("ctrl+v", "ctrl+r"):
+            self.paste3d(symmetric=key == "ctrl+r")
+        elif key == "ctrl+h":
+            self.strengthen3d()
+        elif gpl.arrow_step(key, 1.0) is not None and self.selected:
+            self.arrow3d(key)
         elif key in ("esc", "escape") and (self.gdrag is not None or self.selected):
             if self.gdrag is not None:
                 self.gdrag = None
@@ -777,6 +1085,12 @@ class State(object):
         put("editline3d", "value", self.mode3d == "line")
         for item, _, _ in LINE3D:
             put(item, "enable", bool(self.lines3d))
+        for item, mode, _ in MODES3D:
+            put(item, "value", self.mode3d == mode)
+        for item in ("bondshape3d", "foldarrange3d", "foldprops3d"):
+            put(item, "enable", bool(self.lines3d))
+        put("paste3d", "enable", bool(getattr(hou.session, "_garment_clipboard", None)))
+        put("pastesym3d", "enable", bool(getattr(hou.session, "_garment_clipboard", None)))
         put("pinchsym", "value", bool(self._parm("pinchsym")))
         for item, _ in DISPLAY:
             put(item, "value", bool(self._parm(item)))
@@ -833,7 +1147,20 @@ class State(object):
             self.edit_line3d(item)
         elif item in [k for k, _, _ in SAME]:
             self.select_same(dict((k, key) for k, key, _ in SAME)[item])
+        elif item in dict((k, m) for k, m, _ in MODES3D):
+            self.set_mode3d(dict((k, m) for k, m, _ in MODES3D)[item])
+        elif item in dict(EDIT3D):
+            self.edit3d(item)
         self._update()
+
+    def edit3d(self, item, ui=None):
+        """An item of the Edit 3D menu.  -> what it did."""
+        if item in SUPER:
+            return self.place3d(SUPER[item])
+        return {"copy3d": self.copy3d, "paste3d": self.paste3d, "pastesym3d": lambda: self.paste3d(True), "strengthen3d": self.strengthen3d,
+                "flipnormal3d": self.flip3d, "bond3d": self.bond3d, "bondshape3d": lambda: self.bond3d(shape=True), "symstate3d": self.symstate3d,
+                "smart3d": lambda: self.place3d("side"), "foldarrange3d": self.fold3d, "foldprops3d": lambda: self.fold_props(ui),
+                "applyfabric3d": lambda: self.apply_fabric3d(ui=ui), "applynewfabric3d": lambda: self.apply_fabric3d(new=True)}[item]()
 
     def properties(self, ui=None):
         """MD's Property Editor for the selected panels (or the one under the pointer): Fabric, Particle Distance and
@@ -900,6 +1227,13 @@ def createViewerStateTemplate():
     menu.addToggleItem("editline3d", "3D Edit Line", False)
     for item, label, _ in LINE3D:
         menu.addActionItem(item, label)
+    edit = hou.ViewerStateMenu(NAME + "_edit3d", "Edit 3D")
+    for item, label in EDIT3D:
+        edit.addActionItem(item, label)
+    edit.addSeparator()
+    for item, _, label in MODES3D:
+        edit.addToggleItem(item, label, False)
+    menu.addMenu(edit)
     menu.addSeparator()
     menu.addActionItem("properties", "Properties...")
     same = hou.ViewerStateMenu(NAME + "_same", "Select All with Same Property")

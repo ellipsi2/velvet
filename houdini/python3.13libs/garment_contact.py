@@ -24,10 +24,19 @@ Why own kernels (research/garment_probes/zj_self_jitter.out):
     2 mm and came back in a 13 frame cycle for good (zj_self_jitter.out).  It pushes to the side the vertex was on at
     the start of the substep (x_prev), so a vertex that went through a face in one substep is brought back instead of
     being pushed out on the wrong side.
-  - No friction between layers, as Newton's own cloth-cloth contact: a Coulomb friction on the vertex-face contacts
-    (the fabric's Friction, regularized like the body's) kept a dropped garment moving 0.6 - 2.6 mm a frame for good,
-    with the regularization at 1e-4 or 1e-2 m/s and its stiffness capped at the contact's; without it the same garment
-    came to rest (zj_self_jitter.out).
+  - Cloth-to-cloth friction (MD's fabric Friction between layers, docs/md_comparison.md row 602): mu = the sqrt of
+    the two sides' fabric Friction (the face's and edge's lerped at the contact), on vertex-face and edge-edge contacts
+    that press (depth > 0).  Not a Coulomb force regularized at a slip speed (that kept a dropped garment moving
+    0.6 - 2.6 mm a frame for good, zj_self_jitter.out) but a damper on the tangential slip of the substep: a force
+    -D u_t and Hessian D (I - n n^T), D = mu k depth / max(|u_t|, |v_t| dt, eps dt), capped at FRICTION_CAP, so a
+    slip within eps dt is held still (no stick-slip, no jitter) and a faster one meets about mu times the normal force;
+    |v_t| dt (the slip speed at the substep's start) keeps a sliding point sliding instead of stopping each substep.
+    Measured (a 15 cm square resting on a 30 cm one on a 20 degree slope, tests/test_fold_bond_fabric.py friction):
+    Friction 0.05 slides 64 mm in 20 frames (g (sin - mu cos): 72 mm), 0.3 and 0.8 hold to 0.0 mm and rest.
+    With edge-edge contacts left frictionless only about 2/3 of mu acted (crossing edges carry part of the load).
+  - A vertex over the inside of a face (within the reach) takes no contact with the edges and corners of the faces
+    beside it: those contacts' normals lean, and their Hessian in the margin tied the layers sideways, so even with
+    friction 0 the upper square crept 5 mm/s instead of sliding.
   - Edge through face (ef_untangle, Newton's untangling): Newton pushes with k x 2 thickness while the edge is through
     and with nothing once it is out; in a fold that switched on and off every few frames.  Here the push grows from 0
     with how far the edge is through, its off-diagonal blocks are in the solve, an edge and a face one pattern edge
@@ -38,8 +47,11 @@ Why own kernels (research/garment_probes/zj_self_jitter.out):
     7.1 mm from a point to the diagonal of the next square) pushed the panel apart within itself: the upper square of
     test_sim_fabric layers rested 219 mm wide instead of 200.
   - Contacts near their thickness: layers resting on each other sit at the contact's edge, where its stiffness came
-    and went between iterations.  The Hessian is in the solve from (1 + MARGIN) x the thickness on (no force until
-    the thickness), and motion toward each other within the thickness is damped (DAMPING x the stiffness).  Damped
+    and went between iterations.  The Hessian is in the solve from (1 + HOLD) x the thickness on (no force until the
+    thickness), and motion toward each other within the thickness is damped (DAMPING x the stiffness).  From
+    (1 + MARGIN) on (the first version) a layer falling 1 mm onto another hovered in that band, slowed by the Hessian
+    but with no normal force, so no friction held it: with Friction 0.8 it slid 15 cm; from (1 + HOLD) on it rests
+    after 36 frames, 7 mm from where it landed.  Damped
     from the reach on, a layer hovered: on a fine mesh the stiffness is mostly the stretch's, the damping let the upper
     layer sink slower than the 1.2 mm/s at which the cloth counts as at rest, and it rested 1.9 mm (4 mm thickness)
     and 0.3 mm (1.5 mm) above its thickness (test_sim_fabric layers).
@@ -63,11 +75,13 @@ Why own kernels (research/garment_probes/zj_self_jitter.out):
 import warp as wp
 from newton._src.geometry.kernels import triangle_closest_point
 
-MARGIN = 0.5                        # a contact's Hessian is in the solve from (1 + MARGIN) x its thickness on
+MARGIN = 0.5                        # a contact's reach: (1 + MARGIN) x its thickness (the pattern-near and over-a-face tests)
+HOLD = 0.1                          # ... and from (1 + HOLD) x the thickness on for the contacts' Hessian and friction
 DAMPING = 1.0                       # cloth contacts resist the layers' motion toward each other with DAMPING x their stiffness
 PUSH_SPEED = 1.0                    # m/s: the fastest a contact pushes a point out of the body or the ground
 VIN = 0.01                          # m/s: a point moving into the body this fast or faster is pushed out with the whole depth
 STRIBECK = 0.01                     # m/s: the slip speed at which friction has gone most of the way from static to kinetic
+FRICTION_CAP = 1.0e4                # N/m: the stiffest the cloth-against-cloth friction damper gets (as a seam spring)
 
 
 @wp.func
@@ -218,37 +232,86 @@ def _pattern_near(x: wp.vec3, a: wp.vec3, b: wp.vec3, c: wp.vec3, reach: float):
     return wp.min(wp.min(wp.length(x - a), wp.length(x - b)), wp.length(x - c)) < reach
 
 
+@wp.func
+def _slip_friction(ru: wp.vec3, rv: wp.vec3, nn: wp.vec3, limit: float, eps_dt: float, dt: float):
+    # Friction between layers: against the slip ru of one side over the other in this substep, a damper
+    # D = mu fn / max(slip, slip of the substep before, eps dt) held to FRICTION_CAP; below the regularization it
+    # sticks.  The slip speed rv the substep started with is part of it: with the slip of this substep alone, every
+    # substep began stuck (no slip yet at the first iteration) and a layer on a slope steeper than its friction never
+    # slid.  Returns the force on the first side and the tangential block for the contact's matrix (contact_mul
+    # solves it between both sides: the jitter of the earlier Coulomb friction came from each side moving as if the
+    # other were fixed)
+    ut = ru - nn * wp.dot(nn, ru)
+    vt = rv - nn * wp.dot(nn, rv)
+    D = wp.min(limit / wp.max(wp.max(wp.length(ut), wp.length(vt) * dt), eps_dt), FRICTION_CAP)
+    return -ut * D, D * (wp.identity(3, float) - wp.outer(nn, nn))
+
+
+@wp.func
+def _vf_usable(v: int, a: int, b: int, c: int, q: wp.array(dtype=wp.vec3), weld: wp.array(dtype=wp.int32),
+               tangled: wp.array(dtype=wp.int32), rad: wp.array(dtype=float), uvp: wp.array(dtype=wp.vec3),
+               comp: wp.array(dtype=wp.int32)):
+    # a vertex-face pair that can be a contact: not a corner of the face in the welded garment, not both in a tangle
+    # (ef_untangle alone moves it apart), a face with an area, and not as close in the flat pattern (the cloth itself)
+    wv = weld[v]
+    if weld[a] == wv or weld[b] == wv or weld[c] == wv:
+        return False
+    if tangled[v] != 0 and (tangled[a] != 0 or tangled[b] != 0 or tangled[c] != 0):
+        return False
+    if wp.length(_tri_normal(q[a], q[b], q[c])) == 0.0:
+        return False
+    cp, w, feature = triangle_closest_point(q[a], q[b], q[c], q[v])
+    th = rad[v] + w[0] * rad[a] + w[1] * rad[b] + w[2] * rad[c]
+    if comp[v] == comp[a] and _pattern_near(uvp[v], uvp[a], uvp[b], uvp[c], th * (1.0 + MARGIN)):
+        return False
+    return True
+
+
 @wp.kernel
 def vf_contact(q: wp.array(dtype=wp.vec3), q_prev: wp.array(dtype=wp.vec3), tri: wp.array2d(dtype=int), bp: wp.array2d(dtype=int),
                weld: wp.array(dtype=wp.int32), rad: wp.array(dtype=float), diag: wp.array(dtype=float), stiff: float,
                tangled: wp.array(dtype=wp.int32), cnt: wp.array(dtype=wp.int32), cmax: int, cidx: wp.array2d(dtype=wp.int32),
                cw: wp.array2d(dtype=float), ca: wp.array(dtype=wp.mat33), uvp: wp.array(dtype=wp.vec3), comp: wp.array(dtype=wp.int32),
+               fric: wp.array(dtype=float), on: wp.array(dtype=float), eps_dt: float, qd: wp.array(dtype=wp.vec3), dt: float,
                rhs: wp.array(dtype=wp.vec3), hd: wp.array(dtype=wp.mat33)):
     v = wp.tid()
     x = q[v]
     wv = weld[v]
+    # Over the inside of a face of a layer, the vertex's contacts with that layer's edges and corners (the faces
+    # beside it, whose closest point is their shared edge) are left out: their direction leans along the layer by as
+    # much as the vertex is off the edge, and their stiffness (in the solve from (1 + MARGIN) x the thickness) tied
+    # the vertex to the layer along it - a frictionless square on a 20 degree slope crept 5 mm/s over the cloth
+    # under it instead of sliding.  Beside a fold or a seam (over no face) the edges still hold it
+    over = int(0)
     for i in range(bp[0, v]):
         f = bp[i + 1, v]
         a = tri[f, 0]
         b = tri[f, 1]
         c = tri[f, 2]
-        if weld[a] == wv or weld[b] == wv or weld[c] == wv:
-            continue                                        # the vertex is a corner of this face in the welded garment
-        if tangled[v] != 0 and (tangled[a] != 0 or tangled[b] != 0 or tangled[c] != 0):
-            continue                                        # a tangle: ef_untangle alone moves it apart
-        n = _tri_normal(q[a], q[b], q[c])
-        if wp.length(n) == 0.0:
+        if over == 0 and _vf_usable(v, a, b, c, q, weld, tangled, rad, uvp, comp):
+            cp, w, feature = triangle_closest_point(q[a], q[b], q[c], x)
+            th = rad[v] + w[0] * rad[a] + w[1] * rad[b] + w[2] * rad[c]
+            if w[0] > 0.0 and w[1] > 0.0 and w[2] > 0.0 and wp.length(x - cp) < th * (1.0 + MARGIN):
+                over = 1
+    for i in range(bp[0, v]):
+        f = bp[i + 1, v]
+        a = tri[f, 0]
+        b = tri[f, 1]
+        c = tri[f, 2]
+        if not _vf_usable(v, a, b, c, q, weld, tangled, rad, uvp, comp):
             continue
+        n = _tri_normal(q[a], q[b], q[c])
         cp, w, feature = triangle_closest_point(q[a], q[b], q[c], x)   # Newton's: the face, one of its edges or corners
         dvec = x - cp
         th = rad[v] + w[0] * rad[a] + w[1] * rad[b] + w[2] * rad[c]
         if wp.length(dvec) >= th * (1.0 + MARGIN):
             continue
-        if comp[v] == comp[a] and _pattern_near(uvp[v], uvp[a], uvp[b], uvp[c], th * (1.0 + MARGIN)):
-            continue                                        # as close in the flat pattern: the cloth itself, not a contact
+        inside = w[0] > 0.0 and w[1] > 0.0 and w[2] > 0.0
+        if over != 0 and not inside:
+            continue
         pvec = q_prev[v] - (w[0] * q_prev[a] + w[1] * q_prev[b] + w[2] * q_prev[c])
         nn = wp.vec3(0.0)
-        if w[0] > 0.0 and w[1] > 0.0 and w[2] > 0.0:        # over the face: pushed out to the side it was on before
+        if inside:                                          # over the face: pushed out to the side it was on before
             d = wp.dot(dvec, n)
             dp = wp.dot(pvec, n)
             side = wp.sign(dp) if wp.abs(dp) > 1.0e-9 else (wp.sign(d) if wp.abs(d) > 1.0e-9 else 1.0)
@@ -260,8 +323,8 @@ def vf_contact(q: wp.array(dtype=wp.vec3), q_prev: wp.array(dtype=wp.vec3), tri:
         else:
             continue
         depth = th - wp.dot(dvec, nn)
-        if depth <= -th * MARGIN:
-            continue
+        if depth <= -th * HOLD or (depth <= 0.0 and not inside):
+            continue                                        # (an edge or corner only once within the thickness: see above)
         depth = wp.max(depth, 0.0)
         fs = (diag[a] + diag[b] + diag[c]) / 3.0
         vs = diag[v]
@@ -272,6 +335,13 @@ def vf_contact(q: wp.array(dtype=wp.vec3), q_prev: wp.array(dtype=wp.vec3), tri:
         if un < 0.0 and DAMPING > 0.0 and depth > 0.0:         # approaching in this substep: damped
             force = force - nn * (DAMPING * k * un)
             A = A * (1.0 + DAMPING)
+        mu = wp.sqrt(wp.max(fric[v], 0.0) * wp.max(w[0] * fric[a] + w[1] * fric[b] + w[2] * fric[c], 0.0))
+        if depth > 0.0 and mu > 0.0 and on[0] != 0.0:
+            # friction between layers: the fabrics' Friction mixed as sqrt(a x b) (_slip_friction)
+            df, dA = _slip_friction((x - q_prev[v]) - (w[0] * (q[a] - q_prev[a]) + w[1] * (q[b] - q_prev[b]) + w[2] * (q[c] - q_prev[c])),
+                                    qd[v] - (w[0] * qd[a] + w[1] * qd[b] + w[2] * qd[c]), nn, mu * k * depth, eps_dt, dt)
+            force = force + df
+            A = A + dA
         wp.atomic_add(rhs, v, force)
         wp.atomic_sub(rhs, a, force * w[0])
         wp.atomic_sub(rhs, b, force * w[1])
@@ -288,6 +358,7 @@ def ee_contact(q: wp.array(dtype=wp.vec3), q_prev: wp.array(dtype=wp.vec3), edge
                weld: wp.array(dtype=wp.int32), rad: wp.array(dtype=float), diag: wp.array(dtype=float), stiff: float,
                tangled: wp.array(dtype=wp.int32), cnt: wp.array(dtype=wp.int32), cmax: int, cidx: wp.array2d(dtype=wp.int32), cw: wp.array2d(dtype=float),
                ca: wp.array(dtype=wp.mat33), uvp: wp.array(dtype=wp.vec3), comp: wp.array(dtype=wp.int32),
+               fric: wp.array(dtype=float), on: wp.array(dtype=float), eps_dt: float, qd: wp.array(dtype=wp.vec3), dt: float,
                rhs: wp.array(dtype=wp.vec3), hd: wp.array(dtype=wp.mat33)):
     e = wp.tid()
     a0 = edges[e, 2]
@@ -340,7 +411,7 @@ def ee_contact(q: wp.array(dtype=wp.vec3), q_prev: wp.array(dtype=wp.vec3), edge
         else:
             continue
         depth = th - wp.dot(dvec, nn)
-        if depth <= -th * MARGIN:
+        if depth <= -th * HOLD:
             continue
         depth = wp.max(depth, 0.0)
         k1 = (diag[b0] + diag[b1]) / 2.0
@@ -351,6 +422,14 @@ def ee_contact(q: wp.array(dtype=wp.vec3), q_prev: wp.array(dtype=wp.vec3), edge
         if un < 0.0 and DAMPING > 0.0 and depth > 0.0:
             force = force - nn * (DAMPING * k * un)
             A = A * (1.0 + DAMPING)
+        mu = wp.sqrt(wp.max(wp.lerp(fric[a0], fric[a1], s), 0.0) * wp.max(wp.lerp(fric[b0], fric[b1], t), 0.0))
+        if depth > 0.0 and mu > 0.0 and on[0] != 0.0:
+            # friction as vf_contact's: crossing edges of two resting layers carry part of the weight (a third of it
+            # on test grids), and without it a layer slid at two thirds of its friction
+            df, dA = _slip_friction(wp.lerp(x0 - q_prev[a0], x1 - q_prev[a1], s) - wp.lerp(x2 - q_prev[b0], x3 - q_prev[b1], t),
+                                    wp.lerp(qd[a0], qd[a1], s) - wp.lerp(qd[b0], qd[b1], t), nn, mu * k * depth, eps_dt, dt)
+            force = force + df
+            A = A + dA
         wp.atomic_add(rhs, a0, force * (1.0 - s))
         wp.atomic_add(rhs, a1, force * s)
         wp.atomic_sub(rhs, b0, force * (1.0 - t))

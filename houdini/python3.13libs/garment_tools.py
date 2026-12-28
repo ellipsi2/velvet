@@ -99,12 +99,12 @@ for (int i = 0; i < ns; i++) {
     append(RA, a); append(RB, b); append(RI, i); append(RN, n); append(RV, rev);
     append(A0, a0); append(A1, a1); append(B0, b0); append(B1, b1);
     // Seamline Property (garment_shape._gather): entry, Turned, Fold Angle, Fold Strength, Tension type (0 Ease, 1
-    // Stretch), Tension Strength, Ratio, Sublayer (0 none, 1 back, 2 front), Hidden
+    // Stretch), Tension Strength, Ratio, Sublayer (0 none, 1 back, 2 front), Hidden, Pressed (garment_place.press)
     append(props, float(i)); append(props, float(chi(sprintf("../turned%d", i + 1))));
     append(props, chf(sprintf("../foldangle%d", i + 1))); append(props, chf(sprintf("../foldstrength%d", i + 1)));
     append(props, float(chi(sprintf("../tensiontype%d", i + 1)))); append(props, chf(sprintf("../tension%d", i + 1)));
     append(props, chf(sprintf("../ratio%d", i + 1))); append(props, float(chi(sprintf("../sublayer%d", i + 1))));
-    append(props, float(chi(sprintf("../hidden%d", i + 1)))); append(props, 0.0);
+    append(props, float(chi(sprintf("../hidden%d", i + 1)))); append(props, float(chi(sprintf("../pressed%d", i + 1))));
     append(names, chs(sprintf("../sname%d", i + 1)));
     k++;
 }
@@ -270,6 +270,8 @@ if (hasdetailattrib(1, "seamprops")) {
     float sp[] = detail(1, "seamprops"); string sn[] = detail(1, "seamnames");
     setdetailattrib(0, "seamprops", sp); setdetailattrib(0, "seamnames", sn);
 }
+// the panels' reinforcement and texture (Garment Pattern: garment_fabric.extra_of) for the mesh and the solver
+if (hasdetailattrib(1, "garment_extra")) { string ge = detail(1, "garment_extra"); setdetailattrib(0, "garment_extra", ge); }
 '''
 
 
@@ -502,7 +504,7 @@ def build_hdas():
         "proppanel", "Panel", 1, menu_type=hou.menuType.StringReplace,
         item_generator_script="import garment_pattern\nreturn garment_pattern.menu_panel_names(kwargs['node'])",
         item_generator_script_language=hou.scriptLanguage.Python,
-        script_callback="import garment_pattern; garment_pattern.props_to_parms(kwargs['node']); garment_pattern.fabric_to_parms(kwargs['node'])", script_callback_language=hou.scriptLanguage.Python,
+        script_callback="import garment_pattern, garment_fabric; garment_pattern.props_to_parms(kwargs['node']); garment_pattern.fabric_to_parms(kwargs['node']); garment_fabric.tex_to_parms(kwargs['node'])", script_callback_language=hou.scriptLanguage.Python,
         help="The panel whose simulation properties the values below show and set (MD: Property Editor of a pattern, Simulation Properties)."))
     props.addParmTemplate(hou.FloatParmTemplate(
         "ppdist", "Particle Distance", 1, default_value=(0.0,), min=0.0, max=0.7,
@@ -519,6 +521,19 @@ def build_hdas():
         script_callback="import garment_pattern; garment_pattern.fabric_from_parms(kwargs['node'])", script_callback_language=hou.scriptLanguage.Python,
         help="The panel's fabric: a name in the Fabric List of the Garment Sim node made from this pattern (MD: Property Editor > Fabric). Default_Fabric: Garment Sim's Default Fabric. The panels of one garment are simulated with their own fabrics at once."))
     ptg.append(props)
+    tex = hou.FolderParmTemplate("texture", "Texture and Grainline", folder_type=hou.folderType.Simple)
+    tex.addParmTemplate(hou.ToggleParmTemplate("unifiedmap", "Unified Map", default_value=True,
+                                               help="One texture map over all panels (uv = pattern position); off: each panel's map starts at the corner of its own box (Garment Mesh's uv)."))
+    tex.addParmTemplate(hou.ToggleParmTemplate("texrepeat", "Texture Repeat", default_value=True,
+                                               help="The texture repeats over the panel; off: the uv is held to 0 - 1, so the texture shows once."))
+    for name, label, n, dflt, text in (("ptexoffset", "Texture Offset", 2, (0.0, 0.0), "Moves the proppanel's texture (metres in pattern space)."),
+                                       ("ptexscale", "Texture Size", 2, (1.0, 1.0), "Width and height (metres) of one repeat of the texture on the panel."),
+                                       ("ptexrot", "Texture Rotation", 1, (0.0,), "Turns the panel's texture (degrees)."),
+                                       ("pgrain", "Grainline Angle", 1, (0.0,), "Turns the panel's grainline (warp) from pattern y (degrees); the solver turns the fabric's weft and warp stiffness with it.")):
+        tex.addParmTemplate(hou.FloatParmTemplate(name, label, n, default_value=dflt,
+                                                  script_callback="import garment_fabric; garment_fabric.tex_from_parms(kwargs['node'])",
+                                                  script_callback_language=hou.scriptLanguage.Python, help=text.replace("proppanel's", "Panel's")))
+    ptg.append(tex)
     disp = hou.FolderParmTemplate("display2d", "Display", folder_type=hou.folderType.Simple)
     for name, label, on, text in (("showseams", "Show Sewing Lines", True, "the sewn edges in the seam's colour, joined by a dashed line"),
                                   ("showlengths", "Show Line Lengths", True, "the length (mm) of the selected or hovered segments and of what is drawn"),
@@ -590,6 +605,8 @@ def build_hdas():
                                               help="Which side of panel A the half of panel B is sewn onto, two collision thicknesses away (MD: Sublayer Back / Front); None: edge to edge."))
     seams.addParmTemplate(hou.ToggleParmTemplate("hidden#", "Hide Sewing", default_value=False,
                                                  help="The seam is not drawn by the tools (MD: Hide Sewing); it is still sewn."))
+    seams.addParmTemplate(hou.ToggleParmTemplate("pressed#", "Pressed", default_value=False,
+                                                 help="MD's Press: the seam is Turned and pressed flat, its fold spring garment_link.PRESS_K times a Turned seam's."))
     ptg.append(seams)
     _finish(sub, sew, "garment_sew", "Garment Sew", ptg, state="garment_sew_pick", messages="sew")   # houdini/viewer_states/garment_sew_pick.py
 
@@ -620,6 +637,11 @@ def build_hdas():
                    'string fab = pr >= 0 ? prim(1, "fabric", pr) : "";\n'
                    'setpointattrib(0, "fabric", @ptnum, fab == "" ? "Default_Fabric" : fab);', inputs=(rs,))
     flat = _wrangle(sub, "panel_on_prims", tag, "primitive", 's@panel = point(0, "patch", primpoint(0, @primnum, 0));')
+    show = sub.createNode("python", "fabric_display"); show.setInput(0, flat)   # Edit Texture uv, Strengthen / Bond / Taping colours
+    show.parm("python").set("import garment_fabric\ngarment_fabric.cook_mesh(hou.pwd())\n")
+    flip = sub.createNode("reverse", "flip_normal"); flip.setInput(0, show)    # Flip Normal: those panels wound the other way
+    flip.parm("group").set("@flipnormal=1")
+    flat = flip
     ptg = hou.ParmTemplateGroup()
     ptg.append(hou.FloatParmTemplate(
         "edgelen", "Edge Length", 1, default_value=(0.03,), min=0.002, max=0.2,
@@ -699,6 +721,27 @@ def build_hdas():
     gizmo.addParmTemplate(hou.FloatParmTemplate("gizmoscale", "Gizmo Scale", 1, default_value=(1.0,), min=0.2, max=5.0,
                                                 help="Size of the gizmo on the screen (1: 100 pixels arrows). Keys + / - / =."))
     ptg.append(gizmo)
+    edit3d = hou.FolderParmTemplate("edit3d", "3D Garment Editing", folder_type=hou.folderType.Simple)
+    edit3d.addParmTemplate(hou.FloatParmTemplate("arrowstep3d", "Arrow Key Step", 1, default_value=(0.005,), min=0.0001, max=0.1,
+                                                 help="How far (metres) the arrow keys move the selected panels in the 3D tool: Left / Right along X, Up / Down along Y, Ctrl+Up / Down along Z; Shift ten times as far (MD: Move with Arrow Keys)."))
+    edit3d.addParmTemplate(hou.FloatParmTemplate("pasteoffset", "Paste Offset", 3, default_value=(0.05, 0.0, 0.0),
+                                                 help="Ctrl+V puts the copied panels this far (metres) from where they were copied; Ctrl+R (Paste Symmetrically) mirrors them in the avatar's plane of symmetry (the middle of its box in X) instead."))
+    edit3d.addParmTemplate(hou.FloatParmTemplate("superoffset", "Superimpose Offset", 1, default_value=(0.01,), min=0.0, max=0.1,
+                                                 help="Superimpose Over / Under: the panel is laid this far (metres) outside / inside the panel it is sewn to."))
+    edit3d.addParmTemplate(hou.ToggleParmTemplate("smartarrange", "Smart Arrangement", default_value=False,
+                                                  help="A panel sewn in the 3D tool (the second edge picked) is placed at once at that seam, continuing the surface of the panel it is sewn to (MD: Smart Arrangement; the 3D tool's menu does it for the panel under the pointer)."))
+    edit3d.addParmTemplate(hou.StringParmTemplate("tapestretch", "Taping Stretch", 1, default_value=("normal",), menu_items=("weak", "normal", "strong"),
+                                                  menu_labels=("Weak", "Normal", "Strong"), help="Seam Taping: how much stiffer against stretching the taped cloth is (3, 10, 30 times)."))
+    edit3d.addParmTemplate(hou.StringParmTemplate("tapebending", "Taping Bending", 1, default_value=("none",), menu_items=("none", "weak", "normal", "strong"),
+                                                  menu_labels=("None", "Weak", "Normal", "Strong"), help="Seam Taping: bending stiffer by 1, 2, 5, 10 times."))
+    edit3d.addParmTemplate(hou.StringParmTemplate("tapeext", "Taping Extension", 1, default_value=("none",), menu_items=("none", "to_outline", "to_tape"),
+                                                  menu_labels=("None", "To Outline", "To Tape"), help="An internal line's tape carried on along its ends to the outline, or to the next tape."))
+    edit3d.addParmTemplate(hou.FloatParmTemplate("tapewidth", "Taping Width", 1, default_value=(0.01,), min=0.001, max=0.05, help="Width (metres) of the tape."))
+    edit3d.addParmTemplate(hou.StringParmTemplate("bondpreset", "Bond Preset", 1, default_value=("Cotton",), menu_items=("Cotton", "Silk", "Linen", "Canvas", "Leather", "Stiff"),
+                                                  help="Bond: the fusible laid on the whole panel or inside a closed internal shape (stretch, bending and density of garment_fabric.BOND_PRESETS)."))
+    edit3d.addParmTemplate(hou.FloatParmTemplate("foldangle3d", "Fold Arrangement Angle", 1, default_value=(90.0,), min=-180.0, max=180.0,
+                                                 help="Fold Arrangement without dragging: the angle (degrees) the menu's Fold Arrangement turns the picked internal line's side by, toward the front."))
+    ptg.append(edit3d)
     D = garment_link.SETTINGS
     simf = hou.FolderParmTemplate("simulation", "Simulation Properties", folder_type=hou.folderType.Simple)
     simf.addParmTemplate(hou.StringParmTemplate(
@@ -751,9 +794,24 @@ def build_hdas():
     fab.addParmTemplate(hou.FloatParmTemplate("bendwarp", "Bending-Warp", 1, default_value=(D["bendwarp"],), min=0.0, max=0.01,
                                               help="Stiffness against bending across pattern y."))
     fab.addParmTemplate(hou.FloatParmTemplate("fabricfriction", "Friction", 1, default_value=(D["fabricfriction"],), min=0.0, max=2.0,
-                                              help="The fabric's own friction: against the body and the ground it is mixed with the avatar's static and kinetic friction as the square root of the product. Cloth against cloth has no friction (as in Newton's cloth solver: with it, resting layers kept jittering)."))
+                                              help="The fabric's own friction: against the body and the ground it is mixed with the avatar's static and kinetic friction as the square root of the product; cloth against cloth (Cloth Against Cloth) with the other layer's Friction the same way (MD: Cloth-to-Cloth Friction): a layer on a slope steeper than that holds, a slick one slides."))
     fab.addParmTemplate(hou.FloatParmTemplate("thickness", "Collision Thickness", 1, default_value=(D["thickness"],), min=0.0, max=0.01,
                                               help="Half the distance (metres) two layers of cloth keep apart with Cloth Against Cloth, for panels without their own (Garment Pattern). Marvelous Designer's default is 1.5 mm."))
+    fab.addParmTemplate(hou.FloatParmTemplate("bucklingratio", "Buckling Ratio", 1, default_value=(D["bucklingratio"],), min=0.0, max=100.0, min_is_strict=True, max_is_strict=True,
+                                              help="Percent: how early the fabric buckles (0 never). Past the buckling curvature (100 - ratio % of 20 /m, a 5 cm radius) its bending stiffness falls to Buckling Stiffness."))
+    fab.addParmTemplate(hou.FloatParmTemplate("bucklingstiffness", "Buckling Stiffness", 1, default_value=(D["bucklingstiffness"],), min=0.0, max=100.0, min_is_strict=True, max_is_strict=True,
+                                              help="Percent of the bending stiffness left once the fabric has buckled (100: no buckling)."))
+    fab.addParmTemplate(hou.ToggleParmTemplate("detailgrouped", "Grouped Editing", default_value=True,
+                                               help="The Detail sliders of weft and warp move together (MD: Grouped); off: each alone (Individual)."))
+    import garment_fabric
+    for key in garment_fabric.DETAIL:
+        fab.addParmTemplate(hou.IntParmTemplate("d" + key, "Detail " + {"stretchweft": "Stretch-Weft", "stretchwarp": "Stretch-Warp", "shear": "Shear", "bendweft": "Bending-Weft",
+                                                                         "bendwarp": "Bending-Warp", "bucklingratio": "Buckling Ratio", "bucklingstiffness": "Buckling Stiffness",
+                                                                         "density": "Density", "fabricfriction": "Friction"}[key], 1,
+                                                default_value=(garment_fabric.to_slider(key, D[key]),), min=0, max=99, min_is_strict=True, max_is_strict=True,
+                                                script_callback="import garment_fabric; garment_fabric.detail_changed(kwargs['node'], %r)" % key,
+                                                script_callback_language=hou.scriptLanguage.Python,
+                                                help="MD's Detail slider 0 - 99 of this value (%s between %g and %g)." % ("log" if garment_fabric.DETAIL[key][2] else "linear", garment_fabric.DETAIL[key][0], garment_fabric.DETAIL[key][1])))
     ptg.append(fab)
     flist = hou.FolderParmTemplate("fabriclist", "Fabric List", folder_type=hou.folderType.Simple)
     flist.addParmTemplate(hou.ButtonParmTemplate(
@@ -768,13 +826,25 @@ def build_hdas():
         script_callback_language=hou.scriptLanguage.Python, help="This fabric's values back to the defaults; its name stays (MD: Fabric List, Reset)."))
     rows.addParmTemplate(hou.ButtonParmTemplate(
         "fdelete#", "Delete",
-        script_callback="import garment_shape; garment_shape.delete_fabric(kwargs['node'], kwargs['node'].evalParm('fname%s' % kwargs['script_multiparm_index']))",
-        script_callback_language=hou.scriptLanguage.Python, help="Deletes this fabric; the panels that used it go back to Default_Fabric (MD: Fabric List, Delete)."))
+        script_callback="import garment_fabric; garment_fabric.delete_dialog(kwargs['node'], kwargs['node'].evalParm('fname%s' % kwargs['script_multiparm_index']))",
+        script_callback_language=hou.scriptLanguage.Python, help="Deletes this fabric (refused while panels use it: apply another fabric to them first; MD: Fabric List, Delete)."))
+    rows.addParmTemplate(hou.ButtonParmTemplate(
+        "fcopy#", "Copy", join_with_next=True,
+        script_callback="import garment_fabric; garment_fabric.copy_fabric(kwargs['node'], kwargs['node'].evalParm('fname%s' % kwargs['script_multiparm_index']))",
+        script_callback_language=hou.scriptLanguage.Python, help="A new fabric with this one's values (MD: Fabric List, Copy)."))
+    rows.addParmTemplate(hou.ButtonParmTemplate(
+        "frename#", "Rename...",
+        script_callback="import garment_fabric; garment_fabric.rename_dialog(kwargs['node'], kwargs['node'].evalParm('fname%s' % kwargs['script_multiparm_index']))",
+        script_callback_language=hou.scriptLanguage.Python, help="A new name for this fabric; the panels that use it take the new name too (MD: Fabric List, Rename)."))
     for key, label, lo, hi in (("density", "Density", 10.0, 1000.0), ("stretchweft", "Stretch-Weft", 1.0, 10000.0), ("stretchwarp", "Stretch-Warp", 1.0, 10000.0),
                                ("shear", "Shear", 0.1, 10000.0), ("bendweft", "Bending-Weft", 0.0, 0.01), ("bendwarp", "Bending-Warp", 0.0, 0.01),
-                               ("fabricfriction", "Friction", 0.0, 2.0), ("thickness", "Collision Thickness", 0.0, 0.01)):
+                               ("fabricfriction", "Friction", 0.0, 2.0), ("thickness", "Collision Thickness", 0.0, 0.01),
+                               ("bucklingratio", "Buckling Ratio", 0.0, 100.0), ("bucklingstiffness", "Buckling Stiffness", 0.0, 100.0)):
         rows.addParmTemplate(hou.FloatParmTemplate("f%s#" % ("friction" if key == "fabricfriction" else key), label, 1, default_value=(D[key],), min=lo, max=hi,
                                                    help="As the Default Fabric folder's %s, for the panels of this fabric." % label))
+    flist.addParmTemplate(hou.ButtonParmTemplate(
+        "deleteunused", "Delete Unused Fabrics", script_callback="import garment_fabric; garment_fabric.delete_unused(kwargs['node'])",
+        script_callback_language=hou.scriptLanguage.Python, help="Deletes every fabric of the list that no panel uses (MD: Fabric List, Delete Unused)."))
     flist.addParmTemplate(rows)
     ptg.append(flist)
     disp = hou.FolderParmTemplate("display3d", "Display", folder_type=hou.folderType.Simple)

@@ -149,6 +149,11 @@ TURNS = {"rot45cw": -45.0, "rot45ccw": 45.0, "rot90cw": -90.0, "rot90ccw": 90.0}
 MATCHUPS = (("matchstart", "To Start"), ("matchcenter", "To Center"), ("matchend", "To End"), ("matchpoint", "Point to Point"),
             ("matchlength", "Match Measurement..."))
 SELECTS = (("lasso", "Polygon Lasso Selection"), ("invert", "Invert Selection"))
+# Fabric and reinforcement in 2D (garment_fabric): Align Grainline Parallel to Segment, Seam Taping of the selected
+# segments / internal lines, Fold Properties of the selected internal line, Strengthen, Flip Normal, Bond, Edit Texture
+FABRIC2D = (("aligngrain", "Align Grainline Parallel to Segment"), ("tape2d", "Seam Taping (Selected Segments)"),
+            ("untape2d", "Remove Seam Taping"), ("foldprops2d", "Fold Properties..."), ("strengthen2d", "Strengthen / Unstrengthen"),
+            ("flipnormal2d", "Flip Normal"), ("bond2d", "Bond..."), ("texture2d", "Edit Texture & Grainline..."))
 CORNERS = ge.CORNERS                          # Offset Pattern Outline: Corner (Default / Right Angled / Unfilled)
 SIDES = ge.SIDES                              # and Side Segment Type (Perpendicular / Extend Side Segments / Mirror)
 LOCK_ITEMS = (("lockall", "Lock All Patterns"), ("unlockall", "Unlock All Patterns"), ("lockpattern", "Lock Pattern"),
@@ -1338,9 +1343,114 @@ class State(object):
             self._advanced(item)
         elif item in ("sew", "editsew"):
             self._sew("sew" if item == "sew" else "edit")
+        elif item in dict(FABRIC2D):
+            self.fabric2d(item)
         elif item == "drape":
             import garment_tools
             garment_tools.drape(gp.downstream(self.node))
+
+    def _fabric_panels(self):
+        """Names of the selected panels, else the panels of the selected points / segments."""
+        names = [self.panels[i]["name"] for i in sorted(self.sel_panels) if i < len(self.panels)]
+        for e in self.sel_edges:
+            o = gp.edge_owner(self.panels, e)
+            if o is not None and o[0]["name"] not in names:
+                names.append(o[0]["name"])
+        for pid in self.sel_pts:
+            o = gp.owner(self.panels, pid)
+            if o is not None and o[0]["name"] not in names:
+                names.append(o[0]["name"])
+        return names
+
+    def fabric2d(self, item, ui=None):
+        """An item of the Fabric menu (garment_fabric), on the selection.  -> what it did, None when nothing."""
+        import garment_fabric as gf
+        ui = ui or hou.ui
+        if self.node is None:
+            return None
+        self._commit()
+        names = self._fabric_panels()
+        try:
+            if item == "aligngrain":
+                if len(self.sel_edges) != 1:
+                    raise ValueError("select one segment (Z), then Align Grainline Parallel to Segment")
+                out = gf.align_grain(self.node, next(iter(self.sel_edges)))
+                self._say("Grainline aligned", "%s: grainline %.1f degrees from pattern y, along the segment" % out)
+            elif item in ("tape2d", "untape2d"):
+                if item == "untape2d":
+                    for n in names:
+                        gf.remove_tape(self.node, n)
+                    out = names
+                    self._say("Taping removed", ", ".join(names) or "nothing selected")
+                else:
+                    if not self.sel_edges:
+                        raise ValueError("select segments or internal lines (Z), then Seam Taping")
+                    import garment_shape                   # the Garment Sim made from this pattern (through Object Merge): its Taping settings
+                    t_ = hou.nodeType(hou.sopNodeTypeCategory(), garment_shape.SIM)
+                    sim = next((n for n in (t_.instances() if t_ is not None else ()) if garment_shape.pattern_of(n) == self.node), None)
+                    opts = {k: sim.evalParm(v) for k, v in (("stretch", "tapestretch"), ("bending", "tapebending"), ("width", "tapewidth"), ("ext", "tapeext"))} \
+                        if sim is not None and sim.parm("tapestretch") is not None else {}
+                    out = []
+                    with hou.undos.group("Garment Pattern: Seam Taping"):
+                        for e in sorted(self.sel_edges):
+                            panel, shape, run = gp.edge_owner(self.panels, e)
+                            out.append(gf.add_tape(self.node, panel["name"], edge=None if shape else e, sid=shape["sid"] if shape else None, **opts))
+                    self._say("Taped %d" % len(out), "Seam Taping on %d segments / lines" % len(out))
+            elif item == "foldprops2d":
+                shape = next((o[1] for o in (gp.edge_owner(self.panels, e) for e in self.sel_edges) if o is not None and o[1] is not None
+                              and not o[1].get("closed")), None)
+                if shape is None:
+                    raise ValueError("select an internal line (Z), then Fold Properties")
+                f = dict({"angle": 180.0, "strength": 0.0, "rendering": "smooth"}, **(shape.get("fold") or {}))
+                b, vals = ui.readMultiInput("Fold of internal line %d" % shape["sid"], ("Fold Angle (deg)", "Fold Strength (0-20)", "Fold Rendering (smooth/sharp)"),
+                                            buttons=("OK", "Cancel"), default_choice=0, close_choice=1, title="Fold Properties",
+                                            initial_contents=("%g" % f["angle"], "%g" % f["strength"], f["rendering"]))
+                if b != 0:
+                    return None
+                r = vals[2].strip().lower()
+                out = gf.set_fold(self.node, shape["sid"], angle=gp.number(vals[0]), strength=gp.number(vals[1]), rendering=r if r in gf.FOLD_RENDER else None)
+                self._say("Fold set", "line %d: angle %g, strength %g, %s" % (shape["sid"], out["angle"], out["strength"], out["rendering"]))
+            elif not names:
+                raise ValueError("select panels (A) first")
+            elif item == "strengthen2d":
+                out = gf.toggle_strengthen(self.node, names)
+                self._say("Strengthened" if out else "Unstrengthened", ", ".join(names))
+            elif item == "flipnormal2d":
+                out = gf.flip_normal(self.node, names)
+                self._say("Flip Normal", ", ".join("%s %s" % (k, "flipped" if v else "back") for k, v in out.items()))
+            elif item == "bond2d":
+                b, vals = ui.readMultiInput("Bond of %s (preset: %s; empty: the preset's; preset 'none' removes it)" % (", ".join(names), ", ".join(gf.BOND_PRESETS)),
+                                            ("Preset", "Stretch (x)", "Bending (x)", "Density (g/m2 added)"), buttons=("OK", "Cancel"),
+                                            default_choice=0, close_choice=1, title="Bond", initial_contents=("Cotton", "", "", ""))
+                if b != 0:
+                    return None
+                preset = vals[0].strip()
+                preset = None if preset.lower() == "none" else next((k for k in gf.BOND_PRESETS if k.lower() == preset.lower()), None) or "Cotton"
+                gf.set_bond(self.node, names, preset, gp.number(vals[1]), gp.number(vals[2]), gp.number(vals[3]))
+                out = names
+                self._say("Bonded" if preset else "Bond removed", "%s: %s" % (", ".join(names), preset or "none"))
+            elif item == "texture2d":
+                p = next(q for q in self.panels if q["name"] == names[0])
+                t = dict({"offset": [0.0, 0.0], "scale": [1.0, 1.0], "rot": 0.0}, **(p.get("tex") or {}))
+                b, vals = ui.readMultiInput("Texture and grainline of %s" % ", ".join(names), ("Offset U (m)", "Offset V (m)", "Width (m)", "Height (m)",
+                                            "Texture Rotation (deg)", "Grainline (deg from y)"), buttons=("OK", "Cancel"), default_choice=0, close_choice=1,
+                                            title="Edit Texture & Grainline", initial_contents=tuple("%g" % v for v in (t["offset"][0], t["offset"][1], t["scale"][0],
+                                                                                                                     t["scale"][1], t["rot"], p.get("grain") or 0.0)))
+                if b != 0:
+                    return None
+                v = [gp.number(x) for x in vals]
+                with hou.undos.group("Garment Pattern: Edit Texture & Grainline"):
+                    gf.set_texture(self.node, names, offset=(v[0], v[1]) if None not in v[:2] else None, scale=(v[2], v[3]) if None not in v[2:4] else None, rot=v[4])
+                    if v[5] is not None:
+                        gf.set_grain(self.node, names, v[5])
+                out = names
+                self._say("Texture set", ", ".join(names))
+        except ValueError as e:
+            self._say("Not done", str(e))
+            out = None
+        self._load()
+        self._redraw()
+        return out
 
     def _set_display(self, name, value):
         """A Display toggle or the 2D Surface of the menu: written to the node's parameter (tool display: no undo step)."""
@@ -3557,6 +3667,10 @@ def createViewerStateTemplate():
     menu.addMenu(adv)
     for item, label in SELECTS:
         menu.addActionItem(item, label)
+    fab = hou.ViewerStateMenu("garment_pattern_fabric", "Fabric & Reinforcement")
+    for item, label in FABRIC2D:
+        fab.addActionItem(item, label)
+    menu.addMenu(fab)
     lock = hou.ViewerStateMenu("garment_pattern_lock", "Lock")
     for item, label in LOCK_ITEMS:
         lock.addActionItem(item, label)

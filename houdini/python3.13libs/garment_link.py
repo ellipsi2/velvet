@@ -59,12 +59,27 @@ MAXG = 4096                                                 # grabbed points at 
 #     defaults not checked).
 #   Default_Fabric (575): Density g/m^2, Stretch Weft / Warp and Shear (Style3D tri_aniso_ke, N/m), Bending Weft /
 #     Warp (edge_aniso_ke), Friction, and Collision Thickness above: Newton's Style3D example values.
+#   Buckling Ratio / Buckling Stiffness (598, 599), percent: an edge whose bend passes the buckling curvature
+#     (1 - ratio / 100) x BUCKLE_CURV gives way: past it, its bending stiffness falls to Buckling Stiffness percent of
+#     itself (0 ratio: no buckling).  A curvature, not an angle, so the mesh size does not change it: an edge's bend
+#     angle is the curvature times its width across (the mean height of its two triangles over it).  An angle of 9
+#     degrees an edge (Ratio 90 of a right angle) was never reached by a stiff square draped over a box (bends 5.5
+#     degrees at the 95th percentile, 7.4 at the 99th on 1.5 cm edges) and it hung as without buckling.  Friction is also the cloth-against-cloth coefficient (602), mixed between two
+#     fabrics as sqrt(a x b).
 SETTINGS = {"selfcollide": 0, "skinoffset": 0.003, "thickness": 0.0015, "ground": 1, "groundheight": 0.0, "gravity": -9.81,
             "avatarcollide": 1, "staticfriction": 0.45, "kineticfriction": 0.45,
             "timestep": 1.0 / 60.0, "substeps": 10, "iterations": 4, "cgiterations": 15, "nonlinear": 1, "airdamping": 0.0,
             "density": 300.0, "stretchweft": 100.0, "stretchwarp": 100.0, "shear": 10.0, "bendweft": 2.0e-5, "bendwarp": 1.0e-5,
-            "fabricfriction": 0.45}
-FABRIC = ("density", "stretchweft", "stretchwarp", "shear", "bendweft", "bendwarp", "fabricfriction", "thickness")   # Default_Fabric
+            "fabricfriction": 0.45, "bucklingratio": 0.0, "bucklingstiffness": 100.0}
+FABRIC = ("density", "stretchweft", "stretchwarp", "shear", "bendweft", "bendwarp", "fabricfriction", "thickness",
+          "bucklingratio", "bucklingstiffness")   # Default_Fabric
+BUCKLE_CURV = 20.0                                          # 1/m: the buckling curvature at Buckling Ratio 0+ (5 cm radius; 0 itself: off)
+# Reinforcement of a generation (garment_fabric.reinforce, all optional in the npz): point_grain (N,) radians each
+# point's panel turns its weft / warp axes by (Edit Texture: Grainline); tri_scale (T, 4) multipliers of each
+# triangle's Stretch-Weft, Stretch-Warp, Shear and Bending (Strengthen, Bond, Seam Taping; an edge takes the larger of
+# its two triangles'); tri_density (T,) g/m^2 added (Bond); hinges (H, 8) x0 x1 u v wing_a wing_b k bend: folds of
+# internal lines (Fold Pattern) as the seams' fold hinge (fold below), k N/m at the wings, bend radians (pi - Fold Angle).
+FOLD_UNIT = 5.0                                             # N/m at the wings per unit of an internal line's Fold Strength (MD 0 - 20: 100 N/m at 20, the seams' strongest)
 DEFAULT_FABRIC = "Default_Fabric"
 # Fabric List (575): more fabrics than Default_Fabric, each with the values of FABRIC; a panel names its fabric (Garment
 # Pattern), so the panels of one garment are simulated with different fabrics at once.  A generation's npz carries
@@ -89,6 +104,8 @@ HDR, CTL, SEW = 16, 8 + MAXG, 4 + 2 * MAXP
 PROPS = ("ua", "va", "ia", "ub", "vb", "ib", "fk", "fbend", "an", "bn", "resta", "restb", "tk", "off", "ap", "bp")
 NPROP = len(PROPS)
 TURNED_K = 100.0                                            # N/m: the fold spring of a Turned seam (Fold Angle 360)
+PRESS_K = 4.0                                               # Press: a pressed seam is Turned with this many times its fold spring
+PRESS_WIDTH, PRESS_BEND = 0.03, 20.0                        # ... and ironed flat: the triangles within PRESS_WIDTH m of it bend this many times as stiffly
 
 
 def no_props(n):
@@ -390,6 +407,53 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False, frames=0, every=
                 spring(q, flags, b, int(props[i, 9]), tk, props[i, 11], first, active, rhs, diags)
 
     @wp.kernel
+    def hinge_force(q: wp.array(dtype=wp.vec3), flags: wp.array(dtype=wp.int32), hinges: wp.array2d(dtype=float), count: int, first: int,
+                    active: int, rhs: wp.array(dtype=wp.vec3), diags: wp.array(dtype=float)):
+        # Fold Pattern: an internal line's fold, the seams' hinge (fold above) on each mesh edge of the line between the
+        # triangles on its two sides (one panel: the same front, so the side called a does not matter)
+        i = wp.tid()
+        if i >= count:
+            return
+        fold(q, flags, int(hinges[i, 0]), int(hinges[i, 1]), int(hinges[i, 2]), int(hinges[i, 3]), int(hinges[i, 4]), int(hinges[i, 5]),
+             hinges[i, 6], hinges[i, 7], first, active, rhs, diags)
+
+    @wp.kernel
+    def buckle_force(q: wp.array(dtype=wp.vec3), flags: wp.array(dtype=wp.int32), be: wp.array2d(dtype=wp.int32), bw: wp.array(dtype=wp.vec4),
+                     bk: wp.array(dtype=float), bg: wp.array(dtype=float), bs: wp.array(dtype=float), active: int,
+                     rhs: wp.array(dtype=wp.vec3), hd: wp.array(dtype=wp.mat33)):
+        # Buckling Ratio / Stiffness: the part (1 - Buckling Stiffness) of an edge's bending stiffness, on Style3D's own
+        # bending (Bergou et al. 2006: E = k/2 |g|^2, g = sum w_j x_j over the edge's 4 points) but saturated: past the
+        # buckling bend (|g| = bg) its force stays at k bg, so the stiffness falls to Style3D's part alone (Buckling
+        # Stiffness); a secant stiffness k s (s = min(1, bg / |g|)) in the solve
+        i = wp.tid()
+        g = wp.vec3(0.0)
+        for j in range(4):
+            g = g + bw[i][j] * q[be[i, j]]
+        lg = wp.length(g)
+        s = float(1.0)
+        if lg > bg[i]:
+            s = bg[i] / lg
+        bs[i] = s
+        k = bk[i] * s
+        for j in range(4):
+            p = be[i, j]
+            wp.atomic_add(rhs, p, g * (-k * bw[i][j]))
+            if (flags[p] & active) != 0:
+                wp.atomic_add(hd, p, wp.identity(3, float) * (k * bw[i][j] * bw[i][j]))
+
+    @wp.kernel
+    def buckle_mul(x: wp.array(dtype=wp.vec3), be: wp.array2d(dtype=wp.int32), bw: wp.array(dtype=wp.vec4), bk: wp.array(dtype=float),
+                   bs: wp.array(dtype=float), hx: wp.array(dtype=wp.vec3)):
+        # the off-diagonal blocks k s w_i w_j of buckle_force, times x
+        i = wp.tid()
+        gx = wp.vec3(0.0)
+        for j in range(4):
+            gx = gx + bw[i][j] * x[be[i, j]]
+        k = bk[i] * bs[i]
+        for j in range(4):
+            wp.atomic_add(hx, be[i, j], (gx - bw[i][j] * x[be[i, j]]) * (k * bw[i][j]))
+
+    @wp.kernel
     def extra_mul(x: wp.array(dtype=wp.vec3), pa: wp.array(dtype=wp.int32), pb: wp.array(dtype=wp.int32), count: wp.array(dtype=wp.int32),
                   props: wp.array2d(dtype=float), hx: wp.array(dtype=wp.vec3)):
         # the off-diagonal part of seam_extra's tension springs (along each side); the fold's diagonal alone
@@ -419,12 +483,16 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False, frames=0, every=
         with np.load("%s_%d.npz" % (prefix, gen)) as f:
             d = {k: f[k] for k in f.files}
         cfg = {k: float(d[k]) if k in d else v for k, v in SETTINGS.items()}
-        uv, uvidx, tris = d["panel_verts"], d["panel_indices"].copy(), d["indices"].copy()
+        uv, uvidx, tris = d["panel_verts"].astype(np.float64), d["panel_indices"].copy(), d["indices"].copy()
+        nv = len(d["vertices"])
+        grain = np.asarray(d["point_grain"], dtype=np.float64) if "point_grain" in d and len(d["point_grain"]) == nv else np.zeros(nv)
+        if np.abs(grain).max(initial=0.0) > 1e-9:          # Grainline: the panel's weft / warp axes turned by its grain angle
+            c, s_ = np.cos(-grain), np.sin(-grain)          # (pattern positions turned the other way: the same rest shape)
+            uv = np.c_[c * uv[:, 0] - s_ * uv[:, 1], s_ * uv[:, 0] + c * uv[:, 1]]
         t = uv[uvidx]
         neg = ((t[:, 1, 0] - t[:, 0, 0]) * (t[:, 2, 1] - t[:, 0, 1]) - (t[:, 2, 0] - t[:, 0, 0]) * (t[:, 1, 1] - t[:, 0, 1])) < 0
         tris[neg] = tris[neg][:, [0, 2, 1]]; uvidx[neg] = uvidx[neg][:, [0, 2, 1]]   # counter-clockwise in pattern space
         rest = np.linalg.norm(uv[uvidx] - uv[np.roll(uvidx, 1, axis=1)], axis=2)
-        nv = len(d["vertices"])
         # the fabric of each triangle and point (Fabric List): row 0 is Default_Fabric (Garment Sim's Default Fabric)
         table = np.array([[cfg[k] for k in FABRIC]], dtype=float)
         tf, pf, fnames = np.zeros(len(tris), dtype=np.int64), np.zeros(nv, dtype=np.int64), [DEFAULT_FABRIC]
@@ -433,7 +501,14 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False, frames=0, every=
             tf = np.clip(np.asarray(d["tri_fabric"], dtype=np.int64), 0, len(table) - 1)
             pf = np.clip(np.asarray(d["point_fabric"], dtype=np.int64), 0, len(table) - 1)
             fnames = [str(x) for x in d["fabric_names"]] if "fabric_names" in d else ["fabric %d" % k for k in range(len(table))]
+        if table.shape[1] < len(FABRIC):                    # an older npz: no buckling columns
+            table = np.c_[table, np.tile([SETTINGS[k] for k in FABRIC[table.shape[1]:]], (len(table), 1))]
         F = {k: table[:, i] for i, k in enumerate(FABRIC)}
+        tscale = np.asarray(d["tri_scale"], dtype=np.float64).reshape(-1, 4) if "tri_scale" in d and len(d["tri_scale"]) == len(tris) else np.ones((len(tris), 4))
+        tdens = np.asarray(d["tri_density"], dtype=np.float64) if "tri_density" in d and len(d["tri_density"]) == len(tris) else np.zeros(len(tris))
+        hinges = np.asarray(d["hinges"], dtype=np.float32).reshape(-1, 8) if "hinges" in d else np.zeros((0, 8), dtype=np.float32)
+        hinges = hinges[(hinges[:, :6] < nv).all(axis=1) & (hinges[:, :6] >= 0).all(axis=1)] if len(hinges) else hinges
+        reinforced = bool(np.abs(tscale - 1.0).max(initial=0.0) > 1e-9 or np.abs(tdens).max(initial=0.0) > 1e-9)
         t2 = uv[uvidx]
         area = ((t2[:, 1, 0] - t2[:, 0, 0]) * (t2[:, 2, 1] - t2[:, 0, 1]) - (t2[:, 2, 0] - t2[:, 0, 0]) * (t2[:, 1, 1] - t2[:, 0, 1])) / 2.0
         valid = area > 0.0                                  # as add_cloth_mesh keeps them (degenerate triangles dropped)
@@ -449,8 +524,9 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False, frames=0, every=
         # to a real cloth: garment_performance.md 9.1).  Stretch-Weft / Warp and Shear per triangle, Bending (weft, warp,
         # bias) per edge with the bias a sixth of weft + warp, as the example's (2e-5, 1e-5, 5e-6), each of its fabric
         bend = np.c_[F["bendweft"], F["bendwarp"], (F["bendweft"] + F["bendwarp"]) / 6.0]
-        if len(table) > 1 and edge_pts is not None:
-            tri_ke = [wp.vec3(*(float(x) for x in row)) for row in np.c_[F["stretchweft"], F["stretchwarp"], F["shear"]][tf]]
+        if (len(table) > 1 or reinforced) and edge_pts is not None:
+            # per triangle: its fabric's stretch and shear times its reinforcement (Strengthen, Bond, Seam Taping)
+            tri_ke = [wp.vec3(*(float(x) for x in row)) for row in np.c_[F["stretchweft"], F["stretchwarp"], F["shear"]][tf] * tscale[:, :3]]
             edge_ke = [wp.vec3(*(float(x) for x in row)) for row in bend[pf[edge_pts]]]
         else:
             tri_ke = wp.vec3(cfg["stretchweft"], cfg["stretchwarp"], cfg["shear"])
@@ -461,10 +537,10 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False, frames=0, every=
             vertices=d["vertices"].tolist(), indices=tris.reshape(-1).tolist(),
             density=cfg["density"] / 1000.0, scale=1.0, particle_radius=max(cfg["skinoffset"], 1.0e-4),   # the body contact's distance
             tri_aniso_ke=tri_ke, edge_aniso_ke=edge_ke)
-        if len(table) > 1:                                  # mass per point from the density (g/m^2 -> kg/m^2) of each triangle
+        if len(table) > 1 or reinforced:                    # mass per point from the density (g/m^2 -> kg/m^2) of each triangle (and its Bond)
             mass = np.zeros(nv)
             for k in range(3):
-                np.add.at(mass, tris[valid][:, k], F["density"][tf[valid]] / 1000.0 * area[valid] / 3.0)
+                np.add.at(mass, tris[valid][:, k], (F["density"][tf[valid]] + tdens[valid]) / 1000.0 * area[valid] / 3.0)
             b.particle_mass[:nv] = mass.tolist()
         # Houdini winds polygons clockwise seen from outside, Warp counter-clockwise.  On a closed body Newton tells
         # inside from outside by ray parity and the order does not matter; on an open one (an avatar's skin: neck,
@@ -476,6 +552,47 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False, frames=0, every=
         if cfg["ground"]:
             b.add_ground_plane(height=cfg["groundheight"])
         model = b.finalize()
+        # Bending of each edge (Style3D's: model.edge_bending_properties[:, 0], read when the solver is made): times the
+        # larger reinforcement of its two triangles; with buckling (its first point's fabric), Style3D keeps Buckling
+        # Stiffness of it and buckle_force adds the rest, saturated at the buckling angle
+        E = model.edge_indices.numpy().astype(np.int64)    # (o0, o1, v0, v1): the edge v0-v1, o0 and o1 opposite
+        ebp = model.edge_bending_properties.numpy().astype(np.float64)
+        tv = np.flatnonzero(valid)
+        on_edge = {}
+        for t in tv:
+            a_, b_, c_ = (int(x) for x in tris[t])
+            for x, y in ((a_, b_), (b_, c_), (c_, a_)):
+                on_edge.setdefault((min(x, y), max(x, y)), []).append(t)
+        emul = np.array([max([tscale[t, 3] for t in on_edge.get((min(v0, v1), max(v0, v1)), [])] or [1.0]) for _, _, v0, v1 in E]) if len(E) else np.zeros(0)
+        ebp[:, 0] *= emul
+        br = F["bucklingratio"][pf[E[:, 2]]] if len(E) else np.zeros(0)
+        bsf = np.clip(F["bucklingstiffness"][pf[E[:, 2]]] / 100.0, 0.0, 1.0) if len(E) else np.zeros(0)
+        bsel = np.flatnonzero((br > 0.0) & (bsf < 1.0) & (E[:, 0] >= 0) & (E[:, 1] >= 0)) if len(E) else np.zeros(0, dtype=np.int64)
+        nb = len(bsel)
+        bw_np = np.zeros((max(nb, 1), 4), dtype=np.float32); bk_np = np.zeros(max(nb, 1), dtype=np.float32); bg_np = np.full(max(nb, 1), 1.0e9, dtype=np.float32)
+        be_np = np.zeros((max(nb, 1), 4), dtype=np.int32)
+        if nb:
+            cot = model.style3d.edge_bending_cot.numpy().astype(np.float64)[bsel]
+            area_e = model.style3d.edge_rest_area.numpy().astype(np.float64)[bsel]
+            w = np.c_[-cot[:, 0] - cot[:, 2], -cot[:, 1] - cot[:, 3], cot[:, 2] + cot[:, 3], cot[:, 0] + cot[:, 1]]   # Newton's eval_bend_kernel
+            kfull = ebp[bsel, 0] * 3.0 / area_e
+            # |g| per radian of bend: wing o0 turned about the edge by a small angle moves its height above the edge
+            Q = np.c_[uv, np.zeros(len(uv))]
+            e0, e1, o0 = Q[E[bsel, 2]], Q[E[bsel, 3]], Q[E[bsel, 0]]
+            t_ = (e1 - e0) / np.maximum(np.linalg.norm(e1 - e0, axis=1, keepdims=True), 1e-12)
+            o1 = Q[E[bsel, 1]]
+            h0 = np.linalg.norm((o0 - e0) - t_ * ((o0 - e0) * t_).sum(1, keepdims=True), axis=1)
+            h1 = np.linalg.norm((o1 - e0) - t_ * ((o1 - e0) * t_).sum(1, keepdims=True), axis=1)
+            per_rad = np.abs(w[:, 0]) * h0
+            bcurv = (1.0 - np.clip(br[bsel], 0.0, 100.0) / 100.0) * BUCKLE_CURV
+            theta = bcurv * (h0 + h1) / 2.0
+            be_np[:] = E[bsel]; bw_np[:] = w; bk_np[:] = kfull * (1.0 - bsf[bsel]); bg_np[:] = per_rad * theta
+            ebp[bsel, 0] *= bsf[bsel]
+        model.edge_bending_properties.assign(ebp.astype(np.float32))
+        be, bw = wp.array(be_np, dtype=wp.int32), wp.array(bw_np, dtype=wp.vec4)
+        bk, bg, bsv = wp.array(bk_np, dtype=float), wp.array(bg_np, dtype=float), wp.ones(max(nb, 1), dtype=float)
+        hinge_np = hinges.copy() if len(hinges) else np.zeros((1, 8), dtype=np.float32)
+        hinge_arr, nh = wp.array(hinge_np, dtype=float), len(hinges)
         model.soft_contact_ke, model.soft_contact_kd = ke, 1.0e-5
         model.set_gravity((0.0, cfg["gravity"], 0.0))
         n = model.particle_count
@@ -523,6 +640,7 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False, frames=0, every=
         pfric = np.maximum(F["fabricfriction"][pf], 0.0)
         mu_sp = wp.array(np.sqrt(pfric * max(cfg["staticfriction"], 0.0)).astype(np.float32), dtype=float)
         mu_kp = wp.array(np.sqrt(pfric * max(cfg["kineticfriction"], 0.0)).astype(np.float32), dtype=float)
+        cfric = wp.array(pfric.astype(np.float32), dtype=float)   # cloth against cloth: each point's fabric Friction (mixed in vf_contact)
         pa, pb = wp.zeros(MAXP, dtype=wp.int32), wp.zeros(MAXP, dtype=wp.int32)
         count, length = wp.zeros(1, dtype=wp.int32), wp.full(MAXP, 1.0e9, dtype=float)
         props = wp.array(no_props(MAXP), dtype=float)       # Seamline Property of the pairs (.swp)
@@ -548,6 +666,10 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False, frames=0, every=
             wp.launch(seam_extra, dim=MAXP, inputs=[q, solver._particle_flags, pa, pb, count, props, int(it == 0), ACTIVE], outputs=[rhs, diags])
             wp.launch(pull_force, dim=MAXG, inputs=[q, solver._particle_flags, sidx, sanchor, sk, scount,
                                                     int(it == 0), ACTIVE], outputs=[rhs, diags])
+            if nh:
+                wp.launch(hinge_force, dim=nh, inputs=[q, solver._particle_flags, hinge_arr, nh, int(it == 0), ACTIVE], outputs=[rhs, diags])
+            if nb:
+                wp.launch(buckle_force, dim=nb, inputs=[q, solver._particle_flags, be, bw, bk, bg, bsv, ACTIVE], outputs=[rhs, hd])
             if shapes:
                 # what static friction has to hold: inertia, stretch, bending, the seams and the pinch (a seam closing
                 # over the body pulls the cloth along it; held back, it was pulled through: test_drape's ellipsoid)
@@ -562,9 +684,9 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False, frames=0, every=
                 wp.launch(gc_.ef_untangle, dim=model.edge_count, inputs=[q, model.tri_indices, model.edge_indices, col.broad_phase_ef, weld, radius,
                                                                        diags, col.stiff_ef, ccount, MAXC, cidx, cw, ca, uvp, comp, reach], outputs=[tangled, rhs, hd])
                 wp.launch(gc_.vf_contact, dim=n, inputs=[q, x_prev, model.tri_indices, col.broad_phase_vf, weld, radius, diags, col.stiff_vf,
-                                                       tangled, ccount, MAXC, cidx, cw, ca, uvp, comp], outputs=[rhs, hd])
+                                                       tangled, ccount, MAXC, cidx, cw, ca, uvp, comp, cfric, friction, eps * dt, s_in.particle_qd, dt], outputs=[rhs, hd])
                 wp.launch(gc_.ee_contact, dim=model.edge_count, inputs=[q, x_prev, model.edge_indices, col.broad_phase_ee, weld, radius, diags,
-                                                                      col.stiff_ee, tangled, ccount, MAXC, cidx, cw, ca, uvp, comp], outputs=[rhs, hd])
+                                                                      col.stiff_ee, tangled, ccount, MAXC, cidx, cw, ca, uvp, comp, cfric, friction, eps * dt, s_in.particle_qd, dt], outputs=[rhs, hd])
 
         def multiply(x):
             hx = mul(x)
@@ -572,6 +694,8 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False, frames=0, every=
                 wp.launch(gc_.contact_mul, dim=MAXC, inputs=[x, ccount, MAXC, cidx, cw, ca], outputs=[hx])
             wp.launch(seam_mul, dim=MAXP, inputs=[x, pa, pb, count, SPRING], outputs=[hx])
             wp.launch(extra_mul, dim=MAXP, inputs=[x, pa, pb, count, props], outputs=[hx])
+            if nb:
+                wp.launch(buckle_mul, dim=nb, inputs=[x, be, bw, bk, bsv], outputs=[hx])
             return hx
         col.accumulate_contact_force, col.hessian_multiply = accumulate, multiply
 
@@ -605,6 +729,17 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False, frames=0, every=
             fnames[k], used[k], F["density"][k], F["stretchweft"][k], F["stretchwarp"][k], F["shear"][k], F["bendweft"][k], F["bendwarp"][k], F["fabricfriction"][k],
             np.sqrt(max(F["fabricfriction"][k], 0.0) * max(cfg["staticfriction"], 0.0)), np.sqrt(max(F["fabricfriction"][k], 0.0) * max(cfg["kineticfriction"], 0.0)),
             F["thickness"][k]) for k in range(len(table)) if used[k] or k == 0), flush=True)
+        if reinforced or nh or nb or np.abs(grain).max(initial=0.0) > 1e-9:
+            sc = np.abs(tscale - 1.0).max(axis=1) > 1e-9
+            print("reinforcement: %d triangles reinforced (stretch x %.3g - %.3g, bending x %.3g - %.3g), %d with added density (max %g g/m2), "
+                  "%d edges bending x %.3g max, %d fold hinges (target bends %s degrees), %d buckling edges (stiffness %s %%, curvature %s /m), "
+                  "grain %s degrees" % (
+                      int(sc.sum()), float(tscale[sc, :3].min()) if sc.any() else 1.0, float(tscale[sc, :3].max()) if sc.any() else 1.0,
+                      float(tscale[sc, 3].min()) if sc.any() else 1.0, float(tscale[sc, 3].max()) if sc.any() else 1.0,
+                      int((tdens > 0).sum()), float(tdens.max(initial=0.0)), int((emul > 1.0 + 1e-9).sum()), float(emul.max(initial=1.0)), nh,
+                      sorted({round(float(np.degrees(x)), 1) for x in hinges[:, 7]}) if nh else [], nb,
+                      sorted({round(float(x * 100), 1) for x in bsf[bsel]}) if nb else [], sorted({round(float(x), 2) for x in (1.0 - br[bsel] / 100.0) * BUCKLE_CURV}) if nb else [],
+                      sorted({round(float(np.degrees(x)), 1) for x in np.unique(grain)})), flush=True)
 
         P = s0.particle_q.numpy()
         before = P.copy()                                   # positions one frame earlier

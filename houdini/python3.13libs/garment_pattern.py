@@ -28,6 +28,15 @@ LINK_KINDS = {SYM: "Symmetric Pattern", SYM_SEW: "Symmetric Pattern (with Sewing
 PANEL_PROPS = ("pdist", "cthick")                     # a panel's own Particle Distance and collision thickness (m)
 PDIST_RANGE = (0.0008, 0.7)                           # MD's Particle Distance: 0.8 - 700 mm
 DEFAULT_FABRIC = "Default_Fabric"                     # a panel's fabric (MD: Fabric List) when it names none
+# a panel's reinforcement and texture (garment_fabric): "strengthen": True (Strengthen, Ctrl+H), "flipnormal": True
+# (Flip Normal), "grain": degrees the grainline (warp) turns from pattern y, "tex": {"offset": [x, y], "scale": [w, h],
+# "rot": degrees} (Edit Texture), "bond": {"preset", "stretch", "bend", "density"} (Bond of the whole pattern),
+# "tapes": [{"tid", "edge" (outline edge id) or "sid" (internal line), "range": [t0, t1], "stretch", "bending" (preset
+# names), "width" (m), "ext": "none" | "to_outline" | "to_tape"}, ...] (Seam Taping)
+PANEL_EXTRA = ("strengthen", "flipnormal", "grain", "tex", "bond", "tapes")
+# an internal shape's: "fold": {"angle": degrees (180 flat), "strength": 0 - 20, "rendering": "smooth" | "sharp"} (Fold
+# Pattern), "bond": as a panel's (a closed shape: the cloth inside it)
+SHAPE_EXTRA = ("fold", "bond")
 
 
 def handle(p, side):
@@ -111,6 +120,9 @@ def load(node):
             if info.get("unfold"):                        # Unfold Symmetric Editing: the mirror point of each point
                 u = info["unfold"]
                 panel["unfold"] = {"pairs": {int(k): int(v) for k, v in u.get("pairs", {}).items()}, "sew": bool(u.get("sew", True))}
+            for key in PANEL_EXTRA:                       # garment_fabric: Strengthen, Flip Normal, grainline, texture, Bond, Seam Taping
+                if info.get(key) not in (None, False, [], {}):
+                    panel[key] = info[key]
         panels.append(panel)
     named = {p["name"]: p for p in panels}
     for prim in inner:
@@ -125,6 +137,9 @@ def load(node):
             shape["meas"] = info["meas"]
         if info.get("pmeas"):
             shape["pmeas"] = {int(k): v for k, v in info["pmeas"].items()}
+        for key in SHAPE_EXTRA:                           # garment_fabric: an internal line's fold, a closed shape's Bond
+            if info.get(key):
+                shape[key] = info[key]
         owner.setdefault("internals", []).append(shape)
     return panels, geo.attribValue("nextid")
 
@@ -184,6 +199,9 @@ def store(node, panels, nextid, locks=None):
             info["darts"] = panel["darts"]
         if panel.get("unfold"):
             info["unfold"] = {"pairs": {str(k): v for k, v in panel["unfold"]["pairs"].items()}, "sew": bool(panel["unfold"].get("sew", True))}
+        for key in PANEL_EXTRA:
+            if panel.get(key) not in (None, False, [], {}):
+                info[key] = panel[key]
         if info:
             poly.setAttribValue("info", json.dumps(info))
     for panel in panels:
@@ -200,6 +218,9 @@ def store(node, panels, nextid, locks=None):
                 info["meas"] = s["meas"]
             if s.get("pmeas"):
                 info["pmeas"] = {str(k): v for k, v in s["pmeas"].items()}
+            for key in SHAPE_EXTRA:
+                if s.get(key):
+                    info[key] = s[key]
             poly.setAttribValue("info", json.dumps(info))
     geo.setGlobalAttribValue("nextid", nextid)
     for k in LOCKS:
@@ -610,7 +631,12 @@ def outline(panel):
 def cook(py):
     """Python SOP inside the asset."""
     geo = py.geometry()
-    panels, _ = load(py.parent())
+    node = py.parent()
+    panels, _ = load(node)
+    import garment_fabric                                 # reinforcement and texture of the panels, for Garment Mesh and the solver
+    extra = garment_fabric.extra_of(panels, *(not node.parm(k) or bool(node.evalParm(k)) for k in ("unifiedmap", "texrepeat")))
+    geo.addAttrib(hou.attribType.Global, "garment_extra", "")
+    geo.setGlobalAttribValue("garment_extra", json.dumps(extra) if extra else "")
     geo.addAttrib(hou.attribType.Prim, "panel", "")
     geo.addAttrib(hou.attribType.Prim, "edge", 0)
     geo.addAttrib(hou.attribType.Prim, "edgeid", -1)
@@ -1202,7 +1228,7 @@ def unlink(panels, names):
 
 # ---- the seams of Garment Sew with a symmetric link with sewing
 # Seamline Property of a seam (MD's Property Editor of a sewing line): Garment Sew's multiparm parameters
-SEAM_PARMS = ("sname", "turned", "foldangle", "foldstrength", "tensiontype", "tension", "ratio", "sublayer", "hidden")
+SEAM_PARMS = ("sname", "turned", "foldangle", "foldstrength", "tensiontype", "tension", "ratio", "sublayer", "hidden", "pressed")
 FULL = (0.0, 1.0)
 
 
