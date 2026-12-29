@@ -14,7 +14,19 @@ Marvelous Designer's Avatar Measure (garment_measure.py; the tapes are the node'
   - A click on a tape selects it (yellow); Delete deletes it; the menu's Edit Measurement... sets its name, type and
     show (its lengths shown), Change Tape Type switches Basic <-> Surface, Show / Hide it or all of them (Show Tape
     Measures), Duplicate Tape Symmetrically mirrors it to the other side.  The pattern tool's Match Length to Avatar
-    Tape... gives a segment a tape's length."""
+    Tape... gives a segment a tape's length.
+3D lines (garment_pen.py; the node's seventh output draws them; right mouse button > 3D Lines):
+  - 3D Pen (Avatar): click points on the skin (Ctrl: a curve point); the first point again closes the line, a double
+    click or Enter ends it open, Esc drops it.  Symmetric Drawing: its mirror image too; Draw in Space (P): straight /
+    curved in space instead of on the skin.
+  - 3D Pencil (Avatar): press and drag over the skin: a freehand line (ending near its start: closed).
+  - Eraser: press and drag: the lines under the stroke are rubbed out.
+  - Edit 3D Line: click a line to select it (Shift: more, Ctrl+A: all), press on a control point and drag it over the
+    skin, Ctrl+click on a line: a point there (Alt: a curve point), Del: the pressed point or the selected lines,
+    Alt+drag: the selected lines move with the pointer (the gizmo), the menu: Move, Straight, Show / Hide.
+  - Flatten: click the regions the lines close (lit); Enter: each a pattern panel, Shift+Enter: one panel of them
+    (Garment Avatar's Flatten To; their shared lines sewn), Flattening as Straight Line: a picked line comes out
+    straight."""
 import time
 import hou
 import numpy as np
@@ -35,7 +47,16 @@ TAPE_MODES = (("tapebasiccirc", ("circ", "basic"), "Basic Circumference"), ("tap
 TAPE_ITEMS = (("tapeedit", "Edit Measurement..."), ("tapetype", "Change Tape Type (Basic / Surface)"), ("tapeshow", "Show / Hide Selected Tape"),
               ("tapeshowall", "Show All Tapes"), ("tapehideall", "Hide All Tapes"), ("tapemirror", "Duplicate Tape Symmetrically"),
               ("tapedelete", "Delete Tape (Del)"))
-TAPE_LINES = (("tapes", (1.0, 0.6, 0.2), 2.0), ("tapesel", (1.0, 0.95, 0.2), 3.0), ("tapetemp", (0.75, 0.35, 1.0), 2.0))
+TAPE_LINES = (("tapes", (1.0, 0.6, 0.2), 2.0), ("tapesel", (1.0, 0.95, 0.2), 3.0), ("tapetemp", (0.75, 0.35, 1.0), 2.0),
+              ("penlines", (1.0, 0.85, 0.2), 2.0), ("pensel", (0.2, 1.0, 1.0), 3.0), ("pentemp", (1.0, 0.4, 0.8), 2.0), ("regions", (0.3, 1.0, 0.4), 3.0))
+PEN_MODES = (("pen3davatar", "pen", "3D Pen (Avatar)"), ("pencil3davatar", "pencil", "3D Pencil (Avatar)"), ("eraser3davatar", "eraser", "Eraser"),
+             ("editline3davatar", "edit", "Edit 3D Line"), ("flatten3davatar", "flatten", "Flatten (Click Regions)"))
+PEN_TOGGLES = (("pensym", "Symmetric Drawing"), ("penspace", "Draw in Space (off: on the Surface)"))
+PEN_ITEMS = (("penfinish", "Finish Line (Enter)"), ("flattengo", "Flatten Picked Regions (Enter)"), ("flattenmerge", "Flatten Picked Regions as One (Shift+Enter)"),
+             ("linestraight", "Flattening as Straight Line (Picked Lines)"), ("lineshow", "Show / Hide Picked Lines"), ("lineshowall", "Show All Lines"),
+             ("linehideall", "Hide All Lines"), ("lineselall", "Select All Lines (Ctrl+A)"), ("linemove", "Move Picked Lines..."),
+             ("lineprops", "Line Properties..."), ("linedel", "Delete Picked Lines (Del)"))
+ERASE = 0.006                                      # m: the eraser's radius
 DOUBLE = 0.35                                      # s: two clicks this close make a double click (ends a tape)
 
 
@@ -63,6 +84,8 @@ class State(object):
             d.setParams({"color1": hou.Vector4(color + (1.0,)), "line_width": width})
             self.draw[key] = d
         self.tmode, self.tpts, self.tape_sel, self.last_pick = None, [], None, (0.0, None)
+        self.pmode, self.ppts, self.pkinds, self.pstroke, self.psel, self.pdrag, self.regions_on = None, [], [], [], set(), None, []
+        self.pen_sym, self.pen_space, self.last_point = False, False, None
 
     def _say(self, short, detail=None):
         self.scene_viewer.flashMessage(ICON, short, 4.0)
@@ -128,6 +151,7 @@ class State(object):
         self.draw["tapes"].setGeometry(tapes)
         self.draw["tapesel"].setGeometry(self._tape_geo(self.tape_sel) if self.tape_sel is not None else hou.Geometry())
         self.draw["tapetemp"].setGeometry(self._temp_geo())
+        self._pen_refresh()
         self.scene_viewer.curViewport().draw()
 
     # ---- picking
@@ -163,6 +187,8 @@ class State(object):
         reason = ui_event.reason()
         if self.node is None:
             return False
+        if self.pmode is not None:
+            return self._pen_event(ui_event, reason)
         if self.tmode is not None:
             return self._tape_event(ui_event, reason)
         if reason in (hou.uiEventReason.Start, hou.uiEventReason.Picked):
@@ -196,6 +222,8 @@ class State(object):
     # ---- keys and menu
     def onKeyEvent(self, kwargs):
         key = kwargs["ui_event"].device().keyString().lower()
+        if self.pmode is not None and self.pen_key(key):
+            return True
         if key in ("enter", "return") and self.tmode is not None and self.tmode[0] == "line":
             self.finish_tape()
         elif key in ("esc", "escape") and self.tmode is not None and self.tpts:
@@ -225,6 +253,16 @@ class State(object):
                 states[item]["value"] = self.tmode == mode
             except (KeyError, TypeError):
                 pass
+        for item, mode, _ in PEN_MODES:
+            try:
+                states[item]["value"] = self.pmode == mode
+            except (KeyError, TypeError):
+                pass
+        for item, on in (("pensym", self.pen_sym), ("penspace", self.pen_space)):
+            try:
+                states[item]["value"] = on
+            except (KeyError, TypeError):
+                pass
 
     def _act(self, item):
         if self.node is None:
@@ -234,6 +272,21 @@ class State(object):
             return
         if item in dict(TAPE_ITEMS):
             self.tape_action(item)
+            self._refresh()
+            return
+        if item in dict((k, m) for k, m, _ in PEN_MODES):
+            self.set_pen_mode(dict((k, m) for k, m, _ in PEN_MODES)[item])
+            return
+        if item == "pensym":
+            self.pen_sym = not self.pen_sym
+            self._say("Symmetric Drawing %s" % ("on" if self.pen_sym else "off"))
+            return
+        if item == "penspace":
+            self.pen_space = not self.pen_space
+            self._say("Draw %s" % ("in space" if self.pen_space else "on the surface"))
+            return
+        if item in dict(PEN_ITEMS):
+            self.pen_action(item)
             self._refresh()
             return
         if item == "delete":
@@ -433,6 +486,350 @@ class State(object):
         return None
 
 
+    # ---- 3D lines (garment_pen)
+    def set_pen_mode(self, mode):
+        self.pmode = None if mode == self.pmode else mode
+        self.ppts, self.pkinds, self.pstroke, self.pdrag = [], [], [], None
+        self.tmode = None
+        if self.pmode is None:
+            self._say("3D lines off")
+        else:
+            label = next(l for _, m, l in PEN_MODES if m == self.pmode)
+            self._say(label, {"pen": "click points on the skin (Ctrl: curve point); the first point again closes it, Enter or a double click ends it",
+                              "pencil": "press and drag over the skin: a freehand line",
+                              "eraser": "press and drag over the lines to rub them out",
+                              "edit": "click a line (Shift: more, Ctrl+A: all); drag a control point; Ctrl+click a line: a point (Alt: curve); Alt+drag: move the picked lines",
+                              "flatten": "click the regions closed by the lines, then Enter (Shift+Enter: one panel)"}[self.pmode])
+        self._refresh()
+
+    def _alt(self, ui_event):
+        try:
+            return bool(ui_event.device().isAltKey())
+        except AttributeError:
+            return bool(getattr(ui_event.device(), "alt", False))
+
+    def _ctrl(self, ui_event):
+        try:
+            return bool(ui_event.device().isCtrlKey())
+        except AttributeError:
+            return bool(getattr(ui_event.device(), "ctrl", False))
+
+    def _pen_event(self, ui_event, reason):
+        import garment_pen as gpen
+        R = hou.uiEventReason
+        mode = self.pmode
+        if reason == R.Located:
+            return False
+        p = self._skin_hit(ui_event)
+        if mode == "pen":
+            if reason != R.Picked:
+                return True
+            if p is None:
+                self._say("No skin there", "click on the avatar's skin")
+                return True
+            return self.pen_click(p, self._ctrl(ui_event))
+        if mode in ("pencil", "eraser"):
+            if reason == R.Start:
+                self.pstroke = [p] if p is not None else []
+                return True
+            if reason == R.Active:
+                if p is not None and (not self.pstroke or np.linalg.norm(p - self.pstroke[-1]) > 0.001):
+                    self.pstroke.append(p)
+                    self._refresh()
+                return True
+            if reason in (R.Changed, R.Picked):
+                stroke, self.pstroke = self.pstroke + ([p] if p is not None else []), []
+                return self.pen_stroke(stroke)
+            return True
+        if mode == "flatten":
+            if reason not in (R.Picked, R.Start) or p is None:
+                return True
+            rid = gpen.region_at(self.node, p)
+            if rid is None:
+                self._say("No region there", "click inside a region closed by the lines")
+            elif rid in self.regions_on:
+                self.regions_on.remove(rid)
+            else:
+                self.regions_on.append(rid)
+            self._say("%d regions picked" % len(self.regions_on), "Enter: Flatten, Shift+Enter: one panel")
+            self._refresh()
+            return True
+        if mode == "edit":
+            scr = np.array(self._screen(ui_event), dtype=float)
+            if reason == R.Start:
+                if self._alt(ui_event) and self.psel and p is not None:
+                    self.pdrag = {"kind": "lines", "from": p, "screen": scr}
+                    return True
+                pt = self.last_point = self.point_at(ui_event)
+                if pt is not None:
+                    self.pdrag = {"kind": "point", "pt": pt, "screen": scr}
+                return True
+            if reason == R.Active:
+                return True
+            if reason == R.Changed and self.pdrag is not None:
+                d, self.pdrag = self.pdrag, None
+                if p is not None and np.linalg.norm(scr - d["screen"]) >= 3.0:
+                    if d["kind"] == "point":
+                        gpen.move_point(self.node, d["pt"][0], d["pt"][1], p)
+                    else:
+                        gpen.move_lines(self.node, sorted(self.psel), p - d["from"])
+                    self._refresh()
+                    return True
+                reason = R.Picked                          # pressed and let go in place: a click
+            if reason in (R.Picked, R.Changed):
+                return self.edit_click(self.line_at(ui_event), p, self._shift(ui_event), self._ctrl(ui_event), self._alt(ui_event))
+            return True
+        return True
+
+    def edit_click(self, lid, p, shift=False, ctrl=False, alt=False):
+        """A click of Edit 3D Line on line lid (None: off the lines) at skin point p."""
+        import garment_pen as gpen
+        if lid is None:
+            if not shift:
+                self.psel = set()
+            self._refresh()
+            return True
+        if ctrl and p is not None:
+            k = gpen.insert_point(self.node, lid, p, alt)
+            self._say("Point added", "line %d, point %s" % (lid, k))
+        elif shift:
+            self.psel ^= {lid}
+        else:
+            self.psel = {lid}
+            l = next((l for l in gpen.load_lines(self.node)["lines"] if l["id"] == lid), None)
+            if l is not None:
+                self._say(l["name"], "%d points, %s, %s%s" % (len(l["pts"]), "closed" if l["closed"] else "open", l["mode"],
+                                                             ", straight when flattened" if l.get("straight") else ""))
+        self._refresh()
+        return True
+
+    def pen_click(self, p, curve=False, now=None):
+        """A click of 3D Pen (Avatar) at skin point p (world).  -> the line made, or True."""
+        now = time.monotonic() if now is None else now
+        last_t, last_p = self.last_pick
+        self.last_pick = (now, p)
+        if len(self.ppts) >= 3 and np.linalg.norm(p - self.ppts[0]) < 0.008:
+            return self.pen_finish(True)
+        if last_p is not None and now - last_t < DOUBLE and len(self.ppts) >= 2 and np.linalg.norm(p - last_p) < 0.01:
+            return self.pen_finish(False)
+        self.ppts.append(np.asarray(p, dtype=float))
+        self.pkinds.append(1 if curve else 0)
+        self._say("%d points" % len(self.ppts), "the first point again closes it, Enter ends it")
+        self._refresh()
+        return True
+
+    def pen_finish(self, closed=False):
+        import garment_pen as gpen
+        if len(self.ppts) < 2:
+            self._say("Two points at least", "click two or more points on the skin")
+            return None
+        pts, kinds = self.ppts, self.pkinds
+        self.ppts, self.pkinds = [], []
+        try:
+            l = gpen.add_line(self.node, pts, kinds, closed, "pen", "space" if self.pen_space else "surface", self.pen_sym)
+        except ValueError as e:
+            self._say("Not made", str(e))
+            return None
+        self.psel = {l["id"]}
+        self._say(l["name"], "%d points%s%s" % (len(pts), ", closed" if closed else "", ", and its mirror" if self.pen_sym else ""))
+        self._refresh()
+        return l
+
+    def pen_stroke(self, stroke):
+        import garment_pen as gpen
+        if len(stroke) < 2:
+            return True
+        X = np.array(stroke)
+        try:
+            if self.pmode == "eraser":
+                n = gpen.erase(self.node, X, ERASE)
+                self._say("Erased", "%d lines changed" % n)
+                self._refresh()
+                return n
+            closed = len(X) > 8 and np.linalg.norm(X[-1] - X[0]) < 0.01
+            l = gpen.pencil_line(self.node, X, closed, self.pen_sym, "space" if self.pen_space else "surface")
+        except ValueError as e:
+            self._say("Not made", str(e))
+            return None
+        self.psel = {l["id"]}
+        self._say(l["name"], "%d curve points%s" % (len(l["pts"]), ", closed" if closed else ""))
+        self._refresh()
+        return l
+
+    def _line_screen(self):
+        """[(line id, screen points (K, 2))] of the drawn lines."""
+        out = self.node.geometry(6) if self.node is not None else None
+        if out is None or out.findPrimAttrib("lineid") is None:
+            return []
+        vp = self.scene_viewer.curViewport()
+        out_l = []
+        for prim in out.prims():
+            s = [tuple(vp.mapToScreen(v.point().position()))[:2] for v in prim.vertices()]
+            if prim.isClosed() and s:
+                s.append(s[0])
+            out_l.append((prim.attribValue("lineid"), np.array(s, dtype=float)))
+        return out_l
+
+    def line_at(self, ui_event):
+        m = np.array(self._screen(ui_event), dtype=float)
+        best = None
+        for lid, s in self._line_screen():
+            if len(s) < 2:
+                continue
+            d = _segment_distance(m, s[:-1], s[1:]).min()
+            if d < PICK and (best is None or d < best[0]):
+                best = (d, lid)
+        return best and best[1]
+
+    def point_at(self, ui_event):
+        """(line id, index) of the control point within PICK pixels of the pointer, or None."""
+        import garment_pen as gpen
+        vp = self.scene_viewer.curViewport()
+        m = np.array(self._screen(ui_event), dtype=float)
+        off = gpen._offset(self.node)
+        best = None
+        for l in gpen.load_lines(self.node)["lines"]:
+            if not l.get("show", True):
+                continue
+            for k, q in enumerate(np.asarray(l["pts"], dtype=float) + off):
+                s = np.array(tuple(vp.mapToScreen(hou.Vector3(*q)))[:2], dtype=float)
+                d = float(np.linalg.norm(s - m))
+                if d < PICK and (best is None or d < best[0]):
+                    best = (d, (l["id"], k))
+        return best and best[1]
+
+    def pen_key(self, key):
+        if key in ("enter", "return"):
+            if self.pmode == "pen":
+                self.pen_finish(False)
+            elif self.pmode == "flatten":
+                self.pen_action("flattengo")
+            return True
+        if key in ("shift+enter", "shift+return") and self.pmode == "flatten":
+            self.pen_action("flattenmerge")
+            return True
+        if key == "ctrl+a":
+            self.pen_action("lineselall")
+            return True
+        if key == "p" and self.pmode in ("pen", "pencil"):          # P: Draw in Space / on the Surface
+            self.pen_space = not self.pen_space
+            self._say("Draw %s" % ("in space" if self.pen_space else "on the surface"))
+            return True
+        if key in ("del", "delete", "backspace"):
+            if self.pmode == "pen" and self.ppts:
+                self.ppts.pop(); self.pkinds.pop()
+            elif self.pmode == "edit" and self.last_point is not None:
+                import garment_pen as gpen
+                gpen.delete_points(self.node, [self.last_point])
+                self.last_point = None
+            else:
+                self.pen_action("linedel")
+            self._refresh()
+            return True
+        if key in ("esc", "escape"):
+            self.ppts, self.pkinds, self.pstroke, self.regions_on, self.pdrag = [], [], [], [], None
+            self._say("Cancelled")
+            self._refresh()
+            return True
+        return False
+
+    def pen_action(self, item, ui=None):
+        import garment_pen as gpen
+        ui = ui or hou.ui
+        try:
+            if item == "penfinish":
+                return self.pen_finish(False)
+            if item in ("flattengo", "flattenmerge"):
+                if not self.regions_on:
+                    self._say("Pick regions", "Flatten: click the regions first")
+                    return None
+                pat = gpen.flat_target(self.node)
+                if pat is None:
+                    self._say("No Garment Pattern", "set the node's Flatten To")
+                    return None
+                out = gpen.flatten(self.node, self.regions_on, pat, merge=item == "flattenmerge")
+                self.regions_on = []
+                self._say("Flattened %d" % len(out["panels"]), "%s: %s, %d seams" % (pat.name(), ", ".join(out["panels"]), len(out["seams"])))
+                return out
+            if item == "lineselall":
+                self.psel = {l["id"] for l in gpen.load_lines(self.node)["lines"]}
+                self._say("%d lines selected" % len(self.psel))
+                return self.psel
+            if item == "lineshowall":
+                return gpen.show_all(self.node, True)
+            if item == "linehideall":
+                return gpen.show_all(self.node, False)
+            if not self.psel:
+                self._say("Select a line", "Edit 3D Line: click a line first")
+                return None
+            lines = {l["id"]: l for l in gpen.load_lines(self.node)["lines"]}
+            if item == "linestraight":
+                for lid in self.psel:
+                    gpen.set_line(self.node, lid, straight=not lines[lid].get("straight"))
+                return sorted(self.psel)
+            if item == "lineshow":
+                for lid in self.psel:
+                    gpen.set_line(self.node, lid, show=not lines[lid].get("show", True))
+                return sorted(self.psel)
+            if item == "linedel":
+                n = gpen.delete_lines(self.node, sorted(self.psel))
+                self.psel = set()
+                return n
+            if item == "linemove":
+                b, v = ui.readMultiInput("Move Lines", ("X (mm)", "Y (mm)", "Z (mm)"), buttons=("OK", "Cancel"), default_choice=0, close_choice=1,
+                                         initial_contents=("0", "0", "0"))
+                if b != 0:
+                    return None
+                return gpen.move_lines(self.node, sorted(self.psel), np.array([float(x or 0) for x in v]) / 1000.0)
+            if item == "lineprops":
+                lid = sorted(self.psel)[0]
+                l = lines[lid]
+                b, v = ui.readMultiInput("Line Properties", ("Name", "Mode (surface / space)", "Closed (0 / 1)", "Straight when Flattened (0 / 1)", "Show (0 / 1)"),
+                                         buttons=("OK", "Cancel"), default_choice=0, close_choice=1,
+                                         initial_contents=(l["name"], l["mode"], "%d" % l["closed"], "%d" % l.get("straight", False), "%d" % l.get("show", True)))
+                if b != 0:
+                    return None
+                return gpen.set_line(self.node, lid, name=v[0].strip() or l["name"], mode="space" if v[1].strip().lower().startswith("sp") else "surface",
+                                     closed=v[2].strip() == "1", straight=v[3].strip() == "1", show=v[4].strip() != "0")
+        except ValueError as e:
+            a, _, b_ = str(e).partition("|")
+            self._say(a, b_ or a)
+            return None
+        return None
+
+    def _pen_refresh(self):
+        import garment_pen as gpen
+        out = self.node.geometry(6) if self.node is not None and len(self.node.outputConnectors()) > 6 else None
+        lines, sel = hou.Geometry(), hou.Geometry()
+        if out is not None:
+            lines.merge(out)
+            if self.psel and out.findPrimAttrib("lineid") is not None:
+                sel.merge(out)
+                sel.deletePrims([p for p in sel.prims() if p.attribValue("lineid") not in self.psel])
+        self.draw["penlines"].setGeometry(lines)
+        self.draw["pensel"].setGeometry(sel)
+        tmp = hou.Geometry()
+        pts = [tuple(float(c) for c in q) for q in (self.ppts or self.pstroke)]
+        if len(pts) >= 2:
+            poly = tmp.createPolygon(is_closed=False)
+            for q in tmp.createPoints(pts):
+                poly.addVertex(q)
+        elif pts:
+            tmp.createPoints(pts)
+        self.draw["pentemp"].setGeometry(tmp)
+        reg = hou.Geometry()
+        if self.regions_on and self.node is not None:
+            try:
+                for rid in self.regions_on:
+                    for e in gpen.region_lines(self.node, rid):
+                        poly = reg.createPolygon(is_closed=False)
+                        for q in reg.createPoints([tuple(float(c) for c in x) for x in e]):
+                            poly.addVertex(q)
+            except (ValueError, StopIteration):
+                self.regions_on = []
+        self.draw["regions"].setGeometry(reg)
+
+
 def createViewerStateTemplate():
     template = hou.ViewerStateTemplate(NAME, "Edit Bounding Volumes", hou.sopNodeTypeCategory())
     template.bindFactory(State)
@@ -451,5 +848,15 @@ def createViewerStateTemplate():
     for item, label in TAPE_ITEMS:
         tape.addActionItem(item, label)
     menu.addMenu(tape)
+    pen = hou.ViewerStateMenu(NAME + "_pen", "3D Lines")
+    for item, _, label in PEN_MODES:
+        pen.addToggleItem(item, label, False)
+    pen.addSeparator()
+    for item, label in PEN_TOGGLES:
+        pen.addToggleItem(item, label, False)
+    pen.addSeparator()
+    for item, label in PEN_ITEMS:
+        pen.addActionItem(item, label)
+    menu.addMenu(pen)
     template.bindMenu(menu)
     return template

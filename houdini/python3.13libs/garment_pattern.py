@@ -39,10 +39,11 @@ DEFAULT_FABRIC = "Default_Fabric"                     # a panel's fabric (MD: Fa
 # side and its Rendering Thickness (garment_material, Garment Finish); "skive": percent the whole pattern is skived
 # (thinned), "pressure": its Air Pressure (Pa), "velcro": {"kind": "hook" | "loop", "active": bool} (Hook & Loop of the
 # whole pattern), "archived": True (Pattern Archive: kept in 2D only), "order": its place in the drawing order
-# (garment_craft)
+# (garment_craft); "pipings", "bindings" (garment_piping), "puckers" (garment_pucker), "graphics" (garment_graphic),
+# "flatmap": the flattening map of a panel Flattened from avatar lines (garment_pen)
 PANEL_EXTRA = ("strengthen", "flipnormal", "grain", "tex", "bond", "tapes", "buttons", "holes", "stitches", "pleats", "elastic",
                "layer", "frozen", "deactivate", "solidify", "shrink", "fabric_back", "fabric_side", "rthick",
-               "skive", "pressure", "velcro", "archived", "order")
+               "skive", "pressure", "velcro", "archived", "order", "pipings", "bindings", "puckers", "graphics", "flatmap")
 # an internal shape's: "fold": {"angle": degrees (180 flat), "strength": 0 - 20, "rendering": "smooth" | "sharp", and
 # for a Variable fold "mode": "variable", "angle_start", "angle_end" (degrees at its first and last point), "reverse"}
 # (Fold Pattern), "bond": as a panel's (a closed shape: the cloth inside it), "skive": percent (a closed shape: the
@@ -655,7 +656,8 @@ def cook(py):
     geo.addAttrib(hou.attribType.Global, "garment_extra", "")
     geo.setGlobalAttribValue("garment_extra", json.dumps(extra) if extra else "")
     import garment_trim                                   # buttons, buttonholes, topstitches for Garment Sim (solver and 3D)
-    trim = garment_trim.trim_of(panels, garment_trim.load_styles(node)) if any(p.get(k) for p in panels for k in ("buttons", "holes", "stitches")) else {}
+    trim = garment_trim.trim_of(panels, garment_trim.load_styles(node), garment_trim.raw_styles(node)) \
+        if any(p.get(k) for p in panels for k in garment_trim.TRIM_KEYS) else {}
     if trim:
         geo.addAttrib(hou.attribType.Global, "garment_trim", "")
         geo.setGlobalAttribValue("garment_trim", json.dumps(trim))

@@ -60,7 +60,8 @@ HOLE_STYLE = {"name": DEFAULT["hole"], "shape": "straight", "width": 0.018, "hei
 STITCH_STYLE = {"name": DEFAULT["stitch"], "preset": "single", "kind": "straight", "lines": 1, "length": 0.003, "space": 0.0015,
                 "thickness": 0.0006, "offset": 0.005, "spacing": 0.004, "width": 0.003, "face": "front", "color": [0.95, 0.9, 0.75],
                 "corner": "curved", "optimize": False, "render": "3d", "texture": "", "normalmap": "", "normalstrength": 1.0,
-                "exaggerate": False, "exdepth": 0.0005, "exwidth": 0.0015, "exstrength": 1.0, "gloss": 0.3, "mattype": "fabric_shiny"}
+                "exaggerate": False, "exdepth": 0.0005, "exwidth": 0.0015, "exstrength": 1.0, "gloss": 0.3, "mattype": "fabric_shiny",
+                "obj": "", "mesh": None, "opacitymap": "", "roughnessmap": "", "displacementmap": ""}
 STYLE = {"button": BUTTON_STYLE, "hole": HOLE_STYLE, "stitch": STITCH_STYLE}
 # MD's Style Preset of a topstitch (Custom, Bartack, Buttonhole, Single, Overlock, Pickstitch, Zigzag) and Double /
 # Triple / Chain; a preset sets these keys, a value changed afterwards makes the style Custom
@@ -86,13 +87,13 @@ RANGES = {"button": {"width": (0.002, 0.1), "thickness": (0.0005, 0.03), "weight
 MAT_TYPES = ("plastic", "metal", "fabric_matte", "fabric_shiny", "leather", "silk_satin", "velvet", "toon")   # garment_material.MATERIAL_TYPES
 CHOICES = {"button": {"shape": BUTTON_SHAPES, "thread": BUTTON_THREADS, "mattype": MAT_TYPES, "threadmaterial": ("separate", "button")},
            "hole": {"shape": HOLE_SHAPES, "mattype": MAT_TYPES},
-           "stitch": {"preset": PRESETS, "kind": STITCH_KINDS, "face": FACES, "corner": CORNERS, "render": ("3d", "texture"), "mattype": MAT_TYPES}}
+           "stitch": {"preset": PRESETS, "kind": STITCH_KINDS, "face": FACES, "corner": CORNERS, "render": ("3d", "texture", "obj"), "mattype": MAT_TYPES}}
 BUTTON = {"angle": 0.0, "thread": 0.001, "collide": True, "active": True, "fixed": False, "layers": 2, "flip": False, "fasten": None,
           "lift": [0.0, 0.0, 0.0], "group": None, "meas": False}
 HOLE = {"angle": 0.0, "zoff": 0.00013, "bind": 0.5, "active": True, "fixed": False, "layers": 2, "flip": False, "group": None, "meas": False}
 STITCH = {"range": [0.0, 1.0], "flip": False, "extend": False, "offset": None, "pair": None}
 STITCH_RENDER = ("render", "texture", "normalmap", "normalstrength", "exaggerate", "exdepth", "exwidth", "exstrength", "length", "width",
-                 "gloss", "mattype")                     # what the bake (garment_bake) reads of a topstitch's style
+                 "gloss", "mattype", "mesh", "opacitymap", "roughnessmap", "displacementmap")                     # what the bake (garment_bake) reads of a topstitch's style
 THREAD_MAX = 0.01                                       # MD: thread length 0 - 1 cm
 OBJ_MAX = 1000                                          # Register Custom OBJ as Button: vertices at most
 BUTTON_K = 1.0e4                                        # N/m: the link of a fastened button (as a seam's spring)
@@ -119,13 +120,37 @@ def load_styles(node):
     return out
 
 
-def store_styles(node, styles, label=None):
-    """Write the styles to the node (one undo step when labelled)."""
+def raw_styles(node):
+    """The node's whole trimstyles json (the buttons', buttonholes', topstitches' and the other style lists kept
+    there: puckering (garment_pucker), graphics (garment_graphic))."""
+    geo = _pattern_geo(node)
+    if geo is not None and geo.findGlobalAttrib("trimstyles") is not None and geo.attribValue("trimstyles"):
+        return json.loads(geo.attribValue("trimstyles"))
+    return {}
+
+
+def store_raw_styles(node, raw, label=None):
     geo = _pattern_geo(node)
     g = geo.freeze() if geo is not None else hou.Geometry()
     if g.findGlobalAttrib("trimstyles") is None:
         g.addAttrib(hou.attribType.Global, "trimstyles", "")
-    g.setGlobalAttribValue("trimstyles", json.dumps({k: styles[k] for k in KINDS}))
+    g.setGlobalAttribValue("trimstyles", json.dumps(raw))
+    if label:
+        with hou.undos.group(label):
+            node.parm("pattern").set(g)
+    else:
+        node.parm("pattern").set(g)
+
+
+def store_styles(node, styles, label=None):
+    """Write the styles to the node (one undo step when labelled); the other style lists stay."""
+    geo = _pattern_geo(node)
+    g = geo.freeze() if geo is not None else hou.Geometry()
+    if g.findGlobalAttrib("trimstyles") is None:
+        g.addAttrib(hou.attribType.Global, "trimstyles", "")
+    raw = raw_styles(node)
+    raw.update({k: styles[k] for k in KINDS})
+    g.setGlobalAttribValue("trimstyles", json.dumps(raw))
     if label:
         with hou.undos.group(label):
             node.parm("pattern").set(g)
@@ -169,7 +194,7 @@ def _check(kind, key, value):
         return [min(max(x, 0.0), 1.0) for x in c]
     if key in ("optimize", "exaggerate"):
         return bool(value)
-    if key in ("obj", "image", "texture", "threadtexture", "normalmap"):
+    if key in ("obj", "image", "texture", "threadtexture", "normalmap", "opacitymap", "roughnessmap", "displacementmap"):
         return str(value or "")
     if key == "mesh":
         return value
@@ -268,7 +293,7 @@ def delete_unused_styles(node, kind):
     return gone
 
 
-def set_style(node, kind, name, **values):
+def set_style(node, kind, name, /, **values):
     """Change a style's values (the Property Editor of a style: Name, Shape, Size, Weight, ...).  A topstitch's
     "preset" puts that preset's values; a value the presets set, changed alone, makes it "custom".  -> the style."""
     styles = load_styles(node)
@@ -358,6 +383,99 @@ def register_image(node, name, path):
     if os.path.splitext(path)[1].lower() not in (".png", ".jpg", ".jpeg", ".tga", ".tif", ".tiff", ".exr", ".bmp", ".rat"):
         raise ValueError("%s is not an image" % path)
     return set_style(node, "hole", name, shape="image", image=path.replace("\\", "/"))
+
+
+STITCH_MAPS = ("normal", "opacity", "roughness", "displacement")   # Register Topstitch Texture: <stem>_<map>.<ext> beside <stem>.<ext>
+IMAGE_EXT = (".png", ".jpg", ".jpeg", ".tga", ".tif", ".tiff", ".exr", ".bmp")
+
+
+def check_stitch_obj(path):
+    """(points (N,3) m, triangles) of a custom 3D topstitch OBJ, checked as MD wants it: at most OBJ_MAX vertices, in
+    mm, the stitch's face up +Y, its origin where it touches the cloth (its lowest point at Y 0 and its X / Z middle
+    at 0, within 10 % of its size), one stitch along +X."""
+    if not os.path.isfile(path):
+        raise ValueError("no file %s" % path)
+    P, T = read_obj(path)
+    if not len(P) or not len(T):
+        raise ValueError("%s has no faces" % path)
+    if len(P) > OBJ_MAX:
+        raise ValueError("Too many vertices|%s has %d vertices: a custom topstitch has at most %d" % (os.path.basename(path), len(P), OBJ_MAX))
+    if T.max() >= len(P) or T.min() < 0:
+        raise ValueError("%s has faces of missing vertices" % path)
+    P = P / 1000.0                                        # mm -> m
+    lo, hi = P.min(axis=0), P.max(axis=0)
+    size = hi - lo
+    if size[0] <= 0:
+        raise ValueError("Not a stitch|%s has no length along X" % os.path.basename(path))
+    tol = 0.1 * float(size.max())
+    if abs(lo[1]) > tol or abs((lo[0] + hi[0]) / 2) > tol or abs((lo[2] + hi[2]) / 2) > tol:
+        raise ValueError("Origin|%s: its origin must be where it touches the cloth (lowest Y at 0, centred in X and Z)" % os.path.basename(path))
+    if size[1] > max(size[0], size[2]) * 2:
+        raise ValueError("Up axis|%s: the stitch must lie along X with its face up +Y" % os.path.basename(path))
+    return P, T
+
+
+def register_stitch_obj(node, name, path):
+    """Register Topstitch (3D): the style `name` renders as this OBJ, one copy per stitch along the thread (Y the
+    cloth's normal, X along the thread, stretched to the Stitch Length).  -> the style."""
+    P, T = check_stitch_obj(path)
+    size = P.max(axis=0) - P.min(axis=0)
+    mesh = {"P": np.round(P, 7).tolist(), "tris": T.tolist(), "length": float(size[0])}
+    return set_style(node, "stitch", name, render="obj", obj=path.replace("\\", "/"), mesh=mesh,
+                     thickness=max(float(size[1]), RANGES["stitch"]["thickness"][0]))
+
+
+def stitch_texture_set(path):
+    """The five maps of a topstitch texture by MD's naming: <stem>.<ext> (diffuse), <stem>_normal, _opacity,
+    _roughness, _displacement (any of the image extensions).  -> {"texture", "normalmap", ...} of those found."""
+    stem, ext = os.path.splitext(path)
+    if ext.lower() not in IMAGE_EXT:
+        raise ValueError("%s is not an image" % path)
+    if not os.path.isfile(path):
+        raise ValueError("no file %s" % path)
+    out = {"texture": path.replace("\\", "/")}
+    for m in STITCH_MAPS:
+        for e in (ext,) + IMAGE_EXT:
+            q = "%s_%s%s" % (stem, m, e)
+            if os.path.isfile(q):
+                out[m + "map"] = q.replace("\\", "/")
+                break
+    return out
+
+
+def register_stitch_texture(node, name, path=None, maps=None):
+    """Register Topstitch (Texture): the style `name` is drawn into the bake (Render texture) with these maps: by the
+    naming rule from the diffuse `path`, or a set of PNGs {"texture", "normalmap", "opacitymap", "roughnessmap",
+    "displacementmap"}.  -> the style."""
+    got = stitch_texture_set(path) if path else {}
+    for k, v in (maps or {}).items():
+        if k not in ("texture", "normalmap", "opacitymap", "roughnessmap", "displacementmap"):
+            raise ValueError("a topstitch texture has no %s" % k)
+        if v and not os.path.isfile(v):
+            raise ValueError("no file %s" % v)
+        got[k] = str(v or "").replace("\\", "/")
+    if not got.get("texture"):
+        raise ValueError("a topstitch texture needs its diffuse image")
+    return set_style(node, "stitch", name, render="texture", **got)
+
+
+def save_stitch_style(node, name, path):
+    """Save Topstitch Style (.sst): the style as json (its maps and OBJ by path)."""
+    st = style_of(load_styles(node), "stitch", name)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump({"velvet_topstitch_style": 1, "style": st}, f, indent=1)
+    return path
+
+
+def open_stitch_style(node, path):
+    """Open Topstitch Style (.sst): a new style of the file's values.  -> its name."""
+    with open(path, "r", encoding="utf-8") as f:
+        data = json.load(f)
+    st = data.get("style") or {}
+    name = add_style(node, "stitch", st.get("name") or None)
+    vals = {k: v for k, v in st.items() if k in STITCH_STYLE and k not in ("name", "preset")}
+    set_style(node, "stitch", name, **vals)
+    return name
 
 
 # ==== the objects of the panels (pure: on a list of panels and an id counter [nextid])
@@ -1113,12 +1231,30 @@ def _hole_places(style):
 
 
 # ==== garment_trim: what goes downstream
-def trim_of(panels, styles):
+TRIM_KEYS = ("buttons", "holes", "stitches", "pipings", "bindings", "puckers", "graphics")
+
+
+def trim_of(panels, styles, raw=None):
     """The detail attribute `garment_trim` of Garment Pattern: {"panels": {name: {"flip", "buttons", "holes",
-    "stitches"}}} with resolved styles, buttonhole rings and thread lines; {} without trim."""
+    "stitches", "pipings", "bindings", "puckers", "graphics"}}} with resolved styles, buttonhole rings and thread
+    lines, piping / binding lines (garment_piping), puckered lines (garment_pucker), graphics (garment_graphic; raw:
+    the node's whole trimstyles json); {} without trim."""
+    import garment_piping, garment_pucker, garment_graphic
+    raw = raw or {}
+    prow = [dict(garment_pucker.STYLE, **r) for r in raw.get(garment_pucker.KEY, []) if r.get("name")]
+    if not any(r["name"] == garment_pucker.DEFAULT_NAME for r in prow):
+        prow.insert(0, copy.deepcopy(garment_pucker.STYLE))
+    grow = [dict(garment_graphic.STYLE, **r) for r in raw.get(garment_graphic.KEY, []) if r.get("name")]
     out = {}
     for p in panels:
         e = {}
+        e.update(garment_piping.trim_of(panels, p))
+        pk = garment_pucker.trim_of(panels, p, prow)
+        if pk:
+            e["puckers"] = pk
+        gg = garment_graphic.trim_of(panels, p, grow)
+        if gg:
+            e["graphics"] = gg
         bs = [dict(b, style=style_of(styles, "button", b.get("style") or DEFAULT["button"])) for b in p.get("buttons") or ()]
         hs = []
         for h in p.get("holes") or ():
@@ -1396,7 +1532,7 @@ def _ring_resample(R, m):
     return np.array([_sample(P, cum, s)[0] for s in np.linspace(0.0, cum[-1], m, endpoint=False)])
 
 
-def build3d(P, uv, patch, tris, trim, show=None):
+def build3d(P, uv, patch, tris, trim, show=None, seam_pairs=()):
     """The 3D trim on the garment's current shape P: {"geo": hou.Geometry, "buttons": {bid: {"origin", "normal",
     "x", "attach"}}, "holes": {hid: {"bind", "normal", "points"}}, "stitches": {tid: (points (K,3), surface (K,3))}}.
     Buttons: their mesh in the frame of the cloth under them (Y the front normal, X the pattern direction of their
@@ -1531,7 +1667,27 @@ def build3d(P, uv, patch, tris, trim, show=None):
             for f in faces:
                 Y = X + n * (f * lift)
                 allp.append(Y); surf.append(X)
-                if show.get("stitch", True) and t.get("render", "3d") != "texture":   # a texture topstitch is only baked (garment_bake)
+                if show.get("stitch", True) and t.get("render", "3d") == "obj" and t.get("mesh"):   # Register Topstitch (3D): the OBJ per stitch
+                    ms = slot("stitch", {"name": t.get("style", "Topstitch"), "color": t["color"], "texture": t.get("texture", ""),
+                                         "gloss": t.get("gloss", 0.3), "mattype": t.get("mattype", "fabric_shiny")})
+                    MP = np.asarray(t["mesh"]["P"], dtype=float)
+                    MT = [list(f) for f in t["mesh"]["tris"]]
+                    mlen = max(float(t["mesh"].get("length", MP[:, 0].max() - MP[:, 0].min())), 1e-6)
+                    x0 = float(MP[:, 0].min())
+                    k = 0
+                    for l in t["lines"]:
+                        A, B = X[k], X[k + len(l) - 1]
+                        nn = n[k] * f
+                        ax = B - A - nn * float((B - A) @ nn)
+                        L = float(np.linalg.norm(ax))
+                        k += len(l)
+                        if L < 1e-6:
+                            continue
+                        ax /= L
+                        az = np.cross(ax, nn)
+                        W3 = A + np.outer((MP[:, 0] - x0) * (L / mlen), ax) + np.outer(MP[:, 1], nn) + np.outer(MP[:, 2], az)
+                        polys(W3, MT, "stitch", t["tid"], t["color"], mslot=ms)
+                elif show.get("stitch", True) and t.get("render", "3d") == "3d":   # a texture topstitch is only baked (garment_bake)
                     k = 0
                     ms = slot("stitch", {"name": t.get("style", "Topstitch"), "color": t["color"], "texture": t.get("texture", ""),
                                          "gloss": t.get("gloss", 0.3), "mattype": t.get("mattype", "fabric_shiny")})
@@ -1539,6 +1695,16 @@ def build3d(P, uv, patch, tris, trim, show=None):
                         polys(Y[k:k + len(l)], [list(range(len(l)))], "stitch", t["tid"], t["color"], closed=False, width=t["thickness"], mslot=ms)
                         k += len(l)
             info["stitches"][t["tid"]] = (np.vstack(allp), np.vstack(surf))
+    import garment_piping, garment_graphic                 # piping tubes and binding bands, graphic decals
+    info.update(garment_piping.build3d(P, uv, patch, tris, trim, N, polys, show.get("piping", True)))
+    info["graphics"] = garment_graphic.build3d(P, uv, patch, tris, trim, N, polys, geo, show.get("graphic", True), seam_pairs)
+    for name, e in panels.items():
+        for kind in ("pipings", "bindings"):
+            for o in e.get(kind) or ():
+                slot_ = o.get("fabric") or garment_piping.DEFAULT_FABRIC
+                if slot_ not in mats:
+                    mats[slot_] = gm.complete({})
+    mats.update(garment_graphic.decal_materials(trim))
     if mats:
         geo.addAttrib(hou.attribType.Global, "velvet_materials", "")
         geo.setGlobalAttribValue("velvet_materials", json.dumps(mats, sort_keys=True))
@@ -1561,13 +1727,21 @@ def cook3d(py):
     laces = asset.parm("craft") is not None and '"eyelets"' in asset.evalParm("craft")
     if (not trim and not objtrims and not zippers and not laces) or src.findPointAttrib("pattern") is None or src.findPointAttrib("patch") is None:
         return
-    show = {k: (asset.parm(p) is None or bool(asset.evalParm(p))) for k, p in (("button", "showbuttons"), ("hole", "showholes"), ("stitch", "showstitches"))}
+    show = {k: (asset.parm(p) is None or bool(asset.evalParm(p))) for k, p in (("button", "showbuttons"), ("hole", "showholes"), ("stitch", "showstitches"),
+                                                                                ("piping", "showpiping"), ("graphic", "showgraphic"))}
     P, uv, patch, tris = mesh_arrays(src)
     mats = {}                                              # the trims' materials (garment_material): detail velvet_materials
     if trim:
-        g3 = build3d(P, uv, patch, tris, trim, show)["geo"]
+        pairs = []
+        if any(g["style"].get("acrossseam") for e in trim.get("panels", {}).values() for g in e.get("graphics") or ()):
+            import garment_graphic
+            pairs = garment_graphic.seam_pairs_of_geo(src)
+        g3 = build3d(P, uv, patch, tris, trim, show, seam_pairs=pairs)["geo"]
         if g3.findGlobalAttrib("velvet_materials") is not None:
             mats.update(json.loads(g3.attribValue("velvet_materials") or "{}"))
+            import garment_material
+            fab = garment_material.slot_material(src)      # pipings / bindings: their fabric's own material
+            mats.update({k: v for k, v in fab.items() if k in mats})
         geo.merge(g3)
     if objtrims:                                           # OBJ trims glued on the garment (garment_objtrim), Show OBJ Trim
         import garment_objtrim

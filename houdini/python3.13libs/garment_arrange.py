@@ -638,6 +638,14 @@ def cook_arrange(py):
         if row["point"] and row["point"] not in gpts:
             missing.append("point '%s'" % row["point"]); continue
         P[sel] = arranged(pattern[sel], P2d[sel], row, gpts)[0]
+    # panels Flattened from avatar lines (garment_pen) with no row: laid back where they were cut from the skin
+    import garment_fabric, garment_pen
+    rowed = {r["panel"] for r in arrangement_rows(node) if r["panel"]}
+    for name, e in (garment_fabric.extra_of_geo(geo).get("panels") or {}).items():
+        if e.get("flatmap") and name not in rowed:
+            sel = names == name
+            if sel.any():
+                P[sel] = garment_pen.place_flat(pattern[sel][:, :2], e["flatmap"], e.get("flatshift", (0.0, 0.0)))
     geo.setPointFloatAttribValuesFromString("P", P.astype(np.float32).tobytes(), hou.numericData.Float32)
     if missing:
         raise hou.NodeWarning("Garment Arrange: not found: " + ", ".join(missing))

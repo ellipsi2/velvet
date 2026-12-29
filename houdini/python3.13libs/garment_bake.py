@@ -30,6 +30,7 @@ import os
 import numpy as np
 
 import garment_image
+import garment_pucker as gpk
 import garment_uv
 
 MAPS = ("Diffuse", "Normal", "Roughness", "Metallic", "Opacity", "Displacement")
@@ -379,6 +380,9 @@ def _bake_tile(fin, tile, res, tx, blend, drape_normals, seam_normals, seam, sti
                 ss = sel & (kind != "side")
                 detail[ss] = v[kind[sel] != "side"]
                 st["fabric_normal_texels"] = st.get("fabric_normal_texels", 0) + int(ss.sum())
+    # graphics (garment_graphic): composited over the fabric in their order, carried over seams (Across Seam)
+    trim = fin.get("trim") or {}
+    _bake_graphics(fin, trim, tx, panel, kind, diffuse, rough, metal, opacity, gx, gy, disp, st)
     # seams and topstitches: heights along their lines (pattern space -> this tile's pixels through each island)
     H = res
     mask = tx["mask"]
@@ -431,7 +435,6 @@ def _bake_tile(fin, tile, res, tx, blend, drape_normals, seam_normals, seam, sti
             f["scale"] = scale
             w, dep = seam["width"], seam["depth"]
             st["seam_texels"] = st.get("seam_texels", 0) + apply(f, selpx, lambda d, f_, h_: (-dep * (1 - d / w) ** 2, 2 * dep / w * (1 - d / w)))
-    trim = fin.get("trim") or {}
     for pn, e in (trim.get("panels") or {}).items():
         if pn not in pid or pn not in fin["layout"]:
             continue
@@ -496,8 +499,77 @@ def _bake_tile(fin, tile, res, tx, blend, drape_normals, seam_normals, seam, sti
                         s4 = garment_image.sample(ctex, su, sv)
                         c, a = c * s4[:, :3], s4[:, 3]
                     ii = idx[thread]
+                    if t.get("opacitymap") or t.get("roughnessmap") or t.get("displacementmap"):   # Register Topstitch (Texture): its maps
+                        su = f["s"][hit][thread] / max(float(t.get("length", 0.003)), 1e-5)
+                        sv = 0.5 + (f["dx"][hit] * -f["ty"][hit] + f["dy"][hit] * f["tx"][hit])[thread] * d_m[thread] / max(2 * r_m, 1e-5)
+                        if t.get("opacitymap"):
+                            a = a * garment_image.sample(_map(t["opacitymap"], 1), su, sv)[:, 0]
+                        if t.get("roughnessmap"):
+                            rough[ii] = rough[ii] * (1 - a) + garment_image.sample(_map(t["roughnessmap"], 1), su, sv)[:, 0] * a
+                        if t.get("displacementmap"):
+                            np.add.at(hgt, ii, (garment_image.sample(_map(t["displacementmap"], 1), su, sv)[:, 0] - 0.5) * 2 * r_m * a)
                     diffuse[ii] = diffuse[ii] * (1 - a[:, None]) + c * a[:, None]
                     st["stitch_diffuse_texels"] = st.get("stitch_diffuse_texels", 0) + int(len(ii))
+    # puckering (garment_pucker): wrinkles across each puckered line, their shade on the diffuse
+    for pn, e in (trim.get("panels") or {}).items():
+        if pn not in pid or pn not in fin["layout"]:
+            continue
+        for pk in e.get("puckers") or ():
+            sty = pk["style"]
+            w = max(float(sty["width"]), 1e-5)
+            det = float(np.linalg.det(_uv_dir(fin["layout"][pn], 0.0)))
+            nmap = _map(sty.get("normalmap"), 3) if sty.get("normalmap") else None
+            ctex = _map(sty.get("texture"), 3) if sty.get("texture") else None
+            for k in ("front", "back"):
+                back = k == "back"
+                if back and fin["backshift"] is None:
+                    continue
+                selpx = (pimg == pid[pn]) & (kimg == k)
+                if not selpx.any():
+                    continue
+                scale = fin["layout"][pn]["scale"] * res
+                px = [to_px(pn, np.asarray(pk["line"], dtype=float), back)]
+                f = splat_lines(px, 2.5 * w * scale, selpx, along_m=[1.0 / scale])
+                hit = np.isfinite(f["d"]) & selpx
+                if not hit.any():
+                    continue
+                # the side: + left of the line in pattern space (a mirrored island swaps it in pixels)
+                left = (f["tx"][hit] * f["dy"][hit] - f["ty"][hit] * f["dx"][hit]) * (1.0 if det > 0 else -1.0)
+                on = np.ones(len(left), dtype=bool) if pk.get("both") else (left * float(pk.get("side", 1.0)) >= 0)
+                if not on.any():
+                    continue
+                idx = index[hit][on]
+                d_m = f["d"][hit][on] / scale
+                s_m = f["s"][hit][on]
+                h, dh_s, dh_d, fall = gpk.wrinkle(sty, s_m, d_m)
+                kint = float(sty.get("intensity", 100.0)) / 100.0
+                gxx = (dh_s * f["tx"][hit][on] + dh_d * f["dx"][hit][on]) * kint
+                gyy = (dh_s * f["ty"][hit][on] + dh_d * f["dy"][hit][on]) * kint
+                if nmap is not None:                    # the style's own wrinkle normal map along the line (x along, y across)
+                    su = s_m / max(float(sty["spacing"]) * 100.0 / max(float(sty["density"]), 1e-6), 1e-5)
+                    sv = 0.5 + d_m / (2 * w)
+                    nm = garment_image.sample(nmap, su, sv) * 2 - 1
+                    z = np.maximum(nm[:, 2], 1e-3)
+                    ax, ay = -nm[:, 0] / z * fall * kint, -nm[:, 1] / z * fall * kint
+                    tx_, ty_ = f["tx"][hit][on], f["ty"][hit][on]
+                    gxx = gxx + ax * tx_ - ay * ty_
+                    gyy = gyy + ax * ty_ + ay * tx_
+                np.add.at(gx, idx, gxx); np.add.at(gy, idx, gyy)
+                np.add.at(hgt, idx, h)
+                sh = gpk.shade(sty, h, fall)
+                col = diffuse[idx]
+                if ctex is not None:                    # the style's texture in the band
+                    su = s_m / max(float(sty["spacing"]), 1e-5)
+                    tcol = garment_image.sample(ctex, su, 0.5 + d_m / (2 * w))
+                    a = float(sty.get("opacity", 1.0)) * fall
+                    col = col * (1 - a[:, None]) + col * tcol * np.asarray(sty.get("color", (1, 1, 1)), dtype=float) * a[:, None]
+                ds = float(sty.get("desaturation", 0.0)) * fall
+                lum = col @ np.array([0.2126, 0.7152, 0.0722])
+                col = col * (1 - ds[:, None]) + lum[:, None] * ds[:, None]
+                dark = col * float(sty.get("shadowbrightness", 0.3))
+                diffuse[idx] = col * (1 - sh[:, None]) + dark * sh[:, None]
+                st["pucker_texels"] = st.get("pucker_texels", 0) + int(len(idx))
+                st["pucker_shade_max"] = max(st.get("pucker_shade_max", 0.0), float(sh.max(initial=0.0)))
     disp = disp + hgt
     # the detail normal: the fabric map's with the slopes of seams / topstitches on it (UDN of the two)
     sl = slope_normal(gx, gy)
@@ -515,6 +587,54 @@ def _bake_tile(fin, tile, res, tx, blend, drape_normals, seam_normals, seam, sti
     normal = blend_normals(base, detail, blend)
     return {"diffuse": np.clip(diffuse, 0, 1), "normal": normal, "rough": np.clip(rough, 0, 1), "metal": np.clip(metal, 0, 1),
             "opacity": np.clip(opacity, 0, 1), "disp": disp}, st
+
+
+def _bake_graphics(fin, trim, tx, panel, kind, diffuse, rough, metal, opacity, gx, gy, disp, st):
+    """The graphics of the trim (garment_graphic) on the texels: each in its order composited over the diffuse
+    (alpha), roughness and metallic (where its style sets them), the opacity (a print covers a sheer fabric), its
+    normal (the map's or the image's height, Normal Strength -10 - 10) and height (Thickness); on the faces of its
+    Face, repeated by its Tile, and over a seam onto the sewn pattern when Across Seam."""
+    import garment_graphic as gg
+    allg = [(pn, g) for pn, e in (trim.get("panels") or {}).items() for g in e.get("graphics") or ()]
+    if not allg:
+        return
+    maps = gg.seam_maps(fin.get("seampairs") or ())
+    for pn, g in sorted(allg, key=lambda x: x[1].get("order", 0)):
+        s = g["style"]
+        faces = ["front", "back"] if s.get("face") == "both" else [s.get("face", "front")]
+        targets = [(pn, None)]
+        if s.get("acrossseam"):
+            targets += [(b, maps[(b, a)]) for (b, a) in maps if a == pn]
+        for tp, M in targets:
+            sel = np.flatnonzero((panel == tp) & np.isin(kind, faces))
+            if not len(sel) or tp not in fin["layout"]:
+                continue
+            Q = tx["q"][sel]
+            if M is not None:
+                Q = Q @ M[0].T + M[1]
+            inside, ic = gg.coverage(g, Q)
+            if not inside.any():
+                continue
+            idx, ic = sel[inside], ic[inside]
+            got = gg.sample_maps(g, ic)
+            a = np.clip(got["alpha"], 0.0, 1.0)
+            diffuse[idx] = diffuse[idx] * (1 - a[:, None]) + got["rgb"] * a[:, None]
+            if "rough" in got:
+                rough[idx] = rough[idx] * (1 - a) + got["rough"] * a
+            if "metal" in got:
+                metal[idx] = metal[idx] * (1 - a) + got["metal"] * a
+            opacity[idx] = opacity[idx] + (1 - opacity[idx]) * a
+            if "nxy" in got:
+                v = gg.to_pattern_dir(g, got["nxy"]) * a[:, None]
+                if M is not None:                     # the graphic's frame (its panel's) back to this panel's
+                    v = v @ M[0]
+                Md = _uv_dir(fin["layout"][tp], 0.0)
+                v = v @ Md.T
+                np.add.at(gx, idx, v[:, 0]); np.add.at(gy, idx, v[:, 1])
+            disp[idx] = disp[idx] + got["height"]
+            st["graphic_texels"] = st.get("graphic_texels", 0) + int(len(idx))
+            if M is not None:
+                st["graphic_across_texels"] = st.get("graphic_across_texels", 0) + int(len(idx))
 
 
 def _high_normals(fin, tile, res, tx, panel, kind):

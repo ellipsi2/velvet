@@ -453,8 +453,15 @@ def extra_of(panels, unified=True, repeat=True):
             e["tapes"] = tapes
         els = [{"eid": el["eid"], "line": [list(q) for q in line], "strength": float(el.get("strength", 0.0)), "ratio": float(el.get("ratio", 100.0))}
                for el, line in elastic_lines(p)]
+        import garment_piping                              # a binding of Length other than 100 % gathers its line
+        els += garment_piping.elastics_of(panels, p)
         if els:
             e["elastics"] = els
+        fm = p.get("flatmap")                              # Flatten (garment_pen): the map back onto the skin for Garment Arrange,
+        if fm:                                             # moved with the panel (its anchor point's move since Flatten)
+            a = next((q for q in p["pts"] if q[3] == fm["anchor"][0]), None)
+            e["flatmap"] = fm
+            e["flatshift"] = [float(a[0] - fm["anchor"][1]), float(a[1] - fm["anchor"][2])] if a is not None else [0.0, 0.0]
         if e:
             out[p["name"]] = e
     if not out and unified and repeat:

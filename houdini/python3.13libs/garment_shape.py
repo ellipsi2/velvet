@@ -235,6 +235,14 @@ def _gather(geo, body, node):
             reinf["point_mass_add"] = tr["point_mass_add"]
         if len(tr["button_links"]):
             reinf["button_links"] = tr["button_links"]
+        # pipings and bindings (garment_piping): their fabric's weight on the cloth under them, the frozen ones held
+        import garment_piping
+        if any(e.get(k) for e in trim.get("panels", {}).values() for k in ("pipings", "bindings")):
+            pa_ = garment_piping.solver_arrays(trim, uv, tris, patch, fabrics)
+            if pa_["point_mass_add"].any():
+                reinf["point_mass_add"] = (reinf["point_mass_add"] + pa_["point_mass_add"]).astype(np.float32) if "point_mass_add" in reinf else pa_["point_mass_add"]
+            if len(pa_["point_fixed"]):
+                reinf["point_fixed"] = np.union1d(reinf.get("point_fixed", np.zeros(0, dtype=np.int32)), pa_["point_fixed"]).astype(np.int32)
     # OBJ trims (Garment Sim's own: garment_objtrim): their weight on the cloth under them (with the buttons'), the
     # footprints held rigid, the Freeze trims' points fixed and the collision spheres (garment_link: trim_*)
     import garment_objtrim

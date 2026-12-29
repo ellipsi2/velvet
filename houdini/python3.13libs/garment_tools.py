@@ -730,6 +730,8 @@ def _build_avatar(geo):
     tapes.parm("python").set("import garment_measure\ngarment_measure.cook_tapes(hou.pwd())\n")
     jshow = sub.createNode("python", "joints_show"); jshow.setInput(0, sk)            # output 3: the joints (Show Joints)
     jshow.parm("python").set("import garment_joints\ngarment_joints.cook_show(hou.pwd())\n")
+    alines = sub.createNode("python", "avatar_lines"); alines.setInput(0, tskin)      # output 6: the 3D Pen / Pencil lines (garment_pen)
+    alines.parm("python").set("import garment_pen\ngarment_pen.cook_lines(hou.pwd())\n")
     ptg = hou.ParmTemplateGroup()
     ptg.append(hou.StringParmTemplate("fbx", "FBX File", 1, string_type=hou.stringParmType.FileReference,
                                       file_type=hou.fileType.Geometry, help="The avatar: an FBX with its mesh and skeleton (VRChat avatars: Unity humanoid joint names)."))
@@ -816,8 +818,19 @@ def _build_avatar(geo):
                                                 help="Turns the joint about its own axes (degrees, X then Y then Z); its children go with it. The skin follows by the FBX's skin weights, and so do the pins and tacks on the avatar."))
     jf.addParmTemplate(jrows)
     ptg.append(jf)
+    lf = hou.FolderParmTemplate("linesfolder", "3D Lines and Flatten", folder_type=hou.folderType.Simple)
+    lf.addParmTemplate(hou.ToggleParmTemplate("showlines", "Show Line", default_value=True,
+                                              help="The 3D Pen / 3D Pencil lines drawn on the avatar (the seventh output; MD: Show/Hide Line). In the viewport (this node's state): right mouse button > 3D Lines."))
+    lf.addParmTemplate(hou.StringParmTemplate("flattento", "Flatten To", 1, string_type=hou.stringParmType.NodeReference,
+                                              help="The Garment Pattern that Flatten adds its panels to (empty: the one of a Garment Sim draping on this avatar, else the scene's first). Its Garment Sew gets the seams between them."))
+    lf.addParmTemplate(hou.ButtonParmTemplate(
+        "flattenall", "Flatten All Regions", script_callback="import garment_pen; garment_pen.flatten_all(kwargs['node'])",
+        script_callback_language=hou.scriptLanguage.Python,
+        help="Flattens every region the lines close on the skin into a pattern panel each, sewn to each other along the lines they share (MD: Flatten with every region selected)."))
+    ptg.append(lf)
     ptg.append(hou.StringParmTemplate("tapes", "Tape Measures", 1, is_hidden=True))   # garment_measure (json)
-    _finish(sub, [skin, guide, tapes, jshow, rmove, sk], "garment_avatar", "Garment Avatar", ptg, state="garment_avatar_edit", messages="guide", inputs=0, min_inputs=0)   # outputs 4, 5: rig skin and skeleton (Garment Finish's inputs 2, 3)   # houdini/viewer_states/garment_avatar_edit.py
+    ptg.append(hou.StringParmTemplate("avatarlines", "Avatar Lines", 1, is_hidden=True))   # garment_pen (json)
+    _finish(sub, [skin, guide, tapes, jshow, rmove, sk, alines], "garment_avatar", "Garment Avatar", ptg, state="garment_avatar_edit", messages="guide", inputs=0, min_inputs=0)   # outputs 4, 5: rig skin and skeleton (Garment Finish's inputs 2, 3)   # houdini/viewer_states/garment_avatar_edit.py
 
 
 def _build_arrange(geo):
@@ -971,7 +984,10 @@ def build_hdas():
                                   ("showmeas", "Show 2D Measurements", False, "2D Measurements: the distances (mm, purple dashed) from the pointer of the internal shape tools, and from the internal shapes, lines and points that have measurements on, to the panel's outline left, right, up and down"),
                                   ("showbuttons", "Show Button", True, "the buttons (MD: Show/Hide Button)"),
                                   ("showholes", "Show Buttonhole", True, "the buttonholes (MD: Show/Hide Buttonhole)"),
-                                  ("showstitches", "Show Topstitch", True, "the topstitches' thread lines (MD: Show/Hide Topstitch)")):
+                                  ("showstitches", "Show Topstitch", True, "the topstitches' thread lines (MD: Show/Hide Topstitch)"),
+                                  ("showpiping", "Show Piping", True, "the pipings and bindings (MD: Show/Hide Piping)"),
+                                  ("showpucker", "Show Puckering", True, "the puckered lines and their wrinkle band"),
+                                  ("showgraphic", "Show Graphic", True, "the graphics' boxes and images (MD: Show/Hide Graphic)")):
         disp.addParmTemplate(hou.ToggleParmTemplate(name, label, default_value=on, help="The pattern tool draws %s." % text))
     disp.addParmTemplate(hou.StringParmTemplate("surface2d", "2D Surface", 1, default_value=("solid",), menu_items=("solid", "translucent", "wireframe", "random"),
                                                 menu_labels=("Solid", "Translucent", "Wireframe", "Random Color"),
@@ -1381,7 +1397,8 @@ def build_hdas():
                                                 help="The Garment Avatar's arrangement points as spheres (Arrangement Point Size) in the garment view."))
     disp.addParmTemplate(hou.ToggleParmTemplate("showsewing", "Show Sewing Lines", default_value=True,
                                                 help="The 3D tool draws a line between the sewn points of each seam."))
-    for name, label, what in (("showbuttons", "Show Button", "buttons"), ("showholes", "Show Buttonhole", "buttonholes"), ("showstitches", "Show Topstitch", "topstitches' thread")):
+    for name, label, what in (("showbuttons", "Show Button", "buttons"), ("showholes", "Show Buttonhole", "buttonholes"), ("showstitches", "Show Topstitch", "topstitches' thread"),
+                              ("showpiping", "Show Piping", "piping tubes and binding bands"), ("showgraphic", "Show Graphic", "graphic decals")):
         disp.addParmTemplate(hou.ToggleParmTemplate(name, label, default_value=True,
                                                     help="The garment's %s on the cloth (the second output, drawn in the garment view; MD: Show/Hide)." % what))
     disp.addParmTemplate(hou.ToggleParmTemplate("showobjtrims", "Show OBJ Trim", default_value=True,

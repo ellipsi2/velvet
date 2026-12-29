@@ -250,10 +250,11 @@ def finish(src, s, stored=None, layout_override=None):
     # uv measures: overlaps between islands, gaps, coverage; texel overlap of every tile (side and back tiles too)
     uvc = gu.check(isls, layout)
     texel = gu.overlap_share([u for u, k in zip(out_uv, th["kind"]) if k != "back" or backshift is not None], 1024)
-    seamlines = {}
+    seamlines, seampairs = {}, []
     for i, pa, la, pb, lb in gr._seam_sides(src, pans):
         seamlines.setdefault(pa, []).append(pans[pa]["q"][la])
         seamlines.setdefault(pb, []).append(pans[pb]["q"][lb])
+        seampairs.append((pa, pans[pa]["q"][la], pb, pans[pb]["q"][lb]))   # the sewn places of both sides (graphics Across Seam)
     stats = {"mode": mesh["mode"], "surface_faces": len(faces), "surface_points": int(len(W)), "faces": len(th["faces"]), "points": int(len(th["P"])),
              "quad_ratio": gr.quad_ratio(faces), "seam_pairs": int(len(pairs)), "seam_unmatched": int(unmatched), "seam_inserted": int(inserted),
              "seam_gap": float(np.linalg.norm(flat["P"][pairs[:, 0]] - flat["P"][pairs[:, 1]], axis=1).max()) if len(pairs) else 0.0,
@@ -266,7 +267,7 @@ def finish(src, s, stored=None, layout_override=None):
     panel_min = {n: isl["q"].min(axis=0) for n, isl in isls.items()}
     return {"P": th["P"], "faces": th["faces"], "kind": th["kind"], "src": th["src"], "uv": out_uv, "q": out_q, "N": out_N,
             "panel": out_panel, "fabric": out_fabric, "mats": allm, "layout": layout, "islands": isls, "backshift": backshift,
-            "high": _high(src, pans), "seamlines": seamlines, "extra": extra, "trim": s.get("trim") or {}, "panel_min": panel_min,
+            "high": _high(src, pans), "seamlines": seamlines, "seampairs": seampairs, "extra": extra, "trim": s.get("trim") or {}, "panel_min": panel_min,
             "stats": stats, "topology": gr.topology_of(mesh), "fabric_of": fabric_of, "flat": flat, "wid": wid, "pairs": pairs,
             "corner": th["corner"], "tvals": tvals, "surface": W, "surface_faces": faces}
 

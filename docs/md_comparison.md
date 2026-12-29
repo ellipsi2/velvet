@@ -35,10 +35,10 @@ Marvelous Designer(이하 MD) 공식 매뉴얼의 글 609개를 한 줄씩 velve
 
 | 상태 | 개수 |
 |---|---|
-| 만듦 | 335 |
-| 일부 | 72 |
+| 만듦 | 359 |
+| 일부 | 78 |
 | 다름 | 12 |
-| 없음 | 100 |
+| 없음 | 70 |
 | 제외 | 90 |
 | 합계 | 609 |
 
@@ -60,7 +60,7 @@ Marvelous Designer(이하 MD) 공식 매뉴얼의 글 609개를 한 줄씩 velve
 | 3 | 15 | 0 | 0 | 0 | 0 |
 | 4 | 29 | 2 | 0 | 0 | 0 |
 | 5 | 38 | 11 | 2 | 0 | 0 |
-| 후 | 32 | 18 | 6 | 99 | 0 |
+| 후 | 56 | 24 | 6 | 69 | 0 |
 | — | 30 | 3 | 4 | 1 | 39 |
 
 ## 섹션 목록
@@ -626,17 +626,17 @@ Marvelous Designer(이하 MD) 공식 매뉴얼의 글 609개를 한 줄씩 velve
 
 | 글 | MD 내용 | 구분 | 단계 | 상태 | velvet 쪽 |
 |---|---|---|---|---|---|
-| [Graphic Style Window (2025.0)](https://support.marvelousdesigner.com/hc/en-us/articles/47358125500825-Graphic-Style-Window-2025-0) | (2025.0) Object Browser 그래픽 탭: 이미지 추가·끌어 놓기, 복사, 할당, 고른 그래픽 이미지 바꾸기 | 의상 고유 | 후 | 없음 | 그래픽(패턴 위 로고·프린트)이 없다 |
+| [Graphic Style Window (2025.0)](https://support.marvelousdesigner.com/hc/en-us/articles/47358125500825-Graphic-Style-Window-2025-0) | (2025.0) Object Browser 그래픽 탭: 이미지 추가·끌어 놓기, 복사, 할당, 고른 그래픽 이미지 바꾸기 | 의상 고유 | 후 | 만듦 | Garment Pattern의 그래픽 스타일 목록(`garment_graphic`, 전역 `trimstyles`의 graphic): 패턴 도구 메뉴 Add Graphic...(이미지 고르기, 이름은 파일 이름, 높이는 이미지 비율), Copy Graphic Style, Assign Graphic Style(고른 그래픽에 할당·Apply Graphic의 스타일), Assign to New, Replace Image. 끌어 놓기는 Houdini 파일 선택으로 갈음. `test_piping_graphic_3dpen` graphic: logo_red 80×80 mm, washing 30×15 mm, 복사·할당·새 스타일·이미지 바꾸기 |
 | [Group Graphics (ver. 2026.2)](https://support.marvelousdesigner.com/hc/en-us/articles/65208009457433-Group-Graphics-ver-2026-2) | (2026.2) 그래픽 묶기: 하위 레이어, 함께 이동·회전·크기, 잠금, 순서 | 의상 고유 | — | 제외 | 설치본에 없다 ⚑ |
-| [Graphic Style Properties (Ver. 2025.0)](https://support.marvelousdesigner.com/hc/en-us/articles/47358146871065-Graphic-Style-Properties-Ver-2025-0) | (2025.0) 그래픽 스타일 속성: 면, 반복, 재봉선 넘어 배치, Fur Trimmer(2026.0), PBR 재질 맵, 크기; 개별 속성(허용 오차, 회전, Z 오프셋, 2D 측정), 우클릭(삭제, 복사, 순서, 회전, 반복, 원래 크기, 뒤집기, 위치 잠금 2026.1, 확대) | 의상 고유 | 후 | 없음 |  |
-| [Apply Graphic Image](https://support.marvelousdesigner.com/hc/en-us/articles/47358239678745-Apply-Graphic-Image) | Graphic(2D/3D Pattern): 이미지를 골라 패턴 클릭, 폭·높이·외곽/중심 기준 위치 입력, AI/PDF 대지 선택 | 의상 고유 | 후 | 없음 |  |
-| [Copy/Duplicate Graphic Image](https://support.marvelousdesigner.com/hc/en-us/articles/47358219170073-Copy-Duplicate-Graphic-Image) | 그래픽 복사·붙여넣기(Ctrl+C/V), 대칭 패턴에 복제 | 의상 고유 | 후 | 없음 |  |
-| [Delete Graphic Image](https://support.marvelousdesigner.com/hc/en-us/articles/47358249904537-Delete-Graphic-Image) | 그래픽 삭제(우클릭) | 의상 고유 | 후 | 없음 |  |
-| [Transform Graphic](https://support.marvelousdesigner.com/hc/en-us/articles/47358282759193-Transform-Graphic) | Transform Graphic: 클릭·Shift·박스 선택, 드래그·화살표 이동, Shift 45°, 우클릭/F1 거리 입력, 2D 크기 기즈모 | 의상 고유 | 후 | 없음 |  |
-| [Edit Graphic Size (Property Editor)](https://support.marvelousdesigner.com/hc/en-us/articles/47358288909337-Edit-Graphic-Size-Property-Editor) | 속성 창에서 그래픽 이름, 분류(자수·로고·프린트·워싱), 재질, 면, 재봉선 넘기, 반복, 회전·크기·Z 오프셋 | 의상 고유 | 후 | 없음 |  |
-| [Graphic Configuration](https://support.marvelousdesigner.com/hc/en-us/articles/47358340283033-Graphic-Configuration) | 그래픽 반복(X축, Y축, 패턴 전체, 원래대로) | 의상 고유 | 후 | 없음 |  |
-| [Create 2D Graphic Measurement](https://support.marvelousdesigner.com/hc/en-us/articles/47358313096473-Create-2D-Graphic-Measurement) | 그래픽 위치를 패턴 외곽까지 2D 측정으로 보기 | 의상 고유 | 후 | 없음 |  |
-| [Apply Normal Map To Graphic Image](https://support.marvelousdesigner.com/hc/en-us/articles/47358344070937-Apply-Normal-Map-To-Graphic-Image) | 그래픽 노멀 맵 세기 -10~10 | 의상 고유 | 후 | 없음 |  |
+| [Graphic Style Properties (Ver. 2025.0)](https://support.marvelousdesigner.com/hc/en-us/articles/47358146871065-Graphic-Style-Properties-Ver-2025-0) | (2025.0) 그래픽 스타일 속성: 면, 반복, 재봉선 넘어 배치, Fur Trimmer(2026.0), PBR 재질 맵, 크기; 개별 속성(허용 오차, 회전, Z 오프셋, 2D 측정), 우클릭(삭제, 복사, 순서, 회전, 반복, 원래 크기, 뒤집기, 위치 잠금 2026.1, 확대) | 의상 고유 | 후 | 일부 | Graphic Style...: 분류, 면(앞·뒤·양쪽), 반복(X/Y/패턴, 간격), Across Seam(재봉선 쌍의 강체 맞춤으로 옆 패턴에 이어 붙임), PBR 맵(노멀·거칠기·금속·불투명도), 노멀 세기, 두께; 개별: 회전, Z 오프셋, 2D 측정, 잠금, 뒤집기, 순서, 원래 크기. 허용 오차와 Fur Trimmer(2026.0)는 없다. `test_piping_graphic_3dpen` graphic·bake: 재봉선 넘어 front_r까지 데칼 x 0.240~0.360, 굽기 784 텍셀 |
+| [Apply Graphic Image](https://support.marvelousdesigner.com/hc/en-us/articles/47358239678745-Apply-Graphic-Image) | Graphic(2D/3D Pattern): 이미지를 골라 패턴 클릭, 폭·높이·외곽/중심 기준 위치 입력, AI/PDF 대지 선택 | 의상 고유 | 후 | 일부 | Apply Graphic(패턴 도구): 패널 클릭(스타일 크기)·드래그(상자 크기), 3D는 TRIM 출력 데칼; Graphic Position...으로 외곽/중심 기준 왼·오·위·아래 거리(`place_by`). AI/PDF 대지 고르기는 없다(PNG·JPG·TGA·TIF). `test_piping_graphic_3dpen` graphic: 클릭 80×80 mm, 드래그 100×50 mm, 외곽 왼 20·아래 30 mm, 중심 오 100 mm 오차 1e-6 |
+| [Copy/Duplicate Graphic Image](https://support.marvelousdesigner.com/hc/en-us/articles/47358219170073-Copy-Duplicate-Graphic-Image) | 그래픽 복사·붙여넣기(Ctrl+C/V), 대칭 패턴에 복제 | 의상 고유 | 후 | 만듦 | Transform Graphic: Ctrl+C, Ctrl+V(포인터 자리), Ctrl+R(거울 붙여넣기), 메뉴 Duplicate Graphic to Symmetric Pattern(`garment_trim.sym_map`: Linked Editing 짝 또는 _l/_r 이름, 거울이면 뒤집기). `test_piping_graphic_3dpen` graphic: front_r에 x = 0.62 − x로 거울 복제 |
+| [Delete Graphic Image](https://support.marvelousdesigner.com/hc/en-us/articles/47358249904537-Delete-Graphic-Image) | 그래픽 삭제(우클릭) | 의상 고유 | 후 | 만듦 | Transform Graphic의 Del, 메뉴 Delete Graphic(`garment_graphic.delete`). `test_piping_graphic_3dpen` graphic |
+| [Transform Graphic](https://support.marvelousdesigner.com/hc/en-us/articles/47358282759193-Transform-Graphic) | Transform Graphic: 클릭·Shift·박스 선택, 드래그·화살표 이동, Shift 45°, 우클릭/F1 거리 입력, 2D 크기 기즈모 | 의상 고유 | 후 | 만듦 | Transform Graphic(`garment_decor_state.Decor2D`): 클릭·Shift 추가·빈 곳 드래그 박스 선택, 드래그 이동(Shift 45° 단계), 화살표 1 mm, F1 Move by Distance, 모서리 손잡이 크기(비율 유지, Ctrl 따로), 위 손잡이 회전(Shift 15°). `test_piping_graphic_3dpen` graphic: 드래그 30 mm, Shift 수평, 화살표 1 mm, F1 −10/+5 mm, 크기 ×1.5, 회전 90.0° |
+| [Edit Graphic Size (Property Editor)](https://support.marvelousdesigner.com/hc/en-us/articles/47358288909337-Edit-Graphic-Size-Property-Editor) | 속성 창에서 그래픽 이름, 분류(자수·로고·프린트·워싱), 재질, 면, 재봉선 넘기, 반복, 회전·크기·Z 오프셋 | 의상 고유 | 후 | 만듦 | Graphic Properties...(폭·높이·각도·Z 오프셋·잠금·뒤집기), Graphic Style...(이름, 분류 자수·로고·프린트·워싱, 면, 반복, 재봉선 넘기, 맵, 거칠기, 불투명도, 두께). 자수는 두께 0.8 mm·노멀 2 기본값. `test_piping_graphic_3dpen` graphic: 60×40 mm, Z 1.5 mm, 잠근 그래픽은 안 움직임 |
+| [Graphic Configuration](https://support.marvelousdesigner.com/hc/en-us/articles/47358340283033-Graphic-Configuration) | 그래픽 반복(X축, Y축, 패턴 전체, 원래대로) | 의상 고유 | 후 | 만듦 | 스타일의 Tile: none / x / y / pattern(간격 포함, `coverage`). TRIM 데칼은 반복 축으로 이어지고 다른 축은 상자에서 잘린다(Sutherland-Hodgman). `test_piping_graphic_3dpen` graphic: Tile X 데칼이 패널 폭 0~0.3 m 전체, 높이 50 mm 유지 |
+| [Create 2D Graphic Measurement](https://support.marvelousdesigner.com/hc/en-us/articles/47358313096473-Create-2D-Graphic-Measurement) | 그래픽 위치를 패턴 외곽까지 2D 측정으로 보기 | 의상 고유 | 후 | 만듦 | 메뉴 2D Graphic Measurement: 그래픽 상자에서 외곽까지 왼·오·위·아래 거리선과 mm 값을 2D 창에 그린다(`garment_internal.distances`). `test_piping_graphic_3dpen` graphic: 거리선 4개, 왼쪽 = 상자 왼 x |
+| [Apply Normal Map To Graphic Image](https://support.marvelousdesigner.com/hc/en-us/articles/47358344070937-Apply-Normal-Map-To-Graphic-Image) | 그래픽 노멀 맵 세기 -10~10 | 의상 고유 | 후 | 만듦 | 스타일 Normal Strength −10~10(넘으면 잘림): 노멀 맵이 있으면 그 기울기 × 세기, 없으면 이미지 밝기를 높이(0.5 mm × 세기)로; 굽기 Normal에 들어간다. `test_piping_graphic_3dpen` bake: 세기 4 → −4에서 기울기 부호 83 % 반대 |
 
 ## 22. Select Mesh/Pin
 
@@ -668,23 +668,23 @@ Marvelous Designer(이하 MD) 공식 매뉴얼의 글 609개를 한 줄씩 velve
 
 | 글 | MD 내용 | 구분 | 단계 | 상태 | velvet 쪽 |
 |---|---|---|---|---|---|
-| [3D Pencil (Avatar)](https://support.marvelousdesigner.com/hc/en-us/articles/55654873005081-3D-Pencil-Avatar) | (2026.0) 3D Pencil (Avatar): 앞·뒤 고정 시점에서 아바타 위에 스케치, 지우개, 대칭, 변환 안내(Detailed/Rough 2026.2), 3D Pen으로 변환 | 의상 고유 | 후 | 없음 |  |
-| [Styleline Editing](https://support.marvelousdesigner.com/hc/en-us/articles/47358182919065-Styleline-Editing) | Styleline Editing: 3D 창에서 스타일 선 편집·크기·이동·그리기, 2D 패턴이 바로 따라 바뀜 | 의상 고유 | 후 | 없음 |  |
-| [Line (3D Pattern) / 3D Pen (Garment)](https://support.marvelousdesigner.com/hc/en-us/articles/47358203039257-Line-3D-Pattern-3D-Pen-Garment) | 3D Pen (Garment): 3D 옷 위에 선·모양 그리기(Ctrl 곡선, 더블클릭 끝), 2D 패턴에 기준선으로 | 의상 고유 | 후 | 없음 |  |
-| [Edit Line (3D Pattern) / Edit 3D Pen (Garment)](https://support.marvelousdesigner.com/hc/en-us/articles/47358212337305-Edit-Line-3D-Pattern-Edit-3D-Pen-Garment) | Edit 3D Pen (Garment): 선분 선택, 끝점 끌기, 우클릭·Delete 삭제 | 의상 고유 | 후 | 없음 |  |
-| [Edit Line (3D Pattern) Right-Click Pop-Up Menu](https://support.marvelousdesigner.com/hc/en-us/articles/47358229195801-Edit-Line-3D-Pattern-Right-Click-Pop-Up-Menu) | 3D Pen 선 우클릭: 삭제, 점·곡선점 추가, Cut, Cut & Sew, 대칭 Cut, 내부 모양으로 따라 그리기·바꾸기 | 의상 고유 | 후 | 없음 | 3D 선으로 자르기는 없다. 자르기는 Garment Cut 노드뿐이다 |
-| [Create Line (Avatar) / 3D Pen (Avatar)](https://support.marvelousdesigner.com/hc/en-us/articles/47358252183833-Create-Line-Avatar-3D-Pen-Avatar) | 3D Pen (Avatar): 아바타 위에 선·모양, 대칭 그리기, P로 공간/아바타 위 전환(2025.1), Ctrl 곡선, Delete·Esc 취소 | 의상 고유 | 후 | 없음 |  |
-| [Edit Line (Avatar) / Edit 3D Pen (Avatar)](https://support.marvelousdesigner.com/hc/en-us/articles/47358278594713-Edit-Line-Avatar-Edit-3D-Pen-Avatar) | Edit 3D Pen (Avatar): 선택·이동·삭제, Shift 여러 개, Ctrl+A, 여러 점 기즈모(2026.2) | 의상 고유 | 후 | 없음 |  |
-| [Add Point or Curve Point to Line (Avatar)](https://support.marvelousdesigner.com/hc/en-us/articles/47358293962777-Add-Point-or-Curve-Point-to-Line-Avatar) | 아바타 선에 점·곡선점 추가(우클릭) | 의상 고유 | 후 | 없음 |  |
-| [Flatten](https://support.marvelousdesigner.com/hc/en-us/articles/47358340247193-Flatten) | Flatten: 아바타 위 닫힌 모양을 패턴으로 펼치기(Enter 따로, Shift+Enter 합쳐서), 이웃 패턴 자동 재봉 | 의상 고유 | 후 | 없음 |  |
-| [Flattening as Straight Line](https://support.marvelousdesigner.com/hc/en-us/articles/47358319689881-Flattening-as-Straight-Line) | 아바타 선을 직선으로 펼치기(앞·뒤 중심선) | 의상 고유 | 후 | 없음 |  |
-| [Show Line (Avatar)](https://support.marvelousdesigner.com/hc/en-us/articles/47358329003417-Show-Line-Avatar) | 아바타 선 보이기·숨기기 | 의상 고유 | 후 | 없음 |  |
+| [3D Pencil (Avatar)](https://support.marvelousdesigner.com/hc/en-us/articles/55654873005081-3D-Pencil-Avatar) | (2026.0) 3D Pencil (Avatar): 앞·뒤 고정 시점에서 아바타 위에 스케치, 지우개, 대칭, 변환 안내(Detailed/Rough 2026.2), 3D Pen으로 변환 | 의상 고유 | 후 | 일부 | Garment Avatar 뷰어 스테이트 3D Lines > 3D Pencil(Avatar): 피부 위 드래그 스케치(Douglas-Peucker 1.5 mm로 곡선점 선, 시작 근처에서 끝나면 닫힘), Eraser, Symmetric Drawing; 그린 선은 3D Pen 선과 같아 바로 편집된다. 앞·뒤 고정 시점과 2026.2 변환 안내(Detailed/Rough)는 없다. `test_piping_graphic_3dpen` avatar: 옆선 두 획, 지우개로 가운데를 지워 두 조각 |
+| [Styleline Editing](https://support.marvelousdesigner.com/hc/en-us/articles/47358182919065-Styleline-Editing) | Styleline Editing: 3D 창에서 스타일 선 편집·크기·이동·그리기, 2D 패턴이 바로 따라 바뀜 | 의상 고유 | 후 | 만듦 | Garment Sim 3D 도구 Styleline Editing: 외곽 선분·내부선을 눌러 끌면 3D 이동을 천의 야코비안 의사역행렬로 패턴 이동으로 바꿔 2D 패턴을 바로 고친다(`garment_pen.styleline`); Styleline Scale... 중점 기준 배율; 그리기는 3D Pen. `test_piping_graphic_3dpen` pen3d: 위 선분 3D 20 mm → 2D 20 mm, 50 % → 150 mm |
+| [Line (3D Pattern) / 3D Pen (Garment)](https://support.marvelousdesigner.com/hc/en-us/articles/47358203039257-Line-3D-Pattern-3D-Pen-Garment) | 3D Pen (Garment): 3D 옷 위에 선·모양 그리기(Ctrl 곡선, 더블클릭 끝), 2D 패턴에 기준선으로 | 의상 고유 | 후 | 만듦 | 3D 도구 3D Pen(Garment): 옷 위 클릭(Ctrl 곡선점), 첫 점 다시: 닫힘, 더블클릭·Enter: 끝, Esc 취소; 외곽 8 mm 안 클릭은 외곽에 붙는다; 2D 패턴에 기준선(내부 모양 `pen3d`, baseline)으로 들어간다. `test_piping_graphic_3dpen` pen3d: 세 클릭 → front_l 기준선, 더블클릭으로 끝 |
+| [Edit Line (3D Pattern) / Edit 3D Pen (Garment)](https://support.marvelousdesigner.com/hc/en-us/articles/47358212337305-Edit-Line-3D-Pattern-Edit-3D-Pen-Garment) | Edit 3D Pen (Garment): 선분 선택, 끝점 끌기, 우클릭·Delete 삭제 | 의상 고유 | 후 | 만듦 | Edit 3D Pen: 선 클릭 선택, 점 눌러 끌기(2D 점 이동), Ctrl+클릭 점 추가(Alt 곡선점), Del·메뉴 삭제. `test_piping_graphic_3dpen` pen3d: 점 끌기 30 mm, Ctrl 점 추가, Del |
+| [Edit Line (3D Pattern) Right-Click Pop-Up Menu](https://support.marvelousdesigner.com/hc/en-us/articles/47358229195801-Edit-Line-3D-Pattern-Right-Click-Pop-Up-Menu) | 3D Pen 선 우클릭: 삭제, 점·곡선점 추가, Cut, Cut & Sew, 대칭 Cut, 내부 모양으로 따라 그리기·바꾸기 | 의상 고유 | 후 | 만듦 | 3D 도구 Edit 3D 메뉴: 3D Pen Cut, Cut & Sew(자른 변 자동 재봉), Symmetric Cut(대칭 패턴도), Trace as Internal Line, Convert to Internal Shape / Hole, Delete Line; 점 추가는 Ctrl(+Alt)+클릭(`garment_pen.pen3d_cut`, `garment_internal.cut`). `test_piping_graphic_3dpen` pen3d: Cut & Sew로 front_l 둘·재봉 추가, Symmetric Cut 4패널, 구멍 변환 |
+| [Create Line (Avatar) / 3D Pen (Avatar)](https://support.marvelousdesigner.com/hc/en-us/articles/47358252183833-Create-Line-Avatar-3D-Pen-Avatar) | 3D Pen (Avatar): 아바타 위에 선·모양, 대칭 그리기, P로 공간/아바타 위 전환(2025.1), Ctrl 곡선, Delete·Esc 취소 | 의상 고유 | 후 | 만듦 | Garment Avatar 뷰어 스테이트 3D Lines > 3D Pen(Avatar): 피부 클릭(Ctrl 곡선점), 첫 점 다시: 닫힘, 더블클릭·Enter: 끝, Del 마지막 점, Esc 취소; Symmetric Drawing(x 거울), P로 Draw in Space / 피부 위 전환(`garment_pen`, 노드의 `avatarlines`, 일곱째 출력에 선과 조절점). `test_piping_graphic_3dpen` avatar: 10점 고리 둘, 대칭 선 x 거울 4 mm 안 |
+| [Edit Line (Avatar) / Edit 3D Pen (Avatar)](https://support.marvelousdesigner.com/hc/en-us/articles/47358278594713-Edit-Line-Avatar-Edit-3D-Pen-Avatar) | Edit 3D Pen (Avatar): 선택·이동·삭제, Shift 여러 개, Ctrl+A, 여러 점 기즈모(2026.2) | 의상 고유 | 후 | 일부 | Edit 3D Line: 클릭 선택, Shift 추가, Ctrl+A 전체, 조절점 눌러 끌기(피부에 다시 붙임), Alt+드래그·Move... 로 고른 선 이동(기즈모 대신), Del 점·선 삭제. 2026.2의 여러 점 기즈모는 없다. `test_piping_graphic_3dpen` avatar |
+| [Add Point or Curve Point to Line (Avatar)](https://support.marvelousdesigner.com/hc/en-us/articles/47358293962777-Add-Point-or-Curve-Point-to-Line-Avatar) | 아바타 선에 점·곡선점 추가(우클릭) | 의상 고유 | 후 | 만듦 | Edit 3D Line에서 Ctrl+클릭 점 추가, Ctrl+Alt+클릭 곡선점 추가(`garment_pen.insert_point`, 선이 가장 가까이 지나는 자리). `test_piping_graphic_3dpen` avatar: 곡선점 추가 |
+| [Flatten](https://support.marvelousdesigner.com/hc/en-us/articles/47358340247193-Flatten) | Flatten: 아바타 위 닫힌 모양을 패턴으로 펼치기(Enter 따로, Shift+Enter 합쳐서), 이웃 패턴 자동 재봉 | 의상 고유 | 후 | 만듦 | 3D Lines > Flatten: 선이 닫은 피부 영역 클릭(밝게), Enter 따로·Shift+Enter 합쳐서(노드 버튼 Flatten All Regions) Flatten To의 Garment Pattern에 패널로; LSCM + ARAP로 펼치고 같은 선을 나눈 패널끼리 자동 재봉, 펼친 자리(flatmap)는 Garment Arrange가 피부 위로 되돌린다. `test_piping_graphic_3dpen` avatar: 앞·뒤 패널 넓이가 피부 영역의 0.3 % 안, 재봉 2개; drape: Shinano 알몸에 그린 앞·뒤 영역 → Flatten → 자동 재봉 → Garment Arrange → GPU 드레이핑: 재봉 간격 0.01 mm, 몸 안 점 0, 드레이핑 넓이 0.0736 m² / 패턴 0.0731 / 피부 영역 0.0731(+0.7 %) |
+| [Flattening as Straight Line](https://support.marvelousdesigner.com/hc/en-us/articles/47358319689881-Flattening-as-Straight-Line) | 아바타 선을 직선으로 펼치기(앞·뒤 중심선) | 의상 고유 | 후 | 만듦 | Edit 3D Line 메뉴 Flattening as Straight Line(선 속성 straight): 그 선이 지나는 외곽 구간을 길이를 지키는 직선 목표로 펼친다. `test_piping_graphic_3dpen` avatar: 155.6 mm 옆선이 직선(편차 0.000 mm), 넓이 오차 4.2 % |
+| [Show Line (Avatar)](https://support.marvelousdesigner.com/hc/en-us/articles/47358329003417-Show-Line-Avatar) | 아바타 선 보이기·숨기기 | 의상 고유 | 후 | 만듦 | Show / Hide Picked Lines, Show All Lines, Hide All Lines와 Garment Avatar의 Show Lines 토글(`showlines`): 숨긴 선은 일곱째 출력에서 빠진다. `test_piping_graphic_3dpen` avatar |
 
 ## 25. Topstitch
 
 | 글 | MD 내용 | 구분 | 단계 | 상태 | velvet 쪽 |
 |---|---|---|---|---|---|
-| [Register Topstitch (2025.0)](https://support.marvelousdesigner.com/hc/en-us/articles/47358155220249-Register-Topstitch-2025-0) | (2025.0) OBJ 스티치 등록(Y축 면, 원점 접점, mm, 꼭짓점 1000개 이하), 텍스처 스티치 등록(.sst 5장 이름 규칙) | 의상 고유 | 후 | 없음 | 스티치가 없다 |
+| [Register Topstitch (2025.0)](https://support.marvelousdesigner.com/hc/en-us/articles/47358155220249-Register-Topstitch-2025-0) | (2025.0) OBJ 스티치 등록(Y축 면, 원점 접점, mm, 꼭짓점 1000개 이하), 텍스처 스티치 등록(.sst 5장 이름 규칙) | 의상 고유 | 후 | 만듦 | 패턴 도구 메뉴 Register Topstitch (3D OBJ)...: Y가 위인 면, 원점이 닿는 자리, mm, 꼭짓점 1000개 이하를 검사(`garment_trim.check_stitch_obj`)하고 스티치 조각마다 OBJ를 늘여 TRIM 출력에 놓는다; Register Topstitch (Texture)...: `<이름>_normal/_opacity/_roughness/_displacement` 규칙 또는 PNG 묶음을 굽기에 쓴다; .sst 저장·열기. `test_piping_graphic_3dpen` stitch: 300 mm 밑단에 67개(12삼각형씩), 1000개 초과·원점·세운 스티치 거부 |
 | [Topstitch Style Window (ver. 2025)](https://support.marvelousdesigner.com/hc/en-us/articles/47358111815705-Topstitch-Style-Window-ver-2025) | (2025.0) Object Browser 스티치 탭: 추가·끌어 놓기, 복사, 할당, 새 스타일 할당(J 도구) | 의상 고유 | 2 | 만듦 | 2D 메뉴 Styles... ▶ Topstitch Styles: Create Additional Style, Copy, Apply to Selected, Apply New Style to Selected(`garment_trim.add_style/copy_style/apply_style/apply_new_style`, 노드 전체 스타일은 Garment Pattern 지오메트리의 `trimstyles`). 끌어 놓기는 MD UI라 대화상자로 대신한다. `tests/test_button_topstitch_shirt.py` styles·state |
 | [TOPSTITCH STYLE PROPERTIES: Polygon Optimization (Ver. 2025.0)](https://support.marvelousdesigner.com/hc/en-us/articles/47358112803225-TOPSTITCH-STYLE-PROPERTIES-Polygon-Optimization-Ver-2025-0) | (2025.0) OBJ 스티치 폴리곤 수 최적화 | 의상 고유 | 2 | 일부 | 스타일 Optimize: 직선 땀이 두 점, 체인 고리가 4분할로 줄어든다(3D 선 점 수 감소). OBJ 스티치가 없어 OBJ 폴리곤 최적화는 없다 |
 | [Topstitch Style Property Editor (ver. 2025.0)](https://support.marvelousdesigner.com/hc/en-us/articles/47358128286617-Topstitch-Style-Property-Editor-ver-2025-0) | (2025.0) 스티치 스타일 속성: OBJ/텍스처 종류, 오프셋, 줄 수 1~5, 모양(Bartack, Buttonhole, Single, Overlock, Pickstitch, Zigzag), SPI 길이·간격·실 두께, 재질 PBR, 면, 줄 간격, 3D; 개별 속성(늘이기, 모서리, Z 오프셋); 목록 우클릭(삭제, 안 쓰는 것 삭제, 이름, 초기화) | 의상 고유 | 2 | 일부 | 스타일 값: Preset(Custom·Single·Double·Triple·Zigzag·Chain·Bartack·Buttonhole·Overlock·Pickstitch), 종류, 줄 수 1~5, 땀 길이·간격·실 두께·줄 간격·폭, 오프셋, 면(front/back/both), 색, 모서리(Curved/Right/Smooth), 목록에서 삭제·안 쓰는 것 삭제·이름·초기화(Styles... Edit...). 개별 속성 Extend·Flip·Offset(Edit Topstitch). OBJ/텍스처 스티치, PBR 재질, 개별 Z 오프셋은 없다(3D 실은 천 위 실 두께 반+0.1 mm) |
@@ -722,8 +722,8 @@ Marvelous Designer(이하 MD) 공식 매뉴얼의 글 609개를 한 줄씩 velve
 
 | 글 | MD 내용 | 구분 | 단계 | 상태 | velvet 쪽 |
 |---|---|---|---|---|---|
-| [Puckering Style Window (2025.0)](https://support.marvelousdesigner.com/hc/en-us/articles/47358111713817-Puckering-Style-Window-2025-0) | (2025.0) Object Browser 퍼커링 스타일: 추가, .ptp 끌어 놓기, 복사, 할당, 새 스타일 할당 | 의상 고유 | 후 | 없음 |  |
-| [Puckering (ver 2024.0)](https://support.marvelousdesigner.com/hc/en-us/articles/47358162160409-Puckering-ver-2024-0) | (2024.0) Puckering: 선분·자유·재봉선 퍼커링(노멀·색 맵으로 주름 표현), 편집(이동·길이), 속성(늘이기, 오프셋, 양쪽, 뒤집기), 스타일 속성(재질 프리셋, 텍스처, 노멀, 밀도, 폭), 보이기 | 의상 고유 | 후 | 없음 |  |
+| [Puckering Style Window (2025.0)](https://support.marvelousdesigner.com/hc/en-us/articles/47358111713817-Puckering-Style-Window-2025-0) | (2025.0) Object Browser 퍼커링 스타일: 추가, .ptp 끌어 놓기, 복사, 할당, 새 스타일 할당 | 의상 고유 | 후 | 일부 | Garment Pattern의 퍼커링 스타일(`garment_pucker`): Add / Copy Puckering Style, Assign..., Assign to New Puckering, Save / Open Puckering Style(JSON). MD .ptp 파일은 읽지 않는다(형식 미공개). `test_piping_graphic_3dpen` pucker |
+| [Puckering (ver 2024.0)](https://support.marvelousdesigner.com/hc/en-us/articles/47358162160409-Puckering-ver-2024-0) | (2024.0) Puckering: 선분·자유·재봉선 퍼커링(노멀·색 맵으로 주름 표현), 편집(이동·길이), 속성(늘이기, 오프셋, 양쪽, 뒤집기), 스타일 속성(재질 프리셋, 텍스처, 노멀, 밀도, 폭), 보이기 | 의상 고유 | 후 | 만듦 | Segment(선분 클릭)·Free(두 클릭)·Seamline(재봉된 선분 클릭: 양쪽 짝) Puckering, Edit Puckering(클릭 선택, 끌어 옮기기, 길이, 늘이기, 오프셋, 양쪽, 뒤집기, 스타일), 한 선에 하나; 스타일 속성(재질 프리셋 면·데님·가죽·나일론·폴리, 주름 폭·깊이·간격·세기, 밀도, 세기 %, 그림자, 채도, 텍스처, 노멀 맵); Show Puckering; Bake Textures가 Normal(주름 기울기)과 Diffuse(그늘·채도)에 굽는다. `test_piping_graphic_3dpen` pucker·bake: 노멀 3184 px·디퓨즈 1292 px 바뀜, 세기 0이면 그대로 |
 
 ## 27. Button
 
@@ -804,12 +804,12 @@ Marvelous Designer(이하 MD) 공식 매뉴얼의 글 609개를 한 줄씩 velve
 
 | 글 | MD 내용 | 구분 | 단계 | 상태 | velvet 쪽 |
 |---|---|---|---|---|---|
-| [Create Piping](https://support.marvelousdesigner.com/hc/en-us/articles/47358192016537-Create-Piping) | Piping: 3D 옷·2D 패턴(MD10) 외곽을 클릭·더블클릭해 파이핑, 한 패턴 한 바퀴 | 의상 고유 | 후 | 없음 | 계획서 3.1은 파이핑을 범위 안에 두나 사다리 단계에 이름이 없다. 단계 배정 확인 필요 |
-| [Edit Piping Length](https://support.marvelousdesigner.com/hc/en-us/articles/47358202942489-Edit-Piping-Length) | Edit Piping: 끝점 끌어 길이 | 의상 고유 | 후 | 없음 |  |
-| [Piping Property Setting](https://support.marvelousdesigner.com/hc/en-us/articles/47358232127129-Piping-Property-Setting) | 파이핑 속성: 이름, 길이, 폭 1~15 mm, 입자 간격 1~5 mm, 시작·끝 막기, 원단, 숨기기 | 의상 고유 | 후 | 없음 |  |
-| [Modify Piping Status](https://support.marvelousdesigner.com/hc/en-us/articles/47358235732761-Modify-Piping-Status) | 파이핑 우클릭: 삭제, 모두 다시 드레이프, 비활성, 고정, 사각/삼각 메시, 숨기기, 모두 보이기 | 의상 고유 | 후 | 없음 |  |
-| [Show/Hide Piping](https://support.marvelousdesigner.com/hc/en-us/articles/47358238187929-Show-Hide-Piping) | 파이핑 모두 보이기·숨기기 | 의상 고유 | 후 | 없음 |  |
-| [Binding (ver. 11)](https://support.marvelousdesigner.com/hc/en-us/articles/47358290200217-Binding-ver-11) | (11) Binding: 외곽선·내부선을 따라 바인딩, 속성(Under/Over/Both, 폭 1~50 mm, 길이 50~200%, 입자 간격 4~20 mm, 충돌 두께, 원단, 결 Bias/Warp/각도, 스티치, 재봉선 종류, 늘이기), 우클릭(삭제, 배치 초기화, 비활성, 고정, 노멀 뒤집기) | 의상 고유 | 후 | 없음 | 바인딩 단계도 사다리에 이름이 없다 |
+| [Create Piping](https://support.marvelousdesigner.com/hc/en-us/articles/47358192016537-Create-Piping) | Piping: 3D 옷·2D 패턴(MD10) 외곽을 클릭·더블클릭해 파이핑, 한 패턴 한 바퀴 | 의상 고유 | 후 | 만듦 | Garment Pattern 파이핑(`garment_piping`): 패턴 도구 Piping 두 클릭(외곽을 따라), 같은 자리 두 번: 한 바퀴; 3D 도구 Piping(Click on Garment). Garment Sim TRIM 출력에 8각 관 메시(막기, 원단 재질 슬롯), 솔버에 π×폭×길이×원단 무게. `test_piping_graphic_3dpen` piping: 200 mm, 1.6 m 고리, 관 지름 5.00 mm, 10 mm 관 무게 ×2 |
+| [Edit Piping Length](https://support.marvelousdesigner.com/hc/en-us/articles/47358202942489-Edit-Piping-Length) | Edit Piping: 끝점 끌어 길이 | 의상 고유 | 후 | 만듦 | Edit Piping: 고른 파이핑의 끝점을 끌면 외곽을 따라 길이(Ctrl: 시작점), Edit Piping Length... 숫자. `test_piping_graphic_3dpen` piping: 200 → 150 → 90 → 300 mm |
+| [Piping Property Setting](https://support.marvelousdesigner.com/hc/en-us/articles/47358232127129-Piping-Property-Setting) | 파이핑 속성: 이름, 길이, 폭 1~15 mm, 입자 간격 1~5 mm, 시작·끝 막기, 원단, 숨기기 | 의상 고유 | 후 | 만듦 | Piping / Binding Properties...: 이름, 길이(읽기), 폭 1~15 mm, 입자 간격 1~5 mm(넘으면 잘림), 시작·끝 막기, 원단, 숨기기, 사각/삼각. `test_piping_graphic_3dpen` piping: 20 mm → 15, 9 mm → 5 |
+| [Modify Piping Status](https://support.marvelousdesigner.com/hc/en-us/articles/47358235732761-Modify-Piping-Status) | 파이핑 우클릭: 삭제, 모두 다시 드레이프, 비활성, 고정, 사각/삼각 메시, 숨기기, 모두 보이기 | 의상 고유 | 후 | 만듦 | 메뉴 Delete / Redrape / Deactivate / Activate / Freeze(그 선의 천 점 고정) / Unfreeze / Quad / Triangle Mesh / Hide / Show All Piping. `test_piping_graphic_3dpen` piping: 삼각 메시, 숨기면 TRIM에서 빠짐, 고정 점 모두 외곽 위 |
+| [Show/Hide Piping](https://support.marvelousdesigner.com/hc/en-us/articles/47358238187929-Show-Hide-Piping) | 파이핑 모두 보이기·숨기기 | 의상 고유 | 후 | 만듦 | Garment Pattern·Garment Sim의 Show Piping 토글(`showpiping`, 3D 도구 Display 메뉴). `test_piping_graphic_3dpen` piping |
+| [Binding (ver. 11)](https://support.marvelousdesigner.com/hc/en-us/articles/47358290200217-Binding-ver-11) | (11) Binding: 외곽선·내부선을 따라 바인딩, 속성(Under/Over/Both, 폭 1~50 mm, 길이 50~200%, 입자 간격 4~20 mm, 충돌 두께, 원단, 결 Bias/Warp/각도, 스티치, 재봉선 종류, 늘이기), 우클릭(삭제, 배치 초기화, 비활성, 고정, 노멀 뒤집기) | 의상 고유 | 후 | 일부 | Binding(패턴 도구 두 클릭, Shift 한 선 전체; 3D 클릭): Under/Over/Both 띠(TRIM 출력), 폭 1~50 mm, 길이 50~200 %(100 %가 아니면 솔버 고무줄), 입자 간격 4~20 mm, 두께, 원단, 세기, 뒤집기; 상태 메뉴는 파이핑과 같다. 결(Bias/Warp/각도), 스티치, 재봉선 종류는 없다. `test_piping_graphic_3dpen` piping: 띠 10 mm, Over 앞·Under 뒤·Both 양쪽, 길이 80 % 고무줄 |
 
 ## 30. Retopology
 

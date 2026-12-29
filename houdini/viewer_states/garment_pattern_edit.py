@@ -109,6 +109,7 @@ import garment_trim_state as gts
 import garment_pleats_state as gps
 import garment_pin_state as gpins
 import garment_craft_state as gcs
+import garment_decor_state as gds
 import garment_layer as gly
 
 NAME = "garment_pattern_edit"
@@ -137,6 +138,7 @@ TOOLS = TOOLS + gts.TOOLS2D                   # Button, Buttonhole, Select/Move 
 TOOLS = TOOLS + gps.TOOLS2D                   # Pleats, Pleats Fold, Slash & Spread (garment_pleats_state)
 TOOLS = TOOLS + gpins.TOOLS2D                 # Tack (garment_pin_state)
 TOOLS = TOOLS + gcs.TOOLS2D                   # Ellipse, Spiral, Hook & Loop, 2D Ruler, Guide Line (garment_craft_state)
+TOOLS = TOOLS + gds.TOOLS2D                   # Piping, Binding, Puckering, Graphic (garment_decor_state)
 KEYS = {t[2]: t[0] for t in TOOLS if t[2]}
 INTERNAL_TOOLS = ("ipolygon", "irect", "iellipse", "dart")
 ITEMS = {"irect": "Internal Rectangle", "iellipse": "Internal Ellipse", "dart": "Dart"}
@@ -191,7 +193,7 @@ LINES = (("grid", (0.3, 0.3, 0.3), 1.0, False), ("gridmajor", (0.42, 0.42, 0.42)
          ("hoverline", (1.0, 1.0, 1.0), 6.0, False), ("draft", (1.0, 0.75, 0.1), 3.0, False), ("preview", (0.3, 1.0, 0.45), 2.0, True),
          ("handles", (0.3, 0.9, 1.0), 1.5, False), ("smart", (1.0, 0.3, 0.85), 1.5, True), ("xbox", (1.0, 0.6, 0.1), 1.0, False),
          ("marquee", (1.0, 1.0, 1.0), 1.0, True), ("pickref", (1.0, 0.25, 0.25), 4.0, False), ("scside", (1.0, 0.55, 0.1), 5.0, False),
-         ("scbase", (0.35, 0.75, 1.0), 2.0, True)) + gts.LINES2D + gps.LINES2D + gpins.LINES2D + gcs.LINES2D
+         ("scbase", (0.35, 0.75, 1.0), 2.0, True)) + gts.LINES2D + gps.LINES2D + gpins.LINES2D + gcs.LINES2D + gds.LINES2D
 POINTS = (("corners", (0.95, 0.95, 0.95), 5.0, "LinearSquare"), ("curves", (0.3, 0.9, 1.0), 4.0, "LinearCircle"),
           ("selpts", (1.0, 0.95, 0.2), 7.0, "LinearSquare"), ("hoverpt", (1.0, 1.0, 1.0), 8.0, "Ring"), ("draftpts", (1.0, 0.75, 0.1), 5.0, "LinearSquare"),
           ("handletips", (0.3, 0.9, 1.0), 5.0, "LinearCircle"), ("snappt", (1.0, 0.3, 0.85), 10.0, "Ring"),
@@ -255,13 +257,14 @@ def _straight(pos, origin):
     return (origin[0] + L * math.cos(ang), origin[1] + L * math.sin(ang))
 
 
-class State(gts.Trim2D, gps.Pleats2D, gpins.Tack2D, gcs.Craft2D):
+class State(gts.Trim2D, gps.Pleats2D, gpins.Tack2D, gcs.Craft2D, gds.Decor2D):
     def __init__(self, state_name, scene_viewer):
         self.state_name, self.scene_viewer = state_name, scene_viewer
         self._trim_init()
         self._pleats_init()
         self._tack2d_init()
         self._craft_init()
+        self._decor_init()
         self.node, self.tool, self.panels, self.nextid, self.lines = None, "edit", [], 1, []
         self.sel_pts, self.sel_panels, self.hover = set(), set(), None        # point ids, panel indices, ("pt"|"edge"|"panel"|"handle", ...)
         self.draft, self.cursor, self.drag, self.text = [], None, None, None   # polygon being drawn, pointer, drag in progress
@@ -1210,6 +1213,8 @@ class State(gts.Trim2D, gps.Pleats2D, gpins.Tack2D, gcs.Craft2D):
             return True
         if self._craft_key(key):                                 # Ctrl+G / Ctrl+Delete (Group), Del on a guide, Esc of a craft drag
             return True
+        if self.tool in gds.TOOLS and self._decor_key(key):      # graphics: Del, Ctrl+C / V / R, arrows, F1; Esc of a piping / puckering
+            return True
         if key in ("esc", "escape") and (self.lasso is not None or self.picking is not None):
             self.lasso, self.picking = None, None
             self._say("Cancelled")
@@ -1417,6 +1422,8 @@ class State(gts.Trim2D, gps.Pleats2D, gpins.Tack2D, gcs.Craft2D):
             self.layer2d(item)
         elif item in dict(gcs.MENU2D):
             self.craft2d(item)
+        elif item in dict(gds.MENU2D):
+            self.decor2d(item)
 
     def layer2d(self, item, ui=None):
         """An item of the Layer & State menu (garment_layer.menu2d: Layer, Freeze, Deactivate / Activate, Shrinkage,
@@ -1941,6 +1948,7 @@ class State(gts.Trim2D, gps.Pleats2D, gpins.Tack2D, gcs.Craft2D):
         self._trim_reset()
         self._pleats_reset()
         self._craft_reset()
+        self._decor_reset()
         if tool != "move":
             self.sel_panels, self.pivot = set(), None
         if tool == "curve":                                # Edit Curve Point selects and moves curve points only
@@ -3696,6 +3704,7 @@ class State(gts.Trim2D, gps.Pleats2D, gpins.Tack2D, gcs.Craft2D):
         shown.update(self._pleats_geos())                  # fold lines (yellow / light blue), elastics, the pleat / slash being picked
         shown.update(self._tack2d_geos())                  # tacks of the Garment Sim this pattern feeds (garment_pin_state.Tack2D)
         shown.update(self._craft_geos())                   # archived (dashed), guides, rulers, Hook & Loop, skive, Background Image
+        shown.update(self._decor_geos())                   # pipings, bindings, puckerings, graphics (garment_decor_state)
         for key, g in shown.items():
             self.guides[key].setGeometry(g)
             self.guides[key].show(len(g.points()) > 0)
@@ -3861,6 +3870,10 @@ def createViewerStateTemplate():
     for item, label in gcs.MENU2D:
         craft.addActionItem(item, label)
     menu.addMenu(craft)
+    decor = hou.ViewerStateMenu("garment_pattern_decor", "Piping, Puckering & Graphic")
+    for item, label in gds.MENU2D:
+        decor.addActionItem(item, label)
+    menu.addMenu(decor)
     lock = hou.ViewerStateMenu("garment_pattern_lock", "Lock")
     for item, label in LOCK_ITEMS:
         lock.addActionItem(item, label)
