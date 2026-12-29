@@ -361,15 +361,18 @@ def guide(js, vols, pts, size=1.0):
     return geo
 
 
-def place(pattern, point, flip=False, flat=False, shift=(0.0, 0.0), centre=None):
+def place(pattern, point, flip=False, flat=False, shift=(0.0, 0.0), centre=None, reverse=(False, False)):
     """Positions (N, 3) of a panel's points given in pattern space (N, 2 or 3), arranged on `point` (a dict of the
     guide's point attributes).  shift moves the panel along the surface (m, pattern x and y) before it is bent.
-    centre: the pattern position that goes on the point (default: the centre of the points' bounding box)."""
+    centre: the pattern position that goes on the point (default: the centre of the points' bounding box).
+    reverse (horizontally, vertically): the panel laid the other way round along the surface (pattern x / y
+    reversed about the centre) and so with its other side out, bent with the same curvature (MD: Reverse
+    Arrangement Horizontally / Vertically; a rigid Flip would turn its curvature inside out)."""
     q = np.asarray(pattern, dtype=float)[:, :2]
     if centre is None:
         centre = (q.min(axis=0) + q.max(axis=0)) / 2
-    x = (q[:, 0] - centre[0] + shift[0]) * (-1.0 if flip else 1.0)
-    y = q[:, 1] - centre[1] + shift[1]
+    x = (q[:, 0] - centre[0] + shift[0]) * (-1.0 if flip else 1.0) * (-1.0 if reverse[0] else 1.0)
+    y = (q[:, 1] - centre[1] + shift[1]) * (-1.0 if reverse[1] else 1.0)
     a, s, f, u = (np.array(point[k]) for k in ("axis_a", "axis_s", "axis_f", "up"))
     vol = {"shape": point.get("shape", "cylinder"), "radii": point["radii"], "round": point.get("round", ROUND)}
     shape, rs, rf, rc = offset_section(vol, point["offset"])
@@ -583,12 +586,13 @@ def _base(pattern, P, row, gpts):
     pt, q = gpts[row["point"]], np.asarray(pattern, dtype=float)[:, :2]
     centre = (q.min(axis=0) + q.max(axis=0)) / 2
     args = (pt,) + resolved(row, pt) + (row["shift"],)
+    rev = (bool(row.get("revh")), bool(row.get("revv")))
     probe = centre + np.array([(0.0, 0.0), (-EPS, 0.0), (EPS, 0.0), (0.0, -EPS), (0.0, EPS)])
-    c, x0, x1, y0, y1 = place(probe, *args, centre=centre)
+    c, x0, x1, y0, y1 = place(probe, *args, centre=centre, reverse=rev)
     x = (x1 - x0) / np.linalg.norm(x1 - x0)
     z = np.cross(x, y1 - y0)
     z = z / np.linalg.norm(z)
-    return place(q, *args, centre=centre), (c, np.array([x, np.cross(z, x), z]))
+    return place(q, *args, centre=centre, reverse=rev), (c, np.array([x, np.cross(z, x), z]))
 
 
 def orient(pos, frame, row):
@@ -652,7 +656,7 @@ def cook_arrange(py):
 
 
 ARR_PARMS = {"panel": "panel%d", "point": "point%d", "flip": "flip%d", "flat": "flat%d", "shift": "shift%d", "fliph": "fliph%d",
-             "flipv": "flipv%d", "direct": "direct%d", "dpos": "dpos%d", "dnormal": "dnormal%d", "dup": "dup%d"}
+             "flipv": "flipv%d", "direct": "direct%d", "dpos": "dpos%d", "dnormal": "dnormal%d", "dup": "dup%d", "revh": "revh%d", "revv": "revv%d"}
 OFF, ON, FROM_POINT = 0, 1, 2           # a row's Flip Wrap Direction and Flat: its own, or the arrangement point's
 
 
@@ -665,7 +669,7 @@ def resolved(row, point):
 def blank_row(panel):
     """The arrangement of a panel that has no row: as in the 2D window."""
     return {"panel": panel, "point": "", "flip": FROM_POINT, "flat": FROM_POINT, "shift": (0.0, 0.0), "fliph": 0, "flipv": 0, "direct": 0,
-            "dpos": (0.0, 0.0, 0.0), "dnormal": (0.0, 0.0, 1.0), "dup": (0.0, 1.0, 0.0)}
+            "dpos": (0.0, 0.0, 0.0), "dnormal": (0.0, 0.0, 1.0), "dup": (0.0, 1.0, 0.0), "revh": 0, "revv": 0}
 
 
 def arrangement_rows(node):
@@ -758,6 +762,86 @@ def flip(node, panels, axis):
             out[panel] = bool(1 - node.evalParm(key % i))
             node.parm(key % i).set(int(out[panel]))
     return out
+
+
+def reverse(node, panels, axis):
+    """Reverse Arrangement Horizontally (axis "h") / Vertically ("v") of panels on arrangement points: laid the other
+    way round along the surface, keeping the curvature (place's reverse); twice is none.  Panels without an
+    arrangement point are left out.  -> {panel: reversed now}."""
+    key = {"h": "revh%d", "v": "revv%d"}[axis]
+    out = {}
+    with hou.undos.group("Garment Arrange: Reverse Arrangement %s" % ("Horizontally" if axis == "h" else "Vertically")):
+        for panel in panels:
+            i = row_of(node, panel)
+            if i is None or not node.evalParm("point%d" % i):
+                continue
+            out[panel] = bool(1 - node.evalParm(key % i))
+            node.parm(key % i).set(int(out[panel]))
+    return out
+
+
+# ---- Open / Save Arrangement Point and Bounding Volume (MD: Avatar Editor > Arrangement, .arr / .bv files; here JSON)
+def save_points(node, path):
+    """The arrangement points of a Garment Avatar as a JSON file."""
+    import json
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump({"format": "velvet-arrangement-points", "version": 1, "points": [{k: (list(v) if isinstance(v, tuple) else v) for k, v in r.items()} for r in points_of(node)]}, f, indent=1)
+    return path
+
+
+def open_points(node, path, replace=True):
+    """Arrangement points from a JSON file (save_points): all of them instead of this avatar's (replace), or added /
+    updated by name.  A point on a volume the avatar lacks is kept (it shows once the volume is there).  -> count."""
+    import json
+    with open(path, "r", encoding="utf-8") as f:
+        d = json.load(f)
+    if d.get("format") != "velvet-arrangement-points":
+        raise ValueError("%s: not an arrangement point file" % path)
+    rows = d["points"] if replace else list({r["name"]: r for r in points_of(node) + d["points"]}.values())
+    with hou.undos.group("Garment Avatar: Open Arrangement Points"):
+        _set_rows(node, "points", PT_PARMS, rows)
+    return len(rows)
+
+
+def save_volumes(node, path):
+    """The bounding volumes of a Garment Avatar as a JSON file."""
+    import json
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump({"format": "velvet-bounding-volumes", "version": 1, "volumes": [{k: (list(v) if isinstance(v, tuple) else v) for k, v in r.items()} for r in volumes_of(node)]}, f, indent=1)
+    return path
+
+
+def open_volumes(node, path, fit_to_skin=False):
+    """Bounding volumes from a JSON file (save_volumes), instead of this avatar's; fit_to_skin: then fitted to this
+    avatar's skin (a file from another avatar).  Arrangement points on a volume no longer there stay.  -> count."""
+    import json
+    with open(path, "r", encoding="utf-8") as f:
+        d = json.load(f)
+    if d.get("format") != "velvet-bounding-volumes":
+        raise ValueError("%s: not a bounding volume file" % path)
+    vols = d["volumes"]
+    if fit_to_skin:
+        js = joints(node.node("skeleton_out").geometry())
+        skin = np.array(node.node("skin").geometry().pointFloatAttribValues("P"), dtype=float).reshape(-1, 3)
+        vols = [v for v in vols if _usable(js, v)]
+        fit(js, vols, skin)
+    with hou.undos.group("Garment Avatar: Open Bounding Volumes"):
+        _set_rows(node, "volumes", VOL_PARMS, vols)
+    return len(vols)
+
+
+def reset_volumes(node):
+    """Reset Bounding Volumes (MD): the default volumes fitted to the skin instead of this avatar's; the arrangement
+    points stay (those on a volume no longer there show again once it is).  -> the volumes."""
+    js = joints(node.node("skeleton_out").geometry())
+    if not js:
+        raise hou.NodeError("Garment Avatar: the FBX has no skeleton with named joints")
+    skin = np.array(node.node("skin").geometry().pointFloatAttribValues("P"), dtype=float).reshape(-1, 3)
+    vols = [v for v in default_volumes() if _usable(js, v)]
+    fit(js, vols, skin)
+    with hou.undos.group("Garment Avatar: Reset Bounding Volumes"):
+        _set_rows(node, "volumes", VOL_PARMS, vols)
+    return vols
 
 
 # ---- Direct Positioning (MD: the selected pattern follows the pointer over the avatar or the garment; click to place)

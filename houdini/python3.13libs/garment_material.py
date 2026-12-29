@@ -315,16 +315,19 @@ def import_pbr_maps(node, fabric, base):
     return vals
 
 
-def generate_pbr_maps(node, fabric=DEFAULT_FABRIC, strength=2.0):
-    """MD 2024.1 PBR Map Generator: normal, roughness and displacement maps made from the fabric's Diffuse map and
-    set on it.  -> {slot: path}."""
+def generate_pbr_maps(node, fabric=DEFAULT_FABRIC, strength=2.0, maps=("normal", "roughness", "displacement"), **opts):
+    """MD 2024.1 PBR Map Generator: the maps of `maps` (normal, roughness, displacement, metallic, opacity;
+    garment_image.generate_pbr_maps and its options) made from the fabric's Diffuse map and set on it.
+    -> {slot: path}."""
     import garment_image
     m = material_of(node, fabric, raw=True)
     if not m["texture"]:
         raise ValueError("%s has no texture to make PBR maps from" % fabric)
-    made = garment_image.generate_pbr_maps(m["texture"], strength=strength)
-    vals = {"normal": made["normal"].replace("\\", "/"), "roughnessmap": made["roughness"].replace("\\", "/"),
-            "displacement": made["displacement"].replace("\\", "/")}
+    made = garment_image.generate_pbr_maps(m["texture"], strength=strength, maps=maps, **opts)
+    slot = {"normal": "normal", "roughness": "roughnessmap", "displacement": "displacement", "metallic": "metallicmap", "opacity": "opacitymap"}
+    vals = {slot[k]: v.replace("\\", "/") for k, v in made.items()}
+    if "metallic" in made:
+        vals["metallic"] = 1.0                             # the map carries the amount
     set_material(node, fabric, **vals)
     return vals
 
@@ -596,7 +599,15 @@ def import_pbr_from_parms(sim):
 
 
 def generate_from_parms(sim):
-    generate_pbr_maps(sim, sim.evalParm("matfabric") or DEFAULT_FABRIC)
+    if sim.parm("pbrnormal") is None:
+        generate_pbr_maps(sim, sim.evalParm("matfabric") or DEFAULT_FABRIC)
+    else:
+        maps = tuple(k for k in ("normal", "roughness", "displacement", "metallic", "opacity") if sim.evalParm("pbr" + k))
+        if not maps:
+            raise hou.Error("choose the PBR maps to make")
+        generate_pbr_maps(sim, sim.evalParm("matfabric") or DEFAULT_FABRIC, strength=sim.evalParm("pbrstrength"), maps=maps,
+                          rough_range=sim.parmTuple("pbrrough").eval(), metal=sim.evalParm("pbrmetal"),
+                          opacity_key=sim.evalParm("pbropkey"), opacity_threshold=sim.evalParm("pbropthreshold"))
     material_to_parms(sim)
 
 

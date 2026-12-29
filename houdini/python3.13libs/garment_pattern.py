@@ -1609,6 +1609,104 @@ def sew_chains(sew, geo, A, B, groups=None):
     return add_pieces(sew, geo, [(geo.prim(a), a0, a1, geo.prim(b), b0, b1) for a, a0, a1, b, b0, b1 in pieces])
 
 
+def sewn_panels(sew, panels):
+    """MD: Select All Sewn Patterns (Ctrl+Alt+A, a double click): the panels `panels` and every panel joined to them
+    through any chain of Garment Sew's seams (zippers' seams too; pipings and buttons are not seams).  -> sorted
+    names."""
+    pairs = [(r["panela"], r["panelb"]) for r in seam_rows(sew) if r["panela"] and r["panelb"]]
+    seen = set(panels)
+    todo = list(seen)
+    while todo:
+        p = todo.pop()
+        for a, b in pairs:
+            for x, y in ((a, b), (b, a)):
+                if x == p and y not in seen:
+                    seen.add(y)
+                    todo.append(y)
+    return sorted(seen)
+
+
+def _set_range(sew, side, i, r):
+    sew.parmTuple("range%s%d" % (side, i)).set((round(min(r), 6), round(max(r), 6)))
+
+
+def add_points_at_seam(pattern, sew, index, ends=(True, True)):
+    """MD: Edit Sewing > Add Point to Pattern on Start / End: a corner point on the outline where seam `index` (from
+    1) starts and / or ends on each of its two edges, unless one is there already (the stretch ends at a corner).
+    The edge splits in two (the new edge's id is the new point's id); every seam on it is carried over to the part
+    it lies on, one over the new point is cut in two (its other side in proportion).  One undo step.
+    -> the new point ids."""
+    rows = seam_rows(sew)
+    if not 1 <= index <= len(rows):
+        raise ValueError("no seam %d" % index)
+    panels, nextid = load(pattern)
+    made = []
+    with hou.undos.group("Garment Sew: Add Point to Pattern on Start/End"):
+        for side in ("a", "b"):
+            row = seam_rows(sew)[index - 1]
+            eid, r = row[side], row["r" + side]
+            cuts = sorted({t for t, on in zip(r, ends) if on and 1e-4 < t < 1 - 1e-4})
+            scale = 1.0                                    # the part of the original edge `eid` is now
+            for t in reversed(cuts):                       # the farthest first: the first part keeps the id
+                t = t / scale
+                own = edge_owner(panels, eid)
+                if own is None or own[1] is not None:
+                    raise ValueError("edge %d is not on a pattern outline" % eid)
+                panel, run = own[0], own[2]
+                q = along(curve([panel["pts"][i] for i in run], 48), t)
+                total = edge_length(panel, run)
+                as_bezier(panel, run)
+                insert_at(panel, eid, q, CORNER, nextid)
+                new, nextid = nextid, nextid + 1
+                f = edge_length(panel, run_of(panel, eid)) / max(total, 1e-12)
+                scale *= f
+                made.append(new)
+                _split_seams(sew, eid, new, f)
+        store(pattern, panels, nextid)
+    return made
+
+
+def _split_seams(sew, eid, new, f):
+    """Seams on edge `eid`, cut at fraction f into eid (0 .. f) and `new` (f .. 1), moved to the part they lie on."""
+    i = 1
+    while i <= sew.evalParm("seams"):
+        for side, other in (("a", "b"), ("b", "a")):
+            if sew.evalParm("edge%s%d" % (side, i)) != eid:
+                continue
+            r0, r1 = sew.parmTuple("range%s%d" % (side, i)).eval()
+            lo, hi = min(r0, r1), max(r0, r1)
+            if hi <= f + 1e-6:
+                _set_range(sew, side, i, (lo / f, hi / f))
+            elif lo >= f - 1e-6:
+                sew.parm("edge%s%d" % (side, i)).set(new)
+                _set_range(sew, side, i, ((lo - f) / (1 - f), (hi - f) / (1 - f)))
+            else:                                          # over the new point: two seams
+                o0, o1 = sew.parmTuple("range%s%d" % (other, i)).eval()
+                u = (f - lo) / (hi - lo)
+                flip = bool(sew.evalParm("flip%d" % i))
+                # the other side's stretch runs with this one's (or against it when the seam is reversed)
+                om = o0 + (o1 - o0) * (u if not flip else 1 - u)
+                first = (min(o0, om), max(o0, om)) if not flip else (min(om, o1), max(om, o1))
+                second = (min(om, o1), max(om, o1)) if not flip else (min(o0, om), max(o0, om))
+                n = sew.evalParm("seams") + 1
+                sew.parm("seams").set(n)
+                for t in sew.parmTemplateGroup().find("seams").parmTemplates():
+                    nm = t.name().replace("#", "")
+                    src, dst = sew.parmTuple("%s%d" % (nm, i)), sew.parmTuple("%s%d" % (nm, n))
+                    if src is not None and dst is not None:
+                        try:
+                            dst.set(src.eval())
+                        except hou.OperationFailed:
+                            pass
+                _set_range(sew, side, i, (lo / f, 1.0))
+                _set_range(sew, other, i, first)
+                sew.parm("edge%s%d" % (side, n)).set(new)
+                _set_range(sew, side, n, (0.0, (hi - f) / (1 - f)))
+                _set_range(sew, other, n, second)
+            break
+        i += 1
+
+
 def asked_tool(name):
     """The tool a button or a key of the other state asked for in the last two seconds (hou.session.<name>), or None."""
     tool, when = getattr(hou.session, name, None) or (None, 0.0)

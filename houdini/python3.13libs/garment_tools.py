@@ -446,10 +446,20 @@ def _materials_folder():
     f.addParmTemplate(hou.FloatParmTemplate("matrthick", "Rendering Thickness", 1, default_value=(0.0005,), min=0.0, max=0.05,
                                             help="The thickness Garment Finish gives the fabric's panels (MD: 0.5 mm).", **cb))
     for name, label, fn, text in (("matimportpbr", "Import All PBR Maps Once", "import_pbr_from_parms", "The maps beside Texture named <name>_normal, _roughness, _metallic, _ao, _height / _disp, _opacity / _alpha (MD 2025.0)."),
-                                  ("matgenpbr", "Generate PBR Maps", "generate_from_parms", "Normal, roughness and displacement maps made from Texture (MD 2024.1 PBR Map Generator)."),
+                                  ("matgenpbr", "Generate PBR Maps", "generate_from_parms", "The PBR Maps chosen below made from Texture and set on the fabric (MD 2024.1 PBR Map Generator)."),
                                   ("matdeltex", "Delete Texture", "delete_texture_from_parms", "The fabric's Texture goes; its colour stays.")):
         f.addParmTemplate(hou.ButtonParmTemplate(name, label, script_callback="import garment_material; garment_material.%s(kwargs['node'])" % fn,
                                                  script_callback_language=hou.scriptLanguage.Python, help=text, join_with_next=name != "matdeltex"))
+    pb = hou.FolderParmTemplate("pbrfolder", "PBR Map Generator", folder_type=hou.folderType.Collapsible)
+    for k, (name, label) in enumerate((("pbrnormal", "Normal"), ("pbrroughness", "Roughness"), ("pbrdisplacement", "Displacement"), ("pbrmetallic", "Metalness"), ("pbropacity", "Opacity"))):
+        pb.addParmTemplate(hou.ToggleParmTemplate(name, label, default_value=k < 3, join_with_next=k < 4))
+    pb.addParmTemplate(hou.FloatParmTemplate("pbrstrength", "Normal Strength", 1, default_value=(2.0,), min=0.0, max=10.0))
+    pb.addParmTemplate(hou.FloatParmTemplate("pbrrough", "Roughness Range", 2, default_value=(0.55, 0.95), min=0.0, max=1.0, help="Roughness on the brightest and on the darkest texels."))
+    pb.addParmTemplate(hou.FloatParmTemplate("pbrmetal", "Metalness Amount", 1, default_value=(1.0,), min=0.0, max=1.0, help="Metalness of the brightest texels (above the mean brightness)."))
+    pb.addParmTemplate(hou.StringParmTemplate("pbropkey", "See-Through", 1, default_value=("auto",), menu_items=("auto", "dark", "light"),
+                                              menu_labels=("Background (Auto)", "Dark", "Light"), join_with_next=True, help="Without an alpha channel: which texels are see-through in the Opacity map."))
+    pb.addParmTemplate(hou.FloatParmTemplate("pbropthreshold", "Threshold", 1, default_value=(0.5,), min=0.0, max=1.0))
+    f.addParmTemplate(pb)
     mt = hou.FolderParmTemplate("mtoonfolder", "Toon (MToon)", folder_type=hou.folderType.Collapsible)
     col = dict(look=hou.parmLook.ColorSquare, naming_scheme=hou.parmNamingScheme.RGBA)
     mt.addParmTemplate(hou.FloatParmTemplate("mtshade", "Shade Color", 3, default_value=tuple(gm.MTOON["shadecolor"]), **dict(col, **cb)))
@@ -670,6 +680,178 @@ def _py_menu(fn):
     return "import garment_arrange\nreturn garment_arrange.%s(kwargs['node'])" % fn
 
 
+def _anim_cb(fn, mod="garment_anim"):
+    return dict(script_callback="import %s; %s.%s(kwargs['node'])" % (mod, mod, fn), script_callback_language=hou.scriptLanguage.Python)
+
+
+def _avatar_anim_folder():
+    """Garment Avatar > Pose and Animation (garment_anim): IK Mapping, Adjust Pose (FK / IK), Pose / Motion files,
+    Blend Shapes, OBJ Morph, Avatar Cache, Accessories, Time Warp / Deactivate Timeline."""
+    f = hou.FolderParmTemplate("animfolder", "Pose and Animation", folder_type=hou.folderType.Simple)
+    fl = dict(string_type=hou.stringParmType.FileReference, file_type=hou.fileType.Any)
+    ik = hou.FolderParmTemplate("ikmapfolder", "IK Mapping", folder_type=hou.folderType.Collapsible)
+    import garment_anim as ga
+    ik.addParmTemplate(hou.StringParmTemplate("ikconv", "Naming", 1, default_value=("auto",), menu_items=("auto",) + ga.CONVENTION_NAMES,
+                                              menu_labels=("Automatic", "VRChat / Unity Humanoid", "Mixamo", "Daz", "MetaHuman / UE"), join_with_next=True,
+                                              help="The joint names of the rig (MD: Avatar IK Joint Mapping, Auto Mapping); Automatic: the naming that maps the most bones."))
+    ik.addParmTemplate(hou.ToggleParmTemplate("iksym", "Symmetric", default_value=True, help="The bones of a side left unmapped are mapped from the other side's joints by their mirrored names."))
+    ik.addParmTemplate(hou.ButtonParmTemplate("ikautomap", "Auto Mapping", help="The humanoid bones (hips ... toes) mapped to the avatar's joints.", **_anim_cb("ui_auto_map")))
+    ik.addParmTemplate(hou.StringParmTemplate("ikfile", "Joint Map File", 1, help="A .iks file (JSON) of the mapping.", **fl))
+    ik.addParmTemplate(hou.ButtonParmTemplate("iksave", "Save Joint Map", join_with_next=True, **_anim_cb("ui_save_iks")))
+    ik.addParmTemplate(hou.ButtonParmTemplate("ikopen", "Open Joint Map", **_anim_cb("ui_open_iks")))
+    f.addParmTemplate(ik)
+    po = hou.FolderParmTemplate("posefolder", "Adjust Pose", folder_type=hou.folderType.Collapsible)
+    jmenu = dict(menu_type=hou.menuType.StringReplace, item_generator_script="import garment_joints, garment_anim\nn = kwargs['node']\n"
+                 "return [x for j in list(garment_anim.BONES) + garment_joints.find_joints(n, '*') for x in (j, j)]",
+                 item_generator_script_language=hou.scriptLanguage.Python)
+    po.addParmTemplate(hou.StringParmTemplate("fkjoint", "Joint", 1, help="A joint, or a humanoid bone of the IK Mapping (leftUpperArm).", **jmenu))
+    po.addParmTemplate(hou.StringParmTemplate("fkaxis", "World Axis", 1, default_value=("z",), menu_items=("x", "y", "z"), menu_labels=("X", "Y", "Z"), join_with_next=True))
+    po.addParmTemplate(hou.FloatParmTemplate("fkangle", "Angle", 1, default_value=(10.0,), min=-180.0, max=180.0, join_with_next=True))
+    po.addParmTemplate(hou.ToggleParmTemplate("fksym", "Symmetric", default_value=True, help="The joint of the other side turns (or reaches) the mirror way."))
+    po.addParmTemplate(hou.ButtonParmTemplate("fkrotate", "Rotate Joint (FK)", help="Turns the joint about the world axis, its children with it (MD: Adjust Avatar Pose, FK).", **_anim_cb("ui_fk")))
+    po.addParmTemplate(hou.StringParmTemplate("ikend", "IK End Joint", 1, help="The hand or foot (joint or bone) moved to IK Target by turning the two joints above it.", **jmenu))
+    po.addParmTemplate(hou.FloatParmTemplate("iktarget", "IK Target", 3, default_value=(0.0, 1.0, 0.0)))
+    po.addParmTemplate(hou.ButtonParmTemplate("ikmove", "Move Joint (IK)", join_with_next=True, help="Two-bone IK, the elbow / knee keeps its side (MD: Adjust Avatar Pose, IK).", **_anim_cb("ui_ik")))
+    po.addParmTemplate(hou.ButtonParmTemplate("keypose", "Key Pose", help="Keys of every Joint Offset at this frame.", **_anim_cb("ui_key_pose")))
+    po.addParmTemplate(hou.StringParmTemplate("posefile", "Pose File", 1, help="A .pose file (JSON) of the Joint Offsets.", **fl))
+    po.addParmTemplate(hou.IntParmTemplate("posetransition", "Transition Frames", 1, default_value=(0,), min=0, max=120,
+                                           help="0: Open Pose sets the pose at once; else keys from this frame to the pose over these frames (the garment follows when recorded)."))
+    po.addParmTemplate(hou.ButtonParmTemplate("savepose", "Save Pose", join_with_next=True, **_anim_cb("ui_save_pose")))
+    po.addParmTemplate(hou.ButtonParmTemplate("openpose", "Open Pose", **_anim_cb("ui_open_pose")))
+    po.addParmTemplate(hou.StringParmTemplate("motionfile", "Motion File", 1, help="A .motion file (JSON): the Joint Offsets of every frame.", **fl))
+    po.addParmTemplate(hou.ToggleParmTemplate("motionrotonly", "Rotation Only", default_value=False, join_with_next=True))
+    po.addParmTemplate(hou.ToggleParmTemplate("motionmovestart", "Move to Start Position", default_value=False, join_with_next=True))
+    po.addParmTemplate(hou.IntParmTemplate("motiontransition", "Transition", 1, default_value=(0,), min=0, max=120, help="Frames from the T-pose into the motion's first frame."))
+    po.addParmTemplate(hou.ButtonParmTemplate("savemotion", "Save Motion", join_with_next=True, **_anim_cb("ui_save_motion")))
+    po.addParmTemplate(hou.ButtonParmTemplate("openmotion", "Open Motion", join_with_next=True, **_anim_cb("ui_open_motion")))
+    po.addParmTemplate(hou.ButtonParmTemplate("playmotion", "Play Motion", **_anim_cb("ui_play_motion")))
+    f.addParmTemplate(po)
+    bs = hou.FolderParmTemplate("bsfolder", "Blend Shapes and Morph", folder_type=hou.folderType.Collapsible)
+    rows = hou.FolderParmTemplate("blendshapes", "Blend Shapes", folder_type=hou.folderType.MultiparmBlock)
+    rows.addParmTemplate(hou.StringParmTemplate("bsname#", "Name", 1, join_with_next=True))
+    rows.addParmTemplate(hou.FloatParmTemplate("bsweight#", "Weight", 1, default_value=(0.0,), min=0.0, max=100.0, help="0 - 100: how much of the shape (keyable; MD: Blend Shape Avatar)."))
+    rows.addParmTemplate(hou.StringParmTemplate("bsfile#", "Delta File", 1, help="The .npy of the per point offsets (Create Blend Shape).", **fl))
+    bs.addParmTemplate(rows)
+    bs.addParmTemplate(hou.StringParmTemplate("bsnew", "New Shape Name", 1))
+    bs.addParmTemplate(hou.StringParmTemplate("bsbase", "Base Mesh", 1, help="An OBJ of the skin parts as they are (same points as the avatar's skin).", **fl))
+    bs.addParmTemplate(hou.StringParmTemplate("bstarget", "Target Mesh", 1, help="The same mesh changed (same topology).", **fl))
+    bs.addParmTemplate(hou.ButtonParmTemplate("bscreate", "Create Blend Shape", join_with_next=True, help="Target minus Base as a new Blend Shapes row (MD: Create Blend Shape).", **_anim_cb("ui_create_blend_shape")))
+    bs.addParmTemplate(hou.ButtonParmTemplate("bskey", "Key Weights", help="Keys of every weight at this frame.", **_anim_cb("ui_key_blend_shapes")))
+    bs.addParmTemplate(hou.StringParmTemplate("morphfile", "OBJ Morph Target", 1, help="An OBJ of the skin in another pose (same points): the avatar goes there (MD: Change Pose by OBJ Morphing).", **fl))
+    bs.addParmTemplate(hou.FloatParmTemplate("morphstart", "Morph Start", 1, default_value=(1.0,), join_with_next=True))
+    bs.addParmTemplate(hou.FloatParmTemplate("morphframes", "Morph Frames", 1, default_value=(30.0,), min=0.0, max=240.0, help="0: at once from Morph Start."))
+    f.addParmTemplate(bs)
+    ca = hou.FolderParmTemplate("cachefolder", "Avatar Cache", folder_type=hou.folderType.Collapsible)
+    ca.addParmTemplate(hou.StringParmTemplate("cachefile", "Cache File", 1, help="A PC2, MDD or Maya nCache (.mc) of the skin's points (MD: Animation Import).", **fl))
+    ca.addParmTemplate(hou.FloatParmTemplate("cachestart", "Start Frame", 1, default_value=(1.0,), join_with_next=True))
+    ca.addParmTemplate(hou.FloatParmTemplate("cachetransition", "Transition", 1, default_value=(0.0,), min=0.0, max=120.0, help="Frames before Start Frame from the pose into the cache's first frame."))
+    ca.addParmTemplate(hou.FloatParmTemplate("cachescale", "Scale", 1, default_value=(1.0,), min=0.001, max=100.0, join_with_next=True, help="0.01 for a cache in centimetres."))
+    ca.addParmTemplate(hou.StringParmTemplate("cacheaxis", "Up Axis", 1, default_value=("y",), menu_items=("y", "z"), menu_labels=("Y Up", "Z Up"), join_with_next=True))
+    ca.addParmTemplate(hou.ToggleParmTemplate("cachemove", "Move to Start Position", default_value=False))
+    f.addParmTemplate(ca)
+    ac = hou.FolderParmTemplate("accfolder", "Accessories", folder_type=hou.folderType.Collapsible)
+    rows = hou.FolderParmTemplate("accessories", "Accessories", folder_type=hou.folderType.MultiparmBlock)
+    rows.addParmTemplate(hou.ToggleParmTemplate("accon#", "", default_value=True, join_with_next=True))
+    rows.addParmTemplate(hou.StringParmTemplate("accname#", "Name", 1, join_with_next=True))
+    rows.addParmTemplate(hou.StringParmTemplate("accfile#", "File", 1, **fl))
+    ac.addParmTemplate(rows)
+    ac.addParmTemplate(hou.StringParmTemplate("accnew", "Accessory Mesh", 1, help="An OBJ / bgeo placed on the avatar in its rest pose: it moves with the skin and the cloth collides with it.", **fl))
+    ac.addParmTemplate(hou.ButtonParmTemplate("accregister", "Register Accessory", **_anim_cb("ui_register_accessory")))
+    f.addParmTemplate(ac)
+    f.addParmTemplate(_time_parms())
+    return f
+
+
+def _time_parms():
+    t = hou.FolderParmTemplate("timefolder", "Time Warp and Timeline", folder_type=hou.folderType.Collapsible)
+    cb = _anim_cb("ui_warp")
+    t.addParmTemplate(hou.FloatParmTemplate("animwarp", "Time Warp", 1, default_value=(1.0,), min=0.05, max=10.0, join_with_next=True,
+                                            help="The avatar and the recorded garment play this many times as fast (MD: Time Warp).", **cb))
+    t.addParmTemplate(hou.FloatParmTemplate("animwarpstart", "From Frame", 1, default_value=(1.0,), **cb))
+    t.addParmTemplate(hou.ToggleParmTemplate("animhold", "Deactivate Timeline", default_value=False, join_with_next=True,
+                                             help="The avatar stays at Hold Frame and the garment shows as simulated, not its recording (MD: Deactivate Timeline).", **cb))
+    t.addParmTemplate(hou.FloatParmTemplate("animholdframe", "Hold Frame", 1, default_value=(1.0,), **cb))
+    return t
+
+
+def _sim_anim_folder():
+    """Garment Sim > Animation (garment_anim; MD: Animation mode, Record, Cache Keyframe & Layer Editing)."""
+    f = hou.FolderParmTemplate("animsimfolder", "Animation", folder_type=hou.folderType.Simple)
+    f.addParmTemplate(hou.ToggleParmTemplate("animmode", "Animation Mode", default_value=False,
+                                             help="The outputs show the recorded garment of each frame (the cache layers) instead of the solver's shape."))
+    f.addParmTemplate(hou.FloatParmTemplate("animstart", "Record Start", 1, default_value=(0.0,), join_with_next=True,
+                                            help="Start and End 0: the playbar's range. The garment as it is now is simulated while the avatar moves from Start to End."))
+    f.addParmTemplate(hou.FloatParmTemplate("animend", "End", 1, default_value=(0.0,), join_with_next=True))
+    f.addParmTemplate(hou.FloatParmTemplate("animsettle", "Settle", 1, default_value=(1.0,), min=0.0, max=10.0,
+                                            help="Seconds the solver goes on after End (the avatar still), recorded too."))
+    f.addParmTemplate(hou.FloatParmTemplate("animpressure", "Pressure Multiplier", 1, default_value=(1.0,), min=0.0, max=5.0,
+                                            help="Keyed: the panels' pressure times this at each frame of Record (MD: keyed simulation properties)."))
+    f.addParmTemplate(hou.FloatParmTemplate("animshrinkweft", "Shrinkage Weft Multiplier", 1, default_value=(1.0,), min=0.5, max=1.5, join_with_next=True,
+                                            help="Keyed: the cloth's rest length across (weft) times this at each frame of Record."))
+    f.addParmTemplate(hou.FloatParmTemplate("animshrinkwarp", "Warp", 1, default_value=(1.0,), min=0.5, max=1.5))
+    f.addParmTemplate(hou.ButtonParmTemplate("animrecord", "Record", join_with_next=True,
+                                             help="Simulates the garment while the avatar moves (and keyed Gravity, Air Damping, Pressure, Shrinkage and Wind change) and keeps every frame as a new cache layer.",
+                                             **_anim_cb("ui_record")))
+    f.addParmTemplate(hou.ButtonParmTemplate("animplay", "Play Animation", join_with_next=True, **_anim_cb("ui_play")))
+    f.addParmTemplate(hou.ButtonParmTemplate("animdelete", "Delete Animation", help="Every cache layer goes and Animation Mode ends.", **_anim_cb("ui_delete_animation")))
+    f.addParmTemplate(hou.StringParmTemplate("animlayer", "Layer", 1, default_value=("record",), menu_type=hou.menuType.StringReplace,
+                                             item_generator_script="import garment_anim\nreturn garment_anim.menu_layers(kwargs['node'])",
+                                             item_generator_script_language=hou.scriptLanguage.Python,
+                                             help="The cache layer the buttons below change (Record names its new layer by it)."))
+    for name, label, op, text in (("animcut", "Cut at Frame", "cut", "The layer split at this frame into two."),
+                                  ("animmove", "Move by Offset", "move", "The layer Offset frames later."),
+                                  ("animlock", "Lock / Unlock", "lock", "A locked layer is not changed."),
+                                  ("animactive", "Activate / Deactivate", "active", "A deactivated layer is not shown."),
+                                  ("animdellayer", "Delete Layer", "delete", ""),
+                                  ("animdelkey", "Delete Key at Frame", "delkey", "The cloth then goes linearly between the keys left.")):
+        f.addParmTemplate(hou.ButtonParmTemplate(name, label, script_callback="import garment_anim; garment_anim.ui_layer(kwargs['node'], %r)" % op,
+                                                 script_callback_language=hou.scriptLanguage.Python, help=text, join_with_next=name not in ("animmove", "animdelkey")))
+    f.addParmTemplate(hou.FloatParmTemplate("animoffset", "Offset", 1, default_value=(0.0,), min=-240.0, max=240.0))
+    f.addParmTemplate(hou.StringParmTemplate("animlayer2", "Merge With", 1, menu_type=hou.menuType.StringReplace,
+                                             item_generator_script="import garment_anim\nreturn garment_anim.menu_layers(kwargs['node'])",
+                                             item_generator_script_language=hou.scriptLanguage.Python, join_with_next=True))
+    f.addParmTemplate(hou.FloatParmTemplate("animblend", "Blend Frames", 1, default_value=(0.0,), min=0.0, max=60.0, join_with_next=True,
+                                            help="0: the whole overlap cross-fades."))
+    f.addParmTemplate(hou.ButtonParmTemplate("animmerge", "Merge", script_callback="import garment_anim; garment_anim.ui_layer(kwargs['node'], 'merge')",
+                                             script_callback_language=hou.scriptLanguage.Python))
+    f.addParmTemplate(_time_parms())
+    return f
+
+
+def _sim_files_folder():
+    """Garment Sim > Files and Info (garment_files): trims, fabrics, surface textures, 3D Garment Information, 2D
+    snapshot, cross section, USD simulation data."""
+    f = hou.FolderParmTemplate("filesfolder", "Files and Info", folder_type=hou.folderType.Simple)
+    fl = dict(string_type=hou.stringParmType.FileReference, file_type=hou.fileType.Any)
+    cb = lambda code: dict(script_callback="import garment_files as gf, garment_anim as ga; n = kwargs['node']; " + code, script_callback_language=hou.scriptLanguage.Python)
+    import garment_files as gfiles
+    rows = hou.FolderParmTemplate("ginfo", "3D Garment Information", folder_type=hou.folderType.MultiparmBlock, default_value=len(gfiles.INFO_FIELDS))
+    rows.addParmTemplate(hou.StringParmTemplate("infokey#", "Field", 1, join_with_next=True))
+    rows.addParmTemplate(hou.StringParmTemplate("infovalue#", "Value", 1))
+    f.addParmTemplate(rows)
+    f.addParmTemplate(hou.StringParmTemplate("infofile", "Information File", 1, **fl))
+    f.addParmTemplate(hou.ButtonParmTemplate("infosave", "Save Information", join_with_next=True, **cb("gf.save_info(n, n.evalParm('infofile'))")))
+    f.addParmTemplate(hou.ButtonParmTemplate("infoopen", "Open Information", **cb("gf.open_info(n, n.evalParm('infofile'))")))
+    f.addParmTemplate(hou.StringParmTemplate("fabricfile", "Fabric File", 1, help="A .json fabric (its physical values, material and textures; MD: Fabric Open/Save).", **fl))
+    f.addParmTemplate(hou.ButtonParmTemplate("fabricsave", "Save Fabric (Materials' Fabric)", join_with_next=True, **cb("gf.save_fabric(n, n.evalParm('matfabric'), n.evalParm('fabricfile'))")))
+    f.addParmTemplate(hou.ButtonParmTemplate("fabricopen", "Open Fabric", **cb("gf.open_fabric(n, n.evalParm('fabricfile'))")))
+    f.addParmTemplate(hou.StringParmTemplate("texfolder", "Surface Texture Folder", 1, string_type=hou.stringParmType.FileReference, file_type=hou.fileType.Directory, join_with_next=True))
+    f.addParmTemplate(hou.StringParmTemplate("texmode", "Mode", 1, default_value=("original",), menu_items=("original", "crop"), menu_labels=("Original", "Crop")))
+    f.addParmTemplate(hou.ButtonParmTemplate("texsave", "Save Surface Textures", help="Each fabric's maps, as they are (Original) or cut to the panels' extent (Crop).",
+                                             **cb("gf.save_surface_textures(n, n.evalParm('texfolder'), n.evalParm('texmode'))")))
+    f.addParmTemplate(hou.StringParmTemplate("snapfile", "2D Snapshot", 1, help="A PNG of the pattern at 1:1 (lines, names, lengths, grain).", **fl))
+    f.addParmTemplate(hou.FloatParmTemplate("snapppi", "Pixels per Inch", 1, default_value=(150.0,), min=10.0, max=600.0, join_with_next=True))
+    f.addParmTemplate(hou.StringParmTemplate("snappage", "Page", 1, default_value=("none",), menu_items=("none",) + tuple(gfiles.PAGES_MM), menu_labels=("One Image",) + tuple(gfiles.PAGES_MM)))
+    f.addParmTemplate(hou.ButtonParmTemplate("snapsave", "Save 2D Snapshot", **cb("import garment_shape; gf.snapshot_2d(garment_shape.pattern_of(n), n.evalParm('snapfile'), n.evalParm('snapppi'), None if n.evalParm('snappage') == 'none' else n.evalParm('snappage'))")))
+    f.addParmTemplate(hou.ToggleParmTemplate("xsection", "Cross Section", default_value=False, help="The garment and the avatar cut by a plane; the avatar's cut capped (MD: Cross Section View)."))
+    f.addParmTemplate(hou.FloatParmTemplate("xorigin", "Plane Origin", 3, default_value=(0.0, 1.2, 0.0), disable_when="{ xsection == 0 }"))
+    f.addParmTemplate(hou.FloatParmTemplate("xnormal", "Plane Normal", 3, default_value=(0.0, 1.0, 0.0), disable_when="{ xsection == 0 }", help="The side it points to is cut away."))
+    f.addParmTemplate(hou.ToggleParmTemplate("xfill", "Fill Avatar Cut", default_value=True, disable_when="{ xsection == 0 }"))
+    f.addParmTemplate(hou.StringParmTemplate("usdsimfile", "USD Simulation Data", 1, help="A .usd of the garment with its pattern rest positions, seams and fabrics (MD: Export USD with simulation data).", **fl))
+    f.addParmTemplate(hou.ButtonParmTemplate("usdsimsave", "Export USD Simulation Data", **cb("ga.write_usd_simdata(n.evalParm('usdsimfile'), n, gf.garment_info(n))")))
+    return f
+
+
 def _build_avatar(geo):
     """Garment Avatar: an FBX avatar as the body (output 1: its skin parts) and its bounding volumes and arrangement
     points (output 2, garment_arrange.py), the Avatar Editor's Arrangement tab of MD."""
@@ -694,6 +876,13 @@ def _build_avatar(geo):
     # skull) filled after the pose by smooth grid patches tangent to the skin around them (an odd loop by triangles).
     # The small ones (eyes, mouth, a neck's end inside the head) stay open: their patches would face into the head or
     # bulge out through the skin next to them (research/garment_probes/zw_polyfill_probe.py, zw_inside_probe.py)
+    # Blend Shapes, OBJ Morph and Avatar Cache of this frame on the posed skin (garment_anim; MD: Blend Shape Avatar,
+    # Change Pose by OBJ Morphing, Animation Import), and the Accessories bound to it (MD: Register Accessory)
+    sanim = sub.createNode("python", "skin_anim"); sanim.setInput(0, posed)
+    sanim.parm("python").set("import garment_anim\ngarment_anim.cook_skin_anim(hou.pwd())\n")
+    acc = sub.createNode("python", "accessories"); acc.setInput(0, sanim); acc.setInput(1, cut)
+    acc.parm("python").set("import garment_anim\ngarment_anim.cook_accessories(hou.pwd())\n")
+    posed = sanim
     holes = sub.createNode("python", "skin_hole_group"); holes.setInput(0, posed)
     holes.parm("python").set("import garment_arrange\ngarment_arrange.cook_hole_group(hou.pwd())\n")
     fill = sub.createNode("polyfill", "skin_holes"); fill.setInput(0, holes); fill.parm("group").set("skin_holes_big")
@@ -702,7 +891,8 @@ def _build_avatar(geo):
     fill2.parm("group").set("skin_holes_big")
     closed = sub.createNode("switch", "holes_on"); closed.setInput(0, posed); closed.setInput(1, fill2)
     closed.parm("input").setExpression('ch("../closeholes")')
-    moved = sub.createNode("xform", "skin_move"); moved.setInput(0, closed)   # Avatar Translate (Move to Ground / Center)
+    withacc = sub.createNode("merge", "skin_accessories"); withacc.setInput(0, closed); withacc.setInput(1, acc)
+    moved = sub.createNode("xform", "skin_move"); moved.setInput(0, withacc)   # Avatar Translate (Move to Ground / Center)
     # Avatar Smooth and Division (MD 4.2): the skin subdivided 1 - 3 times, Catmull-Clark (Smooth) or split flat
     # (OpenSubdiv Bilinear: the same surface, more faces), so the cloth meets a finer, rounder body
     sdiv = sub.createNode("subdivide", "skin_subdivide"); sdiv.setInput(0, moved)
@@ -711,6 +901,10 @@ def _build_avatar(geo):
     sdon = sub.createNode("switch", "skin_division_on"); sdon.setInput(0, moved); sdon.setInput(1, sdiv)
     sdon.parm("input").setExpression('ch("../skindivision") > 0')
     skin = _wrangle(sub, "skin", sdon, "primitive", 's@collider = opfullpath("..");')   # one collider per avatar (Garment Sim's fourth input)
+    # Deactivate Timeline (the avatar held at a frame) and Time Warp (played faster / slower) of the avatar
+    hold = sub.createNode("timeshift", "anim_hold"); hold.setInput(0, skin)
+    hold.parm("integerframe").set(0)
+    hold.parm("frame").setExpression("__import__('garment_anim').warped_frame(hou.pwd().parent(), hou.frame())", hou.exprLanguage.Python)
     skmove = sub.createNode("xform", "skeleton_move"); skmove.setInput(0, pose)
     # output 4, the rig skin (garment_rig): the character's skin parts as polygons (the FBX's blend shapes, packed
     # primitives, left out) with their boneCapture kept, posed by the Joint Offsets and moved with the avatar
@@ -799,6 +993,22 @@ def _build_avatar(geo):
         "syncsym", "Sync Symmetric Points (Left to Right)", script_callback="import garment_arrange; garment_arrange.sync_symmetric_points(kwargs['node'], 'L')",
         script_callback_language=hou.scriptLanguage.Python,
         help="Every arrangement point with a left side word in its name (_L, _l, Left) makes or updates its partner of the other side: the mirror image (angle negated) on the volume of the other side."))
+    ptg.append(hou.StringParmTemplate("arrfile", "Arrangement File", 1, string_type=hou.stringParmType.FileReference, file_type=hou.fileType.Any,
+                                      help="A .json of the arrangement points (Open/Save Arrangement Point) or of the bounding volumes (Open/Save Bounding Volume)."))
+    for name, label, fn, text in (("savepoints", "Save Arrangement Points", "save_points", "The arrangement points to Arrangement File (MD: Save Arrangement Point)."),
+                                  ("openpoints", "Open Arrangement Points", "open_points", "The arrangement points of Arrangement File in place of these (MD: Open Arrangement Point)."),
+                                  ("savevolumes", "Save Bounding Volumes", "save_volumes", "The bounding volumes to Arrangement File (MD: Save Bounding Volume)."),
+                                  ("openvolumes", "Open Bounding Volumes", "open_volumes", "The bounding volumes of Arrangement File, fitted to this avatar's skin (MD: Open Bounding Volume)."),
+                                  ("resetvolumes", "Reset Bounding Volumes", "reset_volumes", "Every bounding volume back to the default ones fitted to the skin (MD: Reset Bounding Volumes).")):
+        ptg.append(hou.ButtonParmTemplate(name, label, script_callback="import garment_arrange as ga; n = kwargs['node']; ga.%s(n%s)" % (fn, "" if fn == "reset_volumes" else ", n.evalParm('arrfile')" + (", fit_to_skin=True" if fn == "open_volumes" else "")),
+                                          script_callback_language=hou.scriptLanguage.Python, help=text, join_with_next=name not in ("openpoints", "resetvolumes")))
+    ptg.append(hou.StringParmTemplate("tapefile", "Tape Measure File", 1, string_type=hou.stringParmType.FileReference, file_type=hou.fileType.Any,
+                                      help="A .json of the tape measures (MD: Open/Save Tape Measure)."))
+    for name, label, code, text in (("savetapes", "Save Tape Measures", "gf.save_tapes(n, n.evalParm('tapefile'))", "The tape measures to Tape Measure File."),
+                                    ("opentapes", "Open Tape Measures", "gf.open_tapes(n, n.evalParm('tapefile'), rearrange=True)", "The tape measures of the file, fitted to this avatar (MD: Open Tape Measure)."),
+                                    ("rearrangetapes", "Rearrange Tape Measures", "gf.rearrange_tapes(n)", "Every tape measure fitted to the avatar's skin as it is now (MD: Rearrange Tape Measure, Fit to Avatar).")):
+        ptg.append(hou.ButtonParmTemplate(name, label, script_callback="import garment_files as gf; n = kwargs['node']; " + code,
+                                          script_callback_language=hou.scriptLanguage.Python, help=text, join_with_next=name != "rearrangetapes"))
     ptg.append(hou.ToggleParmTemplate("showtapes", "Show Tape Measures", default_value=True,
                                       help="The avatar's tape measures (the third output; MD: Show/Hide All Tape Measure). In the viewport (this node's state): Basic / Surface Circumference, Basic / Surface / Straight Tape and Height in the right mouse button menu."))
     jf = hou.FolderParmTemplate("jointsfolder", "Avatar Joints", folder_type=hou.folderType.Simple)
@@ -830,7 +1040,9 @@ def _build_avatar(geo):
     ptg.append(lf)
     ptg.append(hou.StringParmTemplate("tapes", "Tape Measures", 1, is_hidden=True))   # garment_measure (json)
     ptg.append(hou.StringParmTemplate("avatarlines", "Avatar Lines", 1, is_hidden=True))   # garment_pen (json)
-    _finish(sub, [skin, guide, tapes, jshow, rmove, sk, alines], "garment_avatar", "Garment Avatar", ptg, state="garment_avatar_edit", messages="guide", inputs=0, min_inputs=0)   # outputs 4, 5: rig skin and skeleton (Garment Finish's inputs 2, 3)   # houdini/viewer_states/garment_avatar_edit.py
+    ptg.append(_avatar_anim_folder())
+    ptg.append(hou.StringParmTemplate("ikmap", "IK Mapping", 1, is_hidden=True))   # garment_anim (json {bone: joint})
+    _finish(sub, [hold, guide, tapes, jshow, rmove, sk, alines], "garment_avatar", "Garment Avatar", ptg, state="garment_avatar_edit", messages="guide", inputs=0, min_inputs=0)   # outputs 4, 5: rig skin and skeleton (Garment Finish's inputs 2, 3)   # houdini/viewer_states/garment_avatar_edit.py
 
 
 def _build_arrange(geo):
@@ -872,6 +1084,10 @@ def _build_arrange(geo):
                                                help="Turns the placed panel 180 degrees about its own vertical axis (pattern y) through its centre. Its other side faces out; the shape is not mirrored."))
     arr.addParmTemplate(hou.ToggleParmTemplate("flipv#", "Flip Vertically", default_value=False,
                                                help="Turns the placed panel 180 degrees about its own horizontal axis (pattern x) through its centre."))
+    arr.addParmTemplate(hou.ToggleParmTemplate("revh#", "Reverse Horizontally", default_value=False, join_with_next=True,
+                                               help="Lays the panel the other way round across the surface (pattern x reversed), bent as before (MD: Reverse Arrangement Horizontally)."))
+    arr.addParmTemplate(hou.ToggleParmTemplate("revv#", "Reverse Vertically", default_value=False,
+                                               help="Lays the panel upside down along the surface (pattern y reversed), bent as before (MD: Reverse Arrangement Vertically)."))
     arr.addParmTemplate(hou.ToggleParmTemplate("direct#", "Direct Positioning", default_value=False,
                                                help="Moves the panel's shape (on its arrangement point, or as in the 2D window without one) rigidly so that its centre is at Position, its outer side faces Normal and its pattern y runs along Up. The viewport tool's D key sets these."))
     arr.addParmTemplate(hou.FloatParmTemplate("dpos#", "Position", 3, default_value=(0.0, 0.0, 0.0), disable_when="{ direct# == 0 }"))
@@ -1148,6 +1364,10 @@ def build_hdas():
     start = _wrangle(sub, "start_from_last", tri, "point", VEX_RESUME, inputs=(flat,))   # a changed mesh lies on the last shape
     py = sub.createNode("python", "from_solver"); py.setInput(0, start); py.setInput(1, body)
     py.parm("python").set("import garment_shape\ngarment_shape.cook(hou.pwd())\n")
+    solved = py
+    # Animation Mode (garment_anim): the recorded cache of this frame in place of the solver's shape
+    py = sub.createNode("python", "anim_play"); py.setInput(0, solved)
+    py.parm("python").set("import garment_anim\ngarment_anim.cook_play(hou.pwd())\n")
     trim = sub.createNode("python", "trim_3d"); trim.setInput(0, py)   # output 1: buttons, buttonholes, topstitches on the cloth
     trim.parm("python").set("import garment_trim\ngarment_trim.cook3d(hou.pwd())\n")
     meas = sub.createNode("python", "measure_3d"); meas.setInput(0, py)   # output 2: 3D garment measures on the cloth
@@ -1488,6 +1708,9 @@ def build_hdas():
     ptg.append(hou.StringParmTemplate("craft", "Steam, Lacing, Roll Up", 1, is_hidden=True))  # garment_sculpt: steam dabs, laces, roll ups (json)
     ptg.append(_materials_folder())
     ptg.append(hou.StringParmTemplate("materials", "Fabric Materials", 1, is_hidden=True))   # garment_material (json)
+    ptg.append(_sim_anim_folder())
+    ptg.append(_sim_files_folder())
+    ptg.append(hou.StringParmTemplate("animlayers", "Animation Layers", 1, is_hidden=True))   # garment_anim (json)
     _finish(sub, [mout, trim, meas, wind], "garment_sim", "Garment Sim", ptg, state="garment_shape_drag", messages="from_solver", inputs=4)   # houdini/viewer_states/garment_shape_drag.py
 
     _build_avatar(geo)
@@ -1682,8 +1905,13 @@ def add_view(shape, out, body, avatar=None):
     for i, n in enumerate((out, wire, clear)):
         style.setInput(i, n)
     style.parm("input").setExpression('{"wireframe": 1, "translucent": 2}.get(hou.node("%s").evalParm("surface3d"), 0)' % rel, hou.exprLanguage.Python)
+    # Cross Section View (garment_files): the garment and the avatar cut by Garment Sim's section plane
+    xg = net.createNode("python", "view_section_garment"); xg.setInput(0, style)
+    xa = net.createNode("python", "view_section_avatar"); xa.setInput(0, body, 0)
+    for x in (xg, xa):
+        x.parm("python").set("import garment_files\ngarment_files.cook_section(hou.pwd(), hou.pwd().parent().node(%r))\n" % shape.name())
     parts = []
-    for name, src, toggle in (("view_garment", style, "showgarment"), ("view_avatar", body, "showavatar")):
+    for name, src, toggle in (("view_garment", xg, "showgarment"), ("view_avatar", xa, "showavatar")):
         sw = net.createNode("switch", name)
         sw.setInput(0, empty); sw.setInput(1, src, 0)
         sw.parm("input").setExpression('ch("%s/%s")' % (rel, toggle))

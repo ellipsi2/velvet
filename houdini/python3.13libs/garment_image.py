@@ -222,10 +222,23 @@ def normal_from_height(hgt, strength=2.0, wrap=True):
     return n * 0.5 + 0.5
 
 
-def generate_pbr_maps(diffuse, out_dir=None, strength=2.0, fmt="png"):
-    """PBR Map Generator: from a base colour image file, writes <stem>_normal, <stem>_roughness and <stem>_disp
-    beside it (or in out_dir).  -> {"normal", "roughness", "displacement": path}."""
-    img = read(diffuse, 3)
+PBR_MAPS = ("normal", "roughness", "displacement", "metallic", "opacity")
+
+
+def generate_pbr_maps(diffuse, out_dir=None, strength=2.0, fmt="png", maps=("normal", "roughness", "displacement"), rough_range=(0.55, 0.95),
+                      metal=0.0, opacity_key="auto", opacity_threshold=0.5, opacity_soft=0.1, invert_disp=False):
+    """PBR Map Generator (MD 2024.1: Normal, Roughness, Metalness, Displacement, Opacity from the base colour): from a
+    base colour image file, writes <stem>_<map> beside it (or in out_dir) for each of `maps`:
+      normal        tangent-space (OpenGL) from the luminance as height, slopes x strength;
+      roughness     rough_range[0] on the brightest (raised threads) .. rough_range[1] on the darkest (the gaps);
+      displacement  the luminance (inverted: invert_disp) 0 - 1;
+      metallic      metal x the brightness above the mean (a metallic thread shines where it is bright; 0: none);
+      opacity       the image's alpha when it has one, else the luminance against opacity_threshold (opacity_key
+                    "dark": dark is see-through, "light": light is, "auto": the background (the image's border) is),
+                    smoothed over opacity_soft.
+    -> {map: path}."""
+    rgba = read(diffuse)
+    img = convert(rgba, 3)
     hgt = height_of(img)
     lo, hi = float(hgt.min()), float(hgt.max())
     hn = (hgt - lo) / max(hi - lo, 1e-6)
@@ -236,9 +249,31 @@ def generate_pbr_maps(diffuse, out_dir=None, strength=2.0, fmt="png"):
             break
     folder = out_dir or os.path.dirname(os.path.abspath(diffuse))
     ext = "." + fmt.lower().lstrip(".")
+    bad = set(maps) - set(PBR_MAPS)
+    if bad:
+        raise ValueError("PBR maps are %s, not %s" % (", ".join(PBR_MAPS), ", ".join(sorted(bad))))
     out = {}
-    out["normal"] = write(os.path.join(folder, stem + "_normal" + ext), normal_from_height(hn, strength))
-    # rough where the weave is deep (dark), smoother on the raised threads
-    out["roughness"] = write(os.path.join(folder, stem + "_roughness" + ext), (0.55 + 0.4 * (1.0 - hn))[:, :, None])
-    out["displacement"] = write(os.path.join(folder, stem + "_disp" + ext), hn[:, :, None])
+    if "normal" in maps:
+        out["normal"] = write(os.path.join(folder, stem + "_normal" + ext), normal_from_height(hn, strength))
+    if "roughness" in maps:                                # rough where the weave is deep (dark), smoother on the raised threads
+        r0, r1 = rough_range
+        out["roughness"] = write(os.path.join(folder, stem + "_roughness" + ext), (r0 + (r1 - r0) * (1.0 - hn))[:, :, None])
+    if "displacement" in maps:
+        out["displacement"] = write(os.path.join(folder, stem + "_disp" + ext), ((1.0 - hn) if invert_disp else hn)[:, :, None])
+    if "metallic" in maps:
+        m = np.clip((hn - float(hn.mean())) / max(1.0 - float(hn.mean()), 1e-6), 0.0, 1.0) * float(metal)
+        out["metallic"] = write(os.path.join(folder, stem + "_metallic" + ext), m[:, :, None])
+    if "opacity" in maps:
+        if rgba.shape[2] == 4 and float(rgba[:, :, 3].min()) < 0.999:
+            a = rgba[:, :, 3]
+        else:
+            key = opacity_key
+            if key == "auto":                              # the border's brightness is the background's
+                border = np.concatenate([hgt[0], hgt[-1], hgt[:, 0], hgt[:, -1]])
+                key = "dark" if float(border.mean()) < float(hgt.mean()) else "light"
+            t, w = float(opacity_threshold), max(float(opacity_soft), 1e-6)
+            u = np.clip((hgt - (t - w / 2)) / w, 0.0, 1.0)
+            u = u * u * (3 - 2 * u)
+            a = u if key == "dark" else 1.0 - u
+        out["opacity"] = write(os.path.join(folder, stem + "_opacity" + ext), a[:, :, None])
     return out

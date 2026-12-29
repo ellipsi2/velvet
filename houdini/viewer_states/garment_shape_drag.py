@@ -93,13 +93,19 @@ EDIT3D = (("copy3d", "Copy (Ctrl+C)"), ("paste3d", "Paste (Ctrl+V)"), ("pastesym
           ("bondshape3d", "Bond Picked Internal Shape"), ("symstate3d", "Symmetrical 3D State"), ("smart3d", "Smart Arrangement"),
           ("superover", "Superimpose Over"), ("superunder", "Superimpose Under"), ("superside", "Superimpose Side"),
           ("foldarrange3d", "Fold Arrangement (Picked Line)"), ("foldprops3d", "Fold Properties..."),
-          ("applyfabric3d", "Apply Fabric..."), ("applynewfabric3d", "Apply New Fabric")) + gts.ACTIONS3D + gos.ACTIONS3D + gzs.ACTIONS3D + gcrs.ACTIONS3D + gds.ACTIONS3D
+          ("applyfabric3d", "Apply Fabric..."), ("applynewfabric3d", "Apply New Fabric"), ("sewnall3d", "Select All Sewn Patterns (Ctrl+Alt+A)"),
+          ("reverseh3d", "Reverse Arrangement Horizontally"), ("reversev3d", "Reverse Arrangement Vertically"),
+          ("addpoint3d", "Add Point to Pattern on Start/End (Seam Under Pointer)")) + gts.ACTIONS3D + gos.ACTIONS3D + gzs.ACTIONS3D + gcrs.ACTIONS3D + gds.ACTIONS3D
 MODES3D = (("tape3d", "tape", "Seam Taping"), ("press3d", "press", "Press"), ("fold3d", "fold", "Fold Arrangement (Drag)")) + gts.MODES3D + gos.MODES3D + gzs.MODES3D + gcrs.MODES3D + gds.MODES3D
 SUPER = {"superover": "over", "superunder": "under", "superside": "side"}
 FOLD_DRAG = 0.5                                        # degrees of Fold Arrangement per pixel dragged up
 TAPE_DRAG = 0.05                                       # Seam Taping: a drag over less of the edge than this tapes all of it
 CLOTH_ITEMS = ("gizmobigger", "gizmosmaller", "gizmoreset", "pinchsym", "simulate", "properties", "sew3d", "editline3d") + tuple(k for k, _, _ in SAME) + tuple(k for k, _ in DISPLAY) \
     + tuple(k for k, _ in EDIT3D) + tuple(k for k, _, _ in MODES3D) + tuple(k for k, _ in garment_layer.MENU3D) + gps.ITEMS
+# the 3D sewing tools (MD: 3D Segment / Free / 1:N / M:N Sewing): menu item, kind, label
+SEWKINDS = (("sew3d", "segment", "3D Segment Sewing (N)"), ("sew3dfree", "free", "3D Free Sewing"), ("sew3d1n", "1n", "3D 1:N Segment Sewing"),
+            ("sew3d1nfree", "1nfree", "3D 1:N Free Sewing"), ("sew3dmn", "mn", "3D M:N Segment Sewing"), ("sew3dmnfree", "mnfree", "3D M:N Free Sewing"))
+CLOTH_ITEMS = CLOTH_ITEMS + tuple(k for k, _, _ in SEWKINDS[1:])
 HUD = {"title": "Garment Statistics", "icon": ICON, "rows": [{"id": k, "label": label} for k, label in garment_shape.STAT_ROWS]}
 BIGGER, SMALLER, RESET = ("+", "shift+=", "shift++", "plus", "numpad+", "kp+"), ("-", "minus", "numpad-", "kp-"), ("=", "equal")
 
@@ -143,7 +149,8 @@ class State(gts.Trim3D, gos.ObjTrim3D, gzs.Zipper3D, gps.Pin3D, gcrs.Craft3D, gd
         self.mode3d, self.first3d, self.lines3d = None, None, []
         self.tdrag = None                                  # Seam Taping: the edge pressed on (_edge3d) while dragging
         self.fdrag = None                                  # Fold Arrangement being dragged: {"sid", "y0", "angle", "pivot"}   # "sew" (3D Segment Sewing) / "line" (3D Edit Line), first edge, picked lines
-        self.m3d = None                                    # M:N 3D Segment Sewing being made (Shift): {"sides": [[stretches], [..]], "side"}
+        self.m3d = None                                    # 1:N / M:N 3D sewing being made: {"sides": [[groups of stretches], [..]], "side", "start"}
+        self.sewkind = "segment"                           # SEWKINDS
         self._pin3d_init()                                 # Select Mesh, pins, tacks, wind, fit probe (garment_pin_state)
         self._craft3d_init()                               # Steam, Sculpt, Brush Pinching, Lacing, Roll Up (garment_craft_state)
         self._decor3d_init()                               # Piping / Binding on the garment, 3D Pen, Styleline Editing (garment_decor_state)
@@ -426,6 +433,8 @@ class State(gts.Trim3D, gos.ObjTrim3D, gzs.Zipper3D, gps.Pin3D, gcrs.Craft3D, gd
         self.acted = now
         origin, direction = ev.ray()
         if self.mode3d == "sew":
+            if self.sewkind != "segment":
+                return self.click_sew3d_kind(origin, direction, self._shift(ev))
             return self.click_sew3d(origin, direction, self._shift(ev))
         if self.mode3d == "press":
             return self.click_press3d(origin, direction)
@@ -457,14 +466,14 @@ class State(gts.Trim3D, gos.ObjTrim3D, gzs.Zipper3D, gps.Pin3D, gcrs.Craft3D, gd
         if shift or self.m3d is not None:
             m = self.m3d
             if m is None:
-                m = self.m3d = {"sides": [[], []], "side": 0}
+                m = self.m3d = {"sides": [[], []], "side": 0, "start": None}
                 if self.first3d is not None:               # a first edge picked without Shift: it is side 1
-                    m["sides"][0].append(self._stretch(self.first3d))
+                    m["sides"][0].append([self._stretch(self.first3d)])
                     m["side"], self.first3d = 1, None
-            if any(st_[0] == piece[0] for side in m["sides"] for st_ in side):
+            if any(st_[0] == piece[0] for side in m["sides"] for g in side for st_ in g):
                 self._say("Picked already", "that edge is on a side already")
                 return None
-            m["sides"][m["side"]].append(self._stretch(piece))
+            m["sides"][m["side"]].append([self._stretch(piece)])
             if not shift:
                 return self.close3d()
             self._say("%d on side %d" % (len(m["sides"][m["side"]]), m["side"] + 1),
@@ -502,8 +511,65 @@ class State(gts.Trim3D, gos.ObjTrim3D, gzs.Zipper3D, gps.Pin3D, gcrs.Craft3D, gd
         """(prim number, from t, to t) of a whole edge picked near its end 0 or 1 (the notch end)."""
         return (piece[0], 0.0, 1.0) if piece[1] == 0 else (piece[0], 1.0, 0.0)
 
+    def set_sewkind(self, kind):
+        """One of the 3D sewing tools (SEWKINDS); 3D Sewing mode on."""
+        self.sewkind = kind
+        if self.mode3d != "sew":
+            self.set_mode3d("sew")
+        self.first3d, self.m3d = None, None
+        label = next(l for _, k, l in SEWKINDS if k == kind)
+        self._say(label.replace(" (N)", ""), {
+            "segment": "click near an edge, then near the edge to sew it to (Shift: several, one to N cut equally)",
+            "free": "click where the stretch starts on the cloth near an outline, then where it ends; then the other stretch",
+            "1n": "Shift+click the edges of side 1, let Shift go; then Shift+click side 2's: side 1 cut equally into them",
+            "1nfree": "click start and end of each stretch (Shift on the end: more on that side); side 1 is cut in proportion to side 2's lengths",
+            "mn": "Shift+click M edges, let Shift go, then N edges: both cut in proportion, one M:N group",
+            "mnfree": "click start / end of M stretches (Shift on the end: more), then the N stretches: one M:N group"}[kind])
+        self._update()
+
+    def click_sew3d_kind(self, origin, direction, shift=False):
+        """A click of 3D Free / 1:N / M:N Sewing (sewkind): an edge (segment kinds) or the start, then the end of a
+        stretch along the outline (free kinds) goes on the side being picked; without Shift the side ends, the
+        second side ended sews (close3d).  -> the seams made, True for a pick, None when nothing was picked."""
+        e = self._edge_at(origin, direction)
+        if e is None or e[2] > EDGE_PICK:
+            self._say("No edge there", "click on the cloth near an outline")
+            return None
+        prim, t, _ = e
+        sew = garment_shape.sew_of(self.node)
+        geo = sew.inputs()[0].geometry()
+        m = self.m3d
+        if m is None:
+            m = self.m3d = {"sides": [[], []], "side": 0, "start": None}
+        if self.sewkind in ("free", "1nfree", "mnfree"):
+            if m["start"] is None:
+                m["start"] = (prim.number(), t)
+                self._say("Start set", "side %d: click where the stretch ends (along the same outline)" % (m["side"] + 1))
+                self._update()
+                return True
+            group = gp.walk(geo, m["start"], (prim.number(), t))
+            m["start"] = None
+            if not group:
+                self._say("Not a stretch", "the end has to be on the outline of the start, away from it")
+                return None
+        else:
+            group = [self._stretch((prim.number(), 0 if t < 0.5 else 1))]
+        taken = gp.sewn_stretches(sew)
+        mine = [st for side in m["sides"] for g in side for st in g]
+        for g0, a, b in group:
+            r = (min(a, b), max(a, b))
+            if any(gp.overlaps(r, q[:2]) for q in taken.get(g0, ())) or any(x == g0 and gp.overlaps(r, (min(y, z), max(y, z))) for x, y, z in mine):
+                self._say("Sewn there", "that stretch is sewn (or picked) already")
+                return None
+        m["sides"][m["side"]].append(group)
+        if shift and self.sewkind != "free":
+            self._say("%d on side %d" % (len(m["sides"][m["side"]]), m["side"] + 1), "Shift+click more; a pick without Shift (or Enter) ends side %d" % (m["side"] + 1))
+            self._update()
+            return True
+        return self.close3d()
+
     def close3d(self):
-        """M:N 3D Segment Sewing: the side being picked is ended; the second sews (one undo step).  -> the seams made,
+        """1:N / M:N 3D sewing: the side being picked is ended; the second sews (one undo step).  -> the seams made,
         True when the first side ended, None when there was nothing to end."""
         m = self.m3d
         if m is None or not m["sides"][m["side"]]:
@@ -513,13 +579,22 @@ class State(gts.Trim3D, gos.ObjTrim3D, gzs.Zipper3D, gps.Pin3D, gcrs.Craft3D, gd
             self._say("Now the other side", "click (Shift: several) the edges to sew side 1's %d to" % len(m["sides"][0]))
             self._update()
             return True
-        A, B = m["sides"]
+        GA, GB = m["sides"]
+        A, B = [st for g in GA for st in g], [st for g in GB for st in g]
         self.m3d = None
         sew = garment_shape.sew_of(self.node)
         geo = sew.inputs()[0].geometry()
+        kind = self.sewkind
+        label = next(l for _, k, l in SEWKINDS if k == kind).replace(" (N)", "")
         try:
-            with hou.undos.group("Garment Sew: M:N 3D Segment Sewing"):
-                made = gp.sew_chains(sew, geo, A, B, ([1] * len(A), [1] * len(B)))
+            with hou.undos.group("Garment Sew: %s" % label):
+                if kind in ("mn", "mnfree"):
+                    import garment_pleats
+                    made = garment_pleats.sew_mn(sew, geo, A, B)
+                elif kind in ("segment", "1n"):
+                    made = gp.sew_chains(sew, geo, A, B, ([len(g) for g in GA], [len(g) for g in GB]))
+                else:
+                    made = gp.sew_chains(sew, geo, A, B, None)
                 pat = garment_shape.pattern_of(self.node)
                 if pat is not None:
                     gp.mirror_seams(sew, gp.load(pat)[0])
@@ -837,10 +912,10 @@ class State(gts.Trim3D, gos.ObjTrim3D, gzs.Zipper3D, gps.Pin3D, gcrs.Craft3D, gd
         polys = []
         sew = garment_shape.sew_of(self.node) if self.first3d is not None or self.m3d is not None else None
         if sew is not None and sew.inputs():
-            picked = [self.first3d[0]] if self.first3d is not None else [st_[0] for side in self.m3d["sides"] for st_ in side]
-            for n in picked:
+            picked = [(self.first3d[0], 0.0, 1.0)] if self.first3d is not None else [st_ for side in self.m3d["sides"] for g in side for st_ in g]
+            for n, t0, t1 in picked:
                 prim = sew.inputs()[0].geometry().prim(n)
-                pts = [gp.at_fraction(prim, k / 16.0) for k in range(17)]
+                pts = [gp.at_fraction(prim, t0 + (t1 - t0) * k / 16.0) for k in range(17)]
                 polys.append(garment_shape.pattern_to_3d(self.node, prim.attribValue("panel"), pts))
         pat = garment_shape.pattern_of(self.node) if self.lines3d else None
         if pat is not None:
@@ -1078,7 +1153,10 @@ class State(gts.Trim3D, gos.ObjTrim3D, gzs.Zipper3D, gps.Pin3D, gcrs.Craft3D, gd
         if (self.mode3d in gps.PIN_MODES or self.tack_picked is not None or self.lt_picked is not None) and self.pin_key(key):
             return True
         if key == "n":
+            self.sewkind = "segment"
             self.set_mode3d("sew")
+        elif key in ("ctrl+alt+a", "alt+ctrl+a"):
+            self.select_sewn3d()
         elif key in ("enter", "return") and self.m3d is not None:
             self.close3d()
         elif key in ("esc", "escape") and self.mode3d is not None and (self.first3d is not None or self.lines3d or self.m3d is not None or self.fdrag is not None):
@@ -1183,7 +1261,8 @@ class State(gts.Trim3D, gos.ObjTrim3D, gzs.Zipper3D, gps.Pin3D, gcrs.Craft3D, gd
         if menu == MENU:
             self.on_avatar = self._avatar_under()
         put("simulate", "value", self._simulating())
-        put("sew3d", "value", self.mode3d == "sew")
+        for item, kind, _ in SEWKINDS:
+            put(item, "value", self.mode3d == "sew" and self.sewkind == kind)
         put("editline3d", "value", self.mode3d == "line")
         for item, _, _ in LINE3D:
             put(item, "enable", bool(self.lines3d))
@@ -1252,8 +1331,14 @@ class State(gts.Trim3D, gos.ObjTrim3D, gzs.Zipper3D, gps.Pin3D, gcrs.Craft3D, gd
                 self._say(short, detail)
         elif item == "properties":
             self.properties()
-        elif item in ("sew3d", "editline3d"):
-            self.set_mode3d("sew" if item == "sew3d" else "line")
+        elif item in dict((k, v) for k, v, _ in SEWKINDS):
+            kind = dict((k, v) for k, v, _ in SEWKINDS)[item]
+            if self.mode3d == "sew" and self.sewkind == kind:
+                self.set_mode3d("sew")                      # off again
+            else:
+                self.set_sewkind(kind)
+        elif item == "editline3d":
+            self.set_mode3d("line")
         elif item in dict((k, l) for k, l, _ in LINE3D):
             self.edit_line3d(item)
         elif item in [k for k, _, _ in SAME]:
@@ -1281,7 +1366,61 @@ class State(gts.Trim3D, gos.ObjTrim3D, gzs.Zipper3D, gps.Pin3D, gcrs.Craft3D, gd
         return {"copy3d": self.copy3d, "paste3d": self.paste3d, "pastesym3d": lambda: self.paste3d(True), "strengthen3d": self.strengthen3d,
                 "flipnormal3d": self.flip3d, "bond3d": self.bond3d, "bondshape3d": lambda: self.bond3d(shape=True), "symstate3d": self.symstate3d,
                 "smart3d": lambda: self.place3d("side"), "foldarrange3d": self.fold3d, "foldprops3d": lambda: self.fold_props(ui),
-                "applyfabric3d": lambda: self.apply_fabric3d(ui=ui), "applynewfabric3d": lambda: self.apply_fabric3d(new=True)}[item]()
+                "applyfabric3d": lambda: self.apply_fabric3d(ui=ui), "applynewfabric3d": lambda: self.apply_fabric3d(new=True),
+                "sewnall3d": self.select_sewn3d, "reverseh3d": lambda: self.reverse3d("h"), "reversev3d": lambda: self.reverse3d("v"),
+                "addpoint3d": self.add_point3d}[item]()
+
+    def select_sewn3d(self):
+        """MD: Select All Sewn Patterns (Ctrl+Alt+A): the selected panels (or the one under the pointer) and every
+        panel sewn to them through any chain of seams."""
+        names = self._panels_here()
+        sew = garment_shape.sew_of(self.node)
+        if not names or sew is None:
+            self._say("Nothing selected", "click a panel first (simulation off), or point at one")
+            return []
+        self.selected = gp.sewn_panels(sew, names)
+        self.cache = None
+        self._say("%d selected" % len(self.selected), "the panels sewn to %s: %s" % (", ".join(names), ", ".join(self.selected)))
+        self._update()
+        return self.selected
+
+    def reverse3d(self, axis):
+        """MD: Reverse Arrangement Horizontally / Vertically of the selected panels (or the one under the pointer) on
+        arrangement points: laid the other way round along the surface, curvature kept (Garment Arrange)."""
+        names = self._panels_here()
+        arr = garment_shape.arrange_of(self.node)
+        if not names or arr is None:
+            self._say("Nothing to reverse", "select panels arranged on arrangement points (a Garment Arrange feeds this node)")
+            return {}
+        import garment_arrange
+        done = garment_arrange.reverse(arr, names, axis)
+        if not done:
+            self._say("Not on arrangement points", "Reverse Arrangement works on panels placed on arrangement points")
+            return {}
+        self.cache = None
+        self._say("Reversed %s" % ("horizontally" if axis == "h" else "vertically"), ", ".join("%s %s" % (k, "reversed" if v else "back") for k, v in done.items()))
+        return done
+
+    def add_point3d(self):
+        """Add Point to Pattern on Start/End of the seam on the edge under the pointer (MD: Edit Sewing's menu)."""
+        if self.ray is None:
+            return []
+        e = self._edge_at(*self.ray)
+        sew, pat = garment_shape.sew_of(self.node), garment_shape.pattern_of(self.node)
+        if e is None or e[2] > EDGE_PICK or sew is None or pat is None:
+            self._say("No seam there", "point at a sewn edge on the cloth")
+            return []
+        on = [q for q in gp.sewn_stretches(sew).get(e[0].number(), ()) if q[0] - 1e-6 <= e[1] <= q[1] + 1e-6]
+        if not on:
+            self._say("No seam there", "that edge is not sewn where you point")
+            return []
+        try:
+            made = gp.add_points_at_seam(pat, sew, int(on[0][2]) + 1)
+        except ValueError as err:
+            self._say("Not added", str(err))
+            return []
+        self._say("%d points added" % len(made), "the outline got points where seam %d starts / ends" % (int(on[0][2]) + 1))
+        return made
 
     def layer3d(self, item, ui=None):
         """An item of the Layer & State menu (garment_layer.menu3d: Layer, Layer Clone, Freeze, Deactivate, Solidify,
@@ -1361,7 +1500,10 @@ def createViewerStateTemplate():
     menu.addToggleItem("pinchsym", "Symmetric Pinch (Ctrl+Q)", False)
     menu.addToggleItem("simulate", "Simulate (Space)", False)
     menu.addSeparator()
-    menu.addToggleItem("sew3d", "3D Segment Sewing (N)", False)
+    sewm = hou.ViewerStateMenu(NAME + "_sew3d", "3D Sewing")
+    for item, _, label in SEWKINDS:
+        sewm.addToggleItem(item, label, False)
+    menu.addMenu(sewm)
     menu.addToggleItem("editline3d", "3D Edit Line", False)
     for item, label, _ in LINE3D:
         menu.addActionItem(item, label)

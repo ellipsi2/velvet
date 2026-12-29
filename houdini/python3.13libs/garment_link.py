@@ -181,6 +181,20 @@ PRESETS = {"normal": {"timestep": 1.0 / 60.0, "substeps": 10, "iterations": 4, "
            "animation": {"timestep": 1.0 / 60.0, "substeps": 20, "iterations": 4, "cgiterations": 10, "nonlinear": 1, "airdamping": 0.5},
            "fitting": {"timestep": 1.0 / 60.0, "substeps": 10, "iterations": 10, "cgiterations": 20, "nonlinear": 1, "airdamping": 2.0}}
 BODY_REACH = 0.05                                           # m past a collider's thickness + Skin Offset its contacts are found (solve)
+# Moving avatar (garment_anim, optional in the npz; MD: Pose / Motion open, OBJ morphing, Animation Import, Record):
+# body_anim (K, B, 3) the body's points at the simulated times body_anim_times (K,) s (the first 0), the same
+# triangles as body_vertices.  Each frame the body mesh shape gets the positions at the frame's end time (interpolated
+# linearly, held after the last key) and their velocity over the frame (Warp's mesh velocities: the contacts' body
+# velocity, so friction carries the cloth along a moving arm), then its BVH is refitted; the cloth does not count as
+# resting while the body still moves.  anim_stop (s): the solver ends there ("animation end").  record 1: every frame's
+# positions (and the first, at time 0) are appended to <prefix>_<g>.rec (float32 N x 3 a frame) and the simulated times
+# to <prefix>_<g>.rect (float32), the cache garment_anim.read_record reads.
+# Keyed simulation parameters (MD 2025.0 Keyframe Animation; garment_anim.param_keys): param_times (K,) s, param_keys
+# (K, len(PARAMS)), param_mask (len(PARAMS),) 1 for the keyed ones, interpolated linearly each frame: gravity (a factor
+# of Gravity), pressure (a factor of every panel's Air Pressure), shrinkweft / shrinkwarp (factors of every triangle's
+# rest shape along weft / warp, on the triangles' rest matrices and areas Style3D reads each step; its system matrix
+# keeps the first rest shape as the preconditioner), airdamping (Air Damping, 1/s).
+PARAMS = ("gravity", "pressure", "shrinkweft", "shrinkwarp", "airdamping")
 MAXP = 4096                                                 # seam point pairs; more are not sewn (garment_shape warns)
 MAXZ = 2 * MAXP                                             # zipper weight rows (.zms)
 HDR, CTL, SEW = 16, 8 + MAXG, 4 + 2 * MAXP
@@ -1395,9 +1409,18 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False, frames=0, every=
             c_ = copy_.copy(b.default_shape_cfg)
             c_.margin = float(max(margin, 0.0))             # the collider's collision thickness: the cloth keeps it on top of the Skin Offset
             return c_
+        body_geo = None
+        banim = btimes = None
         if cfg["avatarcollide"]:
-            b.add_shape_mesh(body=b.add_body(), xform=wp.transform(p=wp.vec3(0, 0, 0), q=wp.quat_identity()),
-                             mesh=newton.Mesh(d["body_vertices"], d["body_indices"][:, [0, 2, 1]].reshape(-1)), cfg=shape_cfg(cfg["avatarthickness"]))
+            body_geo = newton.Mesh(d["body_vertices"], d["body_indices"][:, [0, 2, 1]].reshape(-1))
+            body_shape = b.add_shape_mesh(body=b.add_body(), xform=wp.transform(p=wp.vec3(0, 0, 0), q=wp.quat_identity()),
+                                          mesh=body_geo, cfg=shape_cfg(cfg["avatarthickness"]))
+            if "body_anim" in d and "body_anim_times" in d:  # a moving avatar: its points over time
+                nb_ = len(d["body_vertices"])
+                banim = np.asarray(d["body_anim"], dtype=np.float32).reshape(-1, nb_, 3)
+                btimes = np.asarray(d["body_anim_times"], dtype=np.float64).reshape(-1)
+                if len(btimes) != len(banim) or len(btimes) == 0:
+                    banim = btimes = None
         props_used = []                                     # Garment Sim's other avatars and props (its fourth input)
         if "prop_ranges" in d:
             pv_, pi_ = np.asarray(d["prop_vertices"], dtype=np.float32).reshape(-1, 3), np.asarray(d["prop_indices"], dtype=np.int64).reshape(-1, 3)
@@ -1410,6 +1433,16 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False, frames=0, every=
         if cfg["ground"]:
             b.add_ground_plane(height=cfg["groundheight"])
         model = b.finalize()
+        bmesh = body_geo.mesh if body_geo is not None else None   # the body's Warp mesh (its points move with body_anim)
+        if banim is not None and bmesh is not None:
+            # the shape's local bounds (the contacts' cull box) cover every key of the animation
+            lo_, hi_ = banim.min(axis=(0, 1)), banim.max(axis=(0, 1))
+            for nm_, v_ in (("shape_collision_aabb_lower", lo_), ("shape_collision_aabb_upper", hi_)):
+                a_ = getattr(model, nm_, None)
+                if a_ is not None and a_.shape[0] > body_shape:
+                    arr_ = a_.numpy()
+                    arr_[body_shape] = np.minimum(arr_[body_shape], v_) if nm_.endswith("lower") else np.maximum(arr_[body_shape], v_)
+                    a_.assign(arr_)
         base_mass = model.particle_mass.numpy().astype(np.float64).copy()   # the cloth's own (the zippers' weight comes with the seams)
         # Bending of each edge (Style3D's: model.edge_bending_properties[:, 0], read when the solver is made): times the
         # larger reinforcement of its two triangles; with buckling (its first point's fabric), Style3D keeps Buckling
@@ -1466,6 +1499,7 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False, frames=0, every=
         tack_arr, tlen = wp.zeros((MAXTACK, TACKW), dtype=float), wp.full(MAXTACK, 1.0e9, dtype=float)
         ttaut, tcount = wp.zeros(MAXTACK, dtype=wp.int32), wp.zeros(1, dtype=wp.int32)
         ntc, ntq, nts = len(tranges), len(tpts), len(tsph)   # OBJ trims: footprints, their points, collision spheres
+        t_mesh = None
         if ntc:
             tcl_np = np.zeros(ntq, dtype=np.int32)
             pcl_np = tunder.copy()                          # the cloth under each trim (and its footprint) is not collided with it
@@ -1619,6 +1653,26 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False, frames=0, every=
         # Pinching Simulation Override: the live air damping factor
         override = bool(cfg["pinchoverride"])
         damp_live = wp.ones(1, dtype=float)
+        # keyed simulation parameters (PARAMS): their samples, and the triangles' rest matrices / areas they scale
+        ptimes = np.asarray(d["param_times"], dtype=np.float64).reshape(-1) if "param_times" in d else np.zeros(0)
+        pkeys = np.asarray(d["param_keys"], dtype=np.float64).reshape(len(ptimes), -1) if len(ptimes) and "param_keys" in d else np.zeros((0, len(PARAMS)))
+        pmask = np.asarray(d["param_mask"], dtype=np.int32).reshape(-1) if len(ptimes) and "param_mask" in d else np.zeros(len(PARAMS), dtype=np.int32)
+        if len(ptimes) == 0 or pkeys.shape[1] != len(PARAMS) or len(pmask) != len(PARAMS):
+            ptimes, pkeys, pmask = np.zeros(0), np.zeros((0, len(PARAMS))), np.zeros(len(PARAMS), dtype=np.int32)
+        keyed = {k: bool(pmask[i]) for i, k in enumerate(PARAMS)}
+        live_damp = override or keyed["airdamping"]
+        poses0 = model.tri_poses.numpy().astype(np.float64).copy() if keyed["shrinkweft"] or keyed["shrinkwarp"] else None
+        areas0 = model.tri_areas.numpy().astype(np.float64).copy() if poses0 is not None else None
+
+        def param_at(t):
+            """{name: value} of the keyed parameters at simulated time t (held outside the keys)."""
+            j = int(np.searchsorted(ptimes, t, side="right"))
+            if j <= 0 or j >= len(ptimes):
+                row = pkeys[0 if j <= 0 else -1]
+            else:
+                u = (t - ptimes[j - 1]) / max(ptimes[j] - ptimes[j - 1], 1e-9)
+                row = pkeys[j - 1] * (1.0 - u) + pkeys[j] * u
+            return {k: float(row[i]) for i, k in enumerate(PARAMS) if pmask[i]}
         v_gap = float(2.0 * rad.mean()) if len(rad) else 0.003
 
         def accumulate(dt, it, s_in, s_out, contacts, rhs, x_prev, diags=None):
@@ -1734,7 +1788,7 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False, frames=0, every=
             for _ in range(SUB):
                 s0.clear_forces()
                 solver.step(s0, s1, control_, contacts, DT)
-                if override:                                # (Pinching Simulation Override changes it between frames)
+                if live_damp:                               # (Pinching Simulation Override and keyed Air Damping change it between frames)
                     wp.launch(air_damp_live, dim=n, inputs=[s1.particle_qd, solver._particle_flags, ACTIVE, damp_live])
                 elif damp < 1.0:
                     wp.launch(gc_.air_damping, dim=n, inputs=[s1.particle_qd, solver._particle_flags, ACTIVE, damp])
@@ -1902,6 +1956,35 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False, frames=0, every=
         pinch_on = False                                    # Pinching Simulation Override applied
         press_frames = 0                                    # frames of Air Pressure since the seams closed
         v_held = 0
+        # the moving avatar: its points now, when its keys end; the record of the cloth over time
+        anim_end = float(btimes[-1]) if banim is not None else 0.0
+        anim_stop = float(d["anim_stop"]) if "anim_stop" in d else 0.0
+        anim_done = banim is None
+        body_now = None
+
+        def body_at(t):
+            j = int(np.searchsorted(btimes, t, side="right"))
+            if j <= 0 or j >= len(btimes):
+                return banim[0 if j <= 0 else -1]
+            u = (t - btimes[j - 1]) / max(btimes[j] - btimes[j - 1], 1e-9)
+            return banim[j - 1] * np.float32(1.0 - u) + banim[j] * np.float32(u)
+        if banim is not None and bmesh is not None:
+            body_now = body_at(0.0).astype(np.float32)
+            bmesh.points.assign(body_now); bmesh.velocities.zero_(); bmesh.refit()
+            if t_mesh is not None:
+                t_mesh.points.assign(body_now); t_mesh.refit()
+            print("body animation: %d keys over %.3f s, %d points, moving up to %.4f m%s" % (
+                len(btimes), anim_end, banim.shape[1], float(np.linalg.norm(banim - banim[:1], axis=2).max()),
+                ", stops at %.3f s" % anim_stop if anim_stop > 0 else ""), flush=True)
+        if len(ptimes):
+            print("keyed parameters: %s, %d samples over %.3f s" % (", ".join(k for k in PARAMS if keyed[k]), len(ptimes), float(ptimes[-1] - ptimes[0])), flush=True)
+        rec = rect = None
+        if "record" in d and int(d["record"]):
+            rec, rect = open("%s_%d.rec" % (prefix, gen), "wb"), open("%s_%d.rect" % (prefix, gen), "wb")
+            rec.write(P.astype(np.float32).tobytes()); rect.write(np.float32(0.0).tobytes())
+            rec.flush(); rect.flush()
+        g_applied = cfg["gravity"]
+        shrink_now = (1.0, 1.0)
         while why is None:
             c = stable(ctl, lambda: (ctl[:8].copy(), ctl[8:8 + int(ctl[2])].copy(), tgt[:int(ctl[2])].copy()))
             now = time.time()
@@ -2061,12 +2144,36 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False, frames=0, every=
                     print("pinch override %s at frame %d: air damping %g, gravity x %g, friction x %g" % (
                         "on" if pinch_on else "off", frame, cfg["pinchairdamping"] if pinch_on else cfg["airdamping"],
                         cfg["pinchgravity"] if pinch_on else 1.0, cfg["pinchfriction"] if pinch_on else 1.0), flush=True)
-                gs_ = cfg["pinchgravity"] if pinch_on else 1.0
-                model.set_gravity((0.0, cfg["gravity"] * gs_ if gravity else 0.0, 0.0))
                 friction.fill_((cfg["pinchfriction"] if pinch_on else 1.0) if gravity else 0.0)   # and no friction: the closing seams slide the cloth over the body
+            t_next = sim_time + cfg["timestep"]
+            pv = param_at(t_next) if len(ptimes) else {}
+            g_want = cfg["gravity"] * (cfg["pinchgravity"] if pinch_on else 1.0) * pv.get("gravity", 1.0) if gravity else 0.0
+            if g_want != g_applied:                         # gravity: the gate, the pinch override and its keys
+                model.set_gravity((0.0, g_want, 0.0))
+                g_applied = g_want
             if pressured:                                   # Air Pressure fades in once the seams have closed
                 press_frames = press_frames + 1 if gate == 0 else 0
-                pramp.fill_(min(1.0, press_frames / float(PRESS_RAMP)))
+                pramp.fill_(min(1.0, press_frames / float(PRESS_RAMP)) * pv.get("pressure", 1.0))
+            if "airdamping" in pv and not pinch_on:
+                damp_live.fill_(float(np.exp(-max(pv["airdamping"], 0.0) * DT)))
+            if poses0 is not None:                          # keyed shrinkage: the triangles' rest shapes scaled
+                sh_ = (pv.get("shrinkweft", 1.0), pv.get("shrinkwarp", 1.0))
+                if abs(sh_[0] - shrink_now[0]) > 1e-7 or abs(sh_[1] - shrink_now[1]) > 1e-7:
+                    model.tri_poses.assign((poses0 / np.array([max(sh_[0], 1e-3), max(sh_[1], 1e-3)])[None, None, :]).astype(np.float32))
+                    model.tri_areas.assign((areas0 * sh_[0] * sh_[1]).astype(np.float32))
+                    shrink_now = sh_
+            if body_now is not None and not anim_done:      # the moving avatar: where it is at the end of this frame
+                B_ = body_at(t_next).astype(np.float32)
+                bmesh.points.assign(B_)
+                bmesh.velocities.assign((B_ - body_now) / np.float32(cfg["timestep"]))
+                bmesh.refit()
+                if t_mesh is not None:                      # (the trims' spheres meet the same body)
+                    t_mesh.points.assign(B_); t_mesh.refit()
+                body_now = B_
+                if t_next >= anim_end - 1e-9:
+                    anim_done = True
+                    bmesh.velocities.zero_()                # (its last frame's velocity is used no more)
+                    print("body animation ended at frame %d (%.3f s)" % (frame + 1, t_next), flush=True)
             if nw:
                 clock.assign(np.array([sim_time], dtype=np.float32))
                 if wind_t is not None:                      # keyed controllers: their rows at this time
@@ -2082,8 +2189,13 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False, frames=0, every=
             Q = s0.particle_q.numpy()
             ms = (time.perf_counter() - t0) * 1000
             motion = float(np.abs(Q - P).max())
-            still = still + 1 if gate == 0 and motion < REST else 0
+            still = still + 1 if gate == 0 and motion < REST and anim_done else 0
             before, P = P, Q
+            if rec is not None:
+                rec.write(P.astype(np.float32).tobytes()); rect.write(np.float32(sim_time).tobytes())
+                rec.flush(); rect.flush()
+            if anim_stop > 0 and sim_time >= anim_stop - 1e-9:
+                why = "animation end"
             edge = np.linalg.norm(P[tris] - P[np.roll(tris, 1, axis=1)], axis=2) / np.maximum(rest, 1e-9)
             if nvh:
                 took, gone = velcro_update(P)
@@ -2117,6 +2229,8 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False, frames=0, every=
             spare = 1.0 / FPS - (time.perf_counter() - t0)   # no faster than the display: the GPU is shared with Houdini
             if spare > 0:
                 time.sleep(spare)
+        if rec is not None:
+            rec.close(); rect.close()
         hdr[0] += 1; hdr[6] = 2; hdr[0] += 1
         return why
 

@@ -421,6 +421,12 @@ def write_model(path, info):
               "tri_pressure", "point_steam", "velcro_points", "lace_points", "lace_ranges", "lace_params"):   # Air Pressure, Steam, Hook & Loop, Lacing (garment_craft)
         if info.get(k) is not None and len(info[k]):
             extra[k] = info[k]
+    for k in ("body_anim", "body_anim_times", "param_times", "param_keys", "param_mask"):   # the moving avatar and keyed
+        if info.get(k) is not None and len(info[k]):                                       # parameters (garment_anim)
+            extra[k] = info[k]
+    for k in ("anim_stop", "record"):
+        if info.get(k):
+            extra[k] = info[k]
     np.savez(path, vertices=info["P"], indices=info["tris"], panel_verts=info["uv"], panel_indices=info["tris"],
              body_vertices=info["bodyP"], body_indices=info["bodytris"], thickness_points=info["thickness"], **extra, **info["settings"])
 

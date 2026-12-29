@@ -1103,7 +1103,8 @@ class State(object):
                 def put(item, key, value):                 # an item the caller did not list is left alone
                     if item in states:
                         states[item][key] = value
-                for item in ("reverse", "delete", "properties", "hidesel", "seamlength", "merge", "savestyle", "openstyle", "seamoff", "seamon"):
+                for item in ("reverse", "delete", "properties", "hidesel", "seamlength", "merge", "savestyle", "openstyle", "seamoff", "seamon",
+                             "addpointstart", "addpointend", "addpointboth"):
                     put(item, "enable", bool(self._chosen()))
                 put("freelength", "enable", self.chain is not None and self.chain["start"] is not None)
                 put("checklength", "value", self.check)
@@ -1144,6 +1145,8 @@ class State(object):
             self.merge()
         elif item == "properties" and self._chosen():
             self.properties()
+        elif item in ("addpointstart", "addpointend", "addpointboth") and self._chosen():
+            self.add_points(item[8:])
         elif item == "savestyle":
             self.save_style()
         elif item == "openstyle":
@@ -1162,6 +1165,28 @@ class State(object):
             self._simulate()
         elif item == "restart":
             self._simulate(restart=True)
+
+    def add_points(self, which="both"):
+        """Edit Sewing > Add Point to Pattern on Start / End (MD): corner points on the outline where the selected seams
+        start / end (garment_pattern.add_points_at_seam).  -> the new point ids."""
+        import garment_pattern as gp
+        pat = self._pattern()
+        if pat is None:
+            self._say("No pattern", "Garment Sew is not fed by a Garment Pattern")
+            return []
+        ends = {"start": (True, False), "end": (False, True), "both": (True, True)}[which]
+        made = []
+        try:
+            for i in sorted(self._chosen(), reverse=True):
+                made += gp.add_points_at_seam(pat, self.node, i + 1, ends)
+        except ValueError as e:
+            self._say("Not added", str(e))
+            return made
+        self._say("%d points added" % len(made) if made else "No point added",
+                  "the outline got a point where the seam %s (ids %s)" % ({"start": "starts", "end": "ends", "both": "starts and ends"}[which],
+                                                                         ", ".join(str(x) for x in made)) if made else "the seam already starts and ends at corners")
+        self._refresh()
+        return made
 
     def _snap_on(self):
         pat = self._pattern()
@@ -1814,6 +1839,9 @@ def createViewerStateTemplate():
     menu.addActionItem("delete", "Delete Sewing (Del)")
     menu.addActionItem("overlap", "Select Overlapping Sewing...")
     menu.addActionItem("properties", "Properties...")
+    menu.addActionItem("addpointstart", "Add Point to Pattern on Start")
+    menu.addActionItem("addpointend", "Add Point to Pattern on End")
+    menu.addActionItem("addpointboth", "Add Point to Pattern on Start/End")
     menu.addActionItem("openstyle", "Open Sewing Style...")
     menu.addActionItem("savestyle", "Save Sewing Style...")
     same = hou.ViewerStateMenu(MENU + "_same", "Select All with Same Property")
