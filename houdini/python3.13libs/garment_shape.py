@@ -296,6 +296,9 @@ def _gather(geo, body, node):
             ks = garment_wind.solver_keys(node)            # animation keys (position, direction, strength ...)
             if ks is not None:
                 reinf["wind_times"], reinf["wind_keys"] = ks
+    # Air Pressure, Hook & Loop (Garment Pattern), Steam and Lacing (Garment Sim): garment_craft
+    import garment_craft
+    reinf.update(garment_craft.solver_arrays(node, extra, patch, uv, tris, P, pairs))
     if geo.findPointAttrib("garment") is not None:
         gid = np.frombuffer(geo.pointIntAttribValuesAsString("garment"), dtype=np.int32).copy()
         if gid.any():
@@ -406,7 +409,8 @@ def write_model(path, info):
               "trim_mesh_points", "trim_mesh_tris", "trim_mesh_ranges", "trim_point_cluster",   # OBJ trims (garment_objtrim)
               "point_layer", "point_front", "point_state", "point_shrink", "point_garment",       # layers and state (garment_layer)
               "prop_vertices", "prop_indices", "prop_ranges", "prop_params",                        # colliders (Garment Sim's fourth input)
-              "wind", "wind_times", "wind_keys"):                                                   # Wind Controllers (garment_wind) and their keys
+              "wind", "wind_times", "wind_keys",                                                    # Wind Controllers (garment_wind) and their keys
+              "tri_pressure", "point_steam", "velcro_points", "lace_points", "lace_ranges", "lace_params"):   # Air Pressure, Steam, Hook & Loop, Lacing (garment_craft)
         if info.get(k) is not None and len(info[k]):
             extra[k] = info[k]
     np.savez(path, vertices=info["P"], indices=info["tris"], panel_verts=info["uv"], panel_indices=info["tris"],
@@ -417,7 +421,7 @@ def write_model(path, info):
 # List multiparm; a panel names its fabric in Garment Pattern
 FABRIC_PARMS = {"name": "fname%d", "density": "fdensity%d", "stretchweft": "fstretchweft%d", "stretchwarp": "fstretchwarp%d", "shear": "fshear%d",
                 "bendweft": "fbendweft%d", "bendwarp": "fbendwarp%d", "fabricfriction": "ffriction%d", "thickness": "fthickness%d",
-                "bucklingratio": "fbucklingratio%d", "bucklingstiffness": "fbucklingstiffness%d"}
+                "bucklingratio": "fbucklingratio%d", "bucklingstiffness": "fbucklingstiffness%d", "internaldamping": "finternaldamping%d"}
 
 
 def fabric_list(node):

@@ -218,6 +218,24 @@ def maps_of_geo(geo, node):
     return compute(P, uv, tris, kweft, kwarp, thick, limit, tight, bd, bn, contact)
 
 
+def hide_bond_skive(geo):
+    """Show Bond/Skive off: the Bond and Skive regions (prim `reinforce` 2 and 4 of Garment Mesh) drawn as plain cloth."""
+    if geo.findPrimAttrib("reinforce") is None or geo.findPrimAttrib("Cd") is None:
+        return 0
+    reg = np.frombuffer(geo.primIntAttribValuesAsString("reinforce"), dtype=np.int32)
+    sel = (reg == 2) | (reg == 4)
+    if not sel.any():
+        return 0
+    cd = np.frombuffer(geo.primFloatAttribValuesAsString("Cd"), dtype=np.float32).reshape(-1, 3).copy()
+    cd[sel] = 1.0
+    geo.setPrimFloatAttribValuesFromString("Cd", cd.tobytes())
+    if geo.findPrimAttrib("Alpha") is not None:
+        al = np.frombuffer(geo.primFloatAttribValuesAsString("Alpha"), dtype=np.float32).copy()
+        al[sel] = 1.0
+        geo.setPrimFloatAttribValuesFromString("Alpha", al.tobytes())
+    return int(sel.sum())
+
+
 def cook(py):
     """Body of Garment Sim's fit_map SOP: the maps as point attributes and, for the chosen map, Cd; with Show 3D Color
     and no map, the state colours."""
@@ -226,6 +244,8 @@ def cook(py):
     show = node.parm("show3dcolor") is not None and node.evalParm("show3dcolor")
     if not geo.intrinsicValue("pointcount") or geo.findPointAttrib("pattern") is None:
         return
+    if node.parm("showbondskive") is not None and not node.evalParm("showbondskive"):
+        hide_bond_skive(geo)
     if what != "off":
         m = maps_of_geo(geo, node)
         for name in ("strain", "tension", "stress", "pressure"):

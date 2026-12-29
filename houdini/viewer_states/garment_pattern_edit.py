@@ -87,6 +87,11 @@ describes them (plan 5.1, section "MD").  One tool is active at a time; its key 
   Buttons and topstitches  (tool strip; menu Buttons & Topstitch) Button, Buttonhole, Select/Move Button, Fasten
                         Button, Segment / Free / Seamline / Edit Topstitch, and the style lists, properties, along a
                         pattern, symmetric duplicates, copy / paste, fasten: python3.13libs/garment_trim_state.py.
+  Craft                 (tool strip: Ellipse, Spiral, Hook & Loop, 2D Ruler, Guide Line; menu Craft) Skive, Air Pressure,
+                        Hook & Loop, Pattern Archive, Variable Fold Angle, Group (Ctrl+G), Optimize Curve Points,
+                        Order, Align, Distribute, Delete All Overlapping Points, Align Points, Convert Curve / Segment
+                        Point, AI Bezier (Alt / Ctrl in Edit Curvature), Create Multiple, guides, Background Image:
+                        python3.13libs/garment_craft_state.py.
 
 Every edit is one undo step and is written to the node's hidden `pattern` parameter (garment_pattern.py), so the
 panels' mesh in this view follows while dragging.  The garment view follows at once while a Garment Sim node is
@@ -103,6 +108,7 @@ import garment_pattern as gp
 import garment_trim_state as gts
 import garment_pleats_state as gps
 import garment_pin_state as gpins
+import garment_craft_state as gcs
 import garment_layer as gly
 
 NAME = "garment_pattern_edit"
@@ -130,6 +136,7 @@ TOOLS = (("polygon", "Polygon", "h", "Polygon: click the points, click the first
 TOOLS = TOOLS + gts.TOOLS2D                   # Button, Buttonhole, Select/Move Button, Fasten, Topstitch tools (garment_trim_state)
 TOOLS = TOOLS + gps.TOOLS2D                   # Pleats, Pleats Fold, Slash & Spread (garment_pleats_state)
 TOOLS = TOOLS + gpins.TOOLS2D                 # Tack (garment_pin_state)
+TOOLS = TOOLS + gcs.TOOLS2D                   # Ellipse, Spiral, Hook & Loop, 2D Ruler, Guide Line (garment_craft_state)
 KEYS = {t[2]: t[0] for t in TOOLS if t[2]}
 INTERNAL_TOOLS = ("ipolygon", "irect", "iellipse", "dart")
 ITEMS = {"irect": "Internal Rectangle", "iellipse": "Internal Ellipse", "dart": "Dart"}
@@ -184,7 +191,7 @@ LINES = (("grid", (0.3, 0.3, 0.3), 1.0, False), ("gridmajor", (0.42, 0.42, 0.42)
          ("hoverline", (1.0, 1.0, 1.0), 6.0, False), ("draft", (1.0, 0.75, 0.1), 3.0, False), ("preview", (0.3, 1.0, 0.45), 2.0, True),
          ("handles", (0.3, 0.9, 1.0), 1.5, False), ("smart", (1.0, 0.3, 0.85), 1.5, True), ("xbox", (1.0, 0.6, 0.1), 1.0, False),
          ("marquee", (1.0, 1.0, 1.0), 1.0, True), ("pickref", (1.0, 0.25, 0.25), 4.0, False), ("scside", (1.0, 0.55, 0.1), 5.0, False),
-         ("scbase", (0.35, 0.75, 1.0), 2.0, True)) + gts.LINES2D + gps.LINES2D + gpins.LINES2D
+         ("scbase", (0.35, 0.75, 1.0), 2.0, True)) + gts.LINES2D + gps.LINES2D + gpins.LINES2D + gcs.LINES2D
 POINTS = (("corners", (0.95, 0.95, 0.95), 5.0, "LinearSquare"), ("curves", (0.3, 0.9, 1.0), 4.0, "LinearCircle"),
           ("selpts", (1.0, 0.95, 0.2), 7.0, "LinearSquare"), ("hoverpt", (1.0, 1.0, 1.0), 8.0, "Ring"), ("draftpts", (1.0, 0.75, 0.1), 5.0, "LinearSquare"),
           ("handletips", (0.3, 0.9, 1.0), 5.0, "LinearCircle"), ("snappt", (1.0, 0.3, 0.85), 10.0, "Ring"),
@@ -248,12 +255,13 @@ def _straight(pos, origin):
     return (origin[0] + L * math.cos(ang), origin[1] + L * math.sin(ang))
 
 
-class State(gts.Trim2D, gps.Pleats2D, gpins.Tack2D):
+class State(gts.Trim2D, gps.Pleats2D, gpins.Tack2D, gcs.Craft2D):
     def __init__(self, state_name, scene_viewer):
         self.state_name, self.scene_viewer = state_name, scene_viewer
         self._trim_init()
         self._pleats_init()
         self._tack2d_init()
+        self._craft_init()
         self.node, self.tool, self.panels, self.nextid, self.lines = None, "edit", [], 1, []
         self.sel_pts, self.sel_panels, self.hover = set(), set(), None        # point ids, panel indices, ("pt"|"edge"|"panel"|"handle", ...)
         self.draft, self.cursor, self.drag, self.text = [], None, None, None   # polygon being drawn, pointer, drag in progress
@@ -290,6 +298,8 @@ class State(gts.Trim2D, gps.Pleats2D, gpins.Tack2D):
         self.label.show(True)
         self.fill = hou.GeometryDrawable(scene_viewer, hou.drawableGeometryType.Face, state_name + "_fill", hou.Geometry())
         self.fill.setParams({"color1": hou.Vector4(1.0, 1.0, 1.0, 1.0), "use_cd": True, "backface_culling": False})
+        self.bg = hou.GeometryDrawable(scene_viewer, hou.drawableGeometryType.Face, state_name + "_background", hou.Geometry())   # Craft: Background Image
+        self.bg.setParams({"color1": hou.Vector4(1.0, 1.0, 1.0, 1.0), "use_cd": True, "backface_culling": False})
         self.names = []                                    # (name, centre) of the panels (Show Pattern Names)
 
     # ---- lifecycle
@@ -326,6 +336,7 @@ class State(gts.Trim2D, gps.Pleats2D, gpins.Tack2D):
         for d in self.guides.values():
             d.show(False)
         self.fill.show(False)
+        self.bg.show(False)
         self.label.show(False)
         self._ortho_grid(False)
         if self.view_type is not None:
@@ -352,7 +363,9 @@ class State(gts.Trim2D, gps.Pleats2D, gpins.Tack2D):
 
     def onDraw(self, kwargs):
         handle = kwargs["draw_handle"]
-        self.fill.draw(handle)
+        self._craft_draw(handle)                           # the Background Image, behind everything
+        if not self.craft_hide_fill():                     # Background Image: Hide Patterns
+            self.fill.draw(handle)
         for d in self.guides.values():
             d.draw(handle)
         vp = self.scene_viewer.curViewport()
@@ -604,7 +617,8 @@ class State(gts.Trim2D, gps.Pleats2D, gpins.Tack2D):
             moving = [(p[0] + dx, p[1] + dy) for p in [lead] + list(extra)]
             ex, ey, self.smart = gp.smart_guide(moving, refs, self._radius(GUIDE))
             dx, dy = dx + ex, dy + ey
-        return dx, dy
+        q = self.craft_snap((lead[0] + dx, lead[1] + dy))   # Snap to Guides (garment_craft_state)
+        return q[0] - lead[0], q[1] - lead[1]
 
     def _snap(self, pos, origin, shift, exclude=()):
         """With Shift: on the horizontal, vertical or 45 degree line through origin.  Then the 2D Environment."""
@@ -623,8 +637,10 @@ class State(gts.Trim2D, gps.Pleats2D, gpins.Tack2D):
         pos = (hit[0], hit[1])
         try:
             shift, ctrl, screen = dev.isShiftKey(), dev.isCtrlKey(), (dev.mouseX(), dev.mouseY())
+            self.alt = dev.isAltKey()
         except AttributeError:                             # a made-up event of a test
             shift, ctrl, screen = getattr(dev, "shift", False), getattr(dev, "ctrl", False), tuple(self.scene_viewer.curViewport().mapToScreen(hit))
+            self.alt = getattr(dev, "alt", False)
         if self.drag is None and reason == hou.uiEventReason.Located and self.node.cookCount() != self.cooks:
             self._load()                                   # changed outside this tool (undo, another viewer)
         if reason == hou.uiEventReason.Changed:
@@ -1104,8 +1120,14 @@ class State(gts.Trim2D, gps.Pleats2D, gpins.Tack2D):
         d = self.drag
         if d is not None and "bend" in d:
             if reason == hou.uiEventReason.Active:
-                if d["bend"] == "handle":
+                if d["bend"] == "handle" and d.get("mode", "both") != "both":   # Alt: this handle alone, Ctrl: its length alone
+                    import garment_craft
+                    garment_craft.handle_drag(d["pt"], d["side"], pos, d["mode"])
+                elif d["bend"] == "handle":
                     self._drag_handle(pos, shift)
+                elif d["bend"] == "tobezier":               # Alt + drag on a point: a Bezier point
+                    import garment_craft
+                    garment_craft.point_to_bezier(d["pt"], (pos[0] - d["pt"][0], pos[1] - d["pt"][1]))
                 else:
                     B = d["B"]
                     c1, c2 = gp.bend(B, d["t"], (pos[0] - d["start"][0], pos[1] - d["start"][1]))
@@ -1132,8 +1154,14 @@ class State(gts.Trim2D, gps.Pleats2D, gpins.Tack2D):
             smooth = bool(o) and abs(h[0] * o[1] - h[1] * o[0]) <= 1e-3 * math.hypot(*h) * math.hypot(*o) and h[0] * o[0] + h[1] * o[1] < 0
             if reason == hou.uiEventReason.Start:
                 self.scene_viewer.beginStateUndo("Garment Pattern: curvature")
-                self.drag = {"bend": "handle", "pt": pt, "side": hh[1], "smooth": smooth, "undo": True}
-            self._say("Handle", "drag the end of the handle to change the curvature")
+                self.drag = {"bend": "handle", "pt": pt, "side": hh[1], "smooth": smooth, "undo": True, "mode": self.bezier_drag_mode(ctrl)}
+            self._say("Handle", "drag the end of the handle to change the curvature (Alt: this handle alone, Ctrl: its length alone)")
+        elif self.alt and self.bezier_point_drag(pos) is not None:
+            pt = self._point(self.bezier_point_drag(pos))
+            if reason == hou.uiEventReason.Start:
+                self.scene_viewer.beginStateUndo("Garment Pattern: Bezier point")
+                self.drag = {"bend": "tobezier", "pt": pt, "undo": True}
+            self._say("Bezier point", "drag: the point gets two handles along the drag")
         elif he:
             pi, k, run, span, q = he
             pts = self._pts(pi)
@@ -1179,6 +1207,8 @@ class State(gts.Trim2D, gps.Pleats2D, gpins.Tack2D):
         if self.tool in gps.TOOLS and self._pleats_key(key):     # Esc, Del while picking a pleat's or a slash's points
             return True
         if self.tool == "tack2d" and self._tack2d_key(key):      # Del, Esc on a tack
+            return True
+        if self._craft_key(key):                                 # Ctrl+G / Ctrl+Delete (Group), Del on a guide, Esc of a craft drag
             return True
         if key in ("esc", "escape") and (self.lasso is not None or self.picking is not None):
             self.lasso, self.picking = None, None
@@ -1385,6 +1415,8 @@ class State(gts.Trim2D, gps.Pleats2D, gpins.Tack2D):
             self.pleats_menu(item)
         elif item in dict(gly.MENU2D):
             self.layer2d(item)
+        elif item in dict(gcs.MENU2D):
+            self.craft2d(item)
 
     def layer2d(self, item, ui=None):
         """An item of the Layer & State menu (garment_layer.menu2d: Layer, Freeze, Deactivate / Activate, Shrinkage,
@@ -1908,6 +1940,7 @@ class State(gts.Trim2D, gps.Pleats2D, gpins.Tack2D):
         self.placing, self.box = None, None
         self._trim_reset()
         self._pleats_reset()
+        self._craft_reset()
         if tool != "move":
             self.sel_panels, self.pivot = set(), None
         if tool == "curve":                                # Edit Curve Point selects and moves curve points only
@@ -3638,7 +3671,7 @@ class State(gts.Trim2D, gps.Pleats2D, gpins.Tack2D):
             self._grid_cache = (grid, _geo(grid[0]), _geo(grid[1]))
         bend = self.tool == "bend"                         # Edit Curvature shows handles, not points
         shown = {"grid": self._grid_cache[1], "gridmajor": self._grid_cache[2],
-                 "outline": _geo([line for lines in self.lines for k, run, eid, line in lines]),
+                 "outline": _geo([line for pi, lines in enumerate(self.lines) if not self.panels[pi].get("archived") for k, run, eid, line in lines]),
                  "internal": _geo(inner["internal"]), "hole": _geo(inner["hole"]), "baseline": _geo(inner["baseline"]),
                  "locked": _geo(locked), "meas": _geo([(a, b) for d, a, b in meas]),
                  "selline": _geo(full), "hoverline": _geo(hover_line), "draft": _geo(draft),
@@ -3662,6 +3695,7 @@ class State(gts.Trim2D, gps.Pleats2D, gpins.Tack2D):
         shown.update(self._trim_geos())                    # buttons, buttonholes, topstitches (Show Button / Buttonhole / Topstitch)
         shown.update(self._pleats_geos())                  # fold lines (yellow / light blue), elastics, the pleat / slash being picked
         shown.update(self._tack2d_geos())                  # tacks of the Garment Sim this pattern feeds (garment_pin_state.Tack2D)
+        shown.update(self._craft_geos())                   # archived (dashed), guides, rulers, Hook & Loop, skive, Background Image
         for key, g in shown.items():
             self.guides[key].setGeometry(g)
             self.guides[key].show(len(g.points()) > 0)
@@ -3823,6 +3857,10 @@ def createViewerStateTemplate():
     for item, label in FABRIC2D:
         fab.addActionItem(item, label)
     menu.addMenu(fab)
+    craft = hou.ViewerStateMenu("garment_pattern_craft", "Craft")
+    for item, label in gcs.MENU2D:
+        craft.addActionItem(item, label)
+    menu.addMenu(craft)
     lock = hou.ViewerStateMenu("garment_pattern_lock", "Lock")
     for item, label in LOCK_ITEMS:
         lock.addActionItem(item, label)

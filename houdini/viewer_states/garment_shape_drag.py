@@ -69,6 +69,7 @@ import garment_trim_state as gts
 import garment_objtrim_state as gos
 import garment_zipper_state as gzs
 import garment_pin_state as gps
+import garment_craft_state as gcrs
 import garment_layer
 
 NAME = garment_shape.STATE
@@ -78,7 +79,7 @@ EDGE_PICK = 0.02                                       # m in pattern space: how
 LINE3D = (("line3dtraceshape", "Trace as an Internal Shape", "shape"), ("line3dtracelines", "Trace as Internal Lines/Shapes", "lines"),
           ("line3dtoshape", "Convert to Internal Shape", False), ("line3dtohole", "Convert to Hole", True))
 LINES = (("free3d", (0.85, 0.85, 0.85), 4.0), ("pick3d", (0.2, 1.0, 1.0), 4.0), ("selected", (1.0, 0.95, 0.2), 2.0), ("moving", (0.2, 1.0, 1.0), 1.5), ("g0", gz.COLORS["0"], 3.0), ("g1", gz.COLORS["1"], 3.0),
-         ("g2", gz.COLORS["2"], 3.0), ("gp", gz.COLORS["p"], 3.0), ("gactive", gz.COLORS["active"], 5.0)) + gos.OBJ_LINES + gzs.ZIP_LINES + gps.PIN_LINES
+         ("g2", gz.COLORS["2"], 3.0), ("gp", gz.COLORS["p"], 3.0), ("gactive", gz.COLORS["active"], 5.0)) + gos.OBJ_LINES + gzs.ZIP_LINES + gps.PIN_LINES + gcrs.CRAFT_LINES
 KEYS = {"q": "select", "w": "move", "e": "rotate"}
 DISPLAY = (("showgarment", "Show Garment"), ("showavatar", "Show Avatar"), ("showpoints", "Show Arrangement Points"),
            ("showsewing", "Show Sewing Lines"), ("showstats", "Show Statistics")) + gts.SHOW3D + gos.SHOW3D + gzs.SHOW3D
@@ -91,8 +92,8 @@ EDIT3D = (("copy3d", "Copy (Ctrl+C)"), ("paste3d", "Paste (Ctrl+V)"), ("pastesym
           ("bondshape3d", "Bond Picked Internal Shape"), ("symstate3d", "Symmetrical 3D State"), ("smart3d", "Smart Arrangement"),
           ("superover", "Superimpose Over"), ("superunder", "Superimpose Under"), ("superside", "Superimpose Side"),
           ("foldarrange3d", "Fold Arrangement (Picked Line)"), ("foldprops3d", "Fold Properties..."),
-          ("applyfabric3d", "Apply Fabric..."), ("applynewfabric3d", "Apply New Fabric")) + gts.ACTIONS3D + gos.ACTIONS3D + gzs.ACTIONS3D
-MODES3D = (("tape3d", "tape", "Seam Taping"), ("press3d", "press", "Press"), ("fold3d", "fold", "Fold Arrangement (Drag)")) + gts.MODES3D + gos.MODES3D + gzs.MODES3D
+          ("applyfabric3d", "Apply Fabric..."), ("applynewfabric3d", "Apply New Fabric")) + gts.ACTIONS3D + gos.ACTIONS3D + gzs.ACTIONS3D + gcrs.ACTIONS3D
+MODES3D = (("tape3d", "tape", "Seam Taping"), ("press3d", "press", "Press"), ("fold3d", "fold", "Fold Arrangement (Drag)")) + gts.MODES3D + gos.MODES3D + gzs.MODES3D + gcrs.MODES3D
 SUPER = {"superover": "over", "superunder": "under", "superside": "side"}
 FOLD_DRAG = 0.5                                        # degrees of Fold Arrangement per pixel dragged up
 TAPE_DRAG = 0.05                                       # Seam Taping: a drag over less of the edge than this tapes all of it
@@ -111,7 +112,7 @@ def _lines(polys):
     return g
 
 
-class State(gts.Trim3D, gos.ObjTrim3D, gzs.Zipper3D, gps.Pin3D):
+class State(gts.Trim3D, gos.ObjTrim3D, gzs.Zipper3D, gps.Pin3D, gcrs.Craft3D):
     def __init__(self, state_name, scene_viewer):
         self.state_name, self.scene_viewer = state_name, scene_viewer
         self._trim3d_init()
@@ -124,7 +125,7 @@ class State(gts.Trim3D, gos.ObjTrim3D, gzs.Zipper3D, gps.Pin3D):
             d = hou.GeometryDrawable(scene_viewer, hou.drawableGeometryType.Line, "%s_%s" % (state_name, key), hou.Geometry())
             d.setParams({"color1": hou.Vector4(tuple(color) + (1.0,)), "line_width": width})
             self.draw[key] = d
-        for key, color, radius in gps.PIN_POINTS:
+        for key, color, radius in gps.PIN_POINTS + gcrs.CRAFT_POINTS:
             d = hou.GeometryDrawable(scene_viewer, hou.drawableGeometryType.Point, "%s_%s" % (state_name, key), hou.Geometry())
             d.setParams({"color1": hou.Vector4(tuple(color) + (1.0,)), "radius": radius})
             self.draw[key] = d
@@ -143,6 +144,7 @@ class State(gts.Trim3D, gos.ObjTrim3D, gzs.Zipper3D, gps.Pin3D):
         self.fdrag = None                                  # Fold Arrangement being dragged: {"sid", "y0", "angle", "pivot"}   # "sew" (3D Segment Sewing) / "line" (3D Edit Line), first edge, picked lines
         self.m3d = None                                    # M:N 3D Segment Sewing being made (Shift): {"sides": [[stretches], [..]], "side"}
         self._pin3d_init()                                 # Select Mesh, pins, tacks, wind, fit probe (garment_pin_state)
+        self._craft3d_init()                               # Steam, Sculpt, Brush Pinching, Lacing, Roll Up (garment_craft_state)
 
     def _say(self, short, detail=None):
         self.scene_viewer.flashMessage(ICON, short, 4.0)
@@ -345,6 +347,10 @@ class State(gts.Trim3D, gos.ObjTrim3D, gzs.Zipper3D, gps.Pin3D):
             self.pin_mode_said()
             self._update()
             return
+        if self.mode3d in gcrs.CRAFT_MODES:                # Steam, Sculpt, Brush Pinching, Lacing, Roll Up (garment_craft_state)
+            self.craft_mode_said()
+            self._update()
+            return
         if self.mode3d in gzs.ZIP_MODES:                   # zippers (garment_zipper_state)
             self.zip_drag = None
             self._say("Zipper", "click a zipper, then drag its slider along it (unzip / zip; live while simulated); the Slider Gizmo turns the slider and puller")
@@ -389,6 +395,8 @@ class State(gts.Trim3D, gos.ObjTrim3D, gzs.Zipper3D, gps.Pin3D):
             return self._zip3d_event(ev, reason)
         if self.mode3d in gps.PIN_MODES:
             return self._pin3d_event(ev, reason)
+        if self.mode3d in gcrs.CRAFT_MODES:
+            return self._craft3d_event(ev, reason)
         if self.mode3d == "fold" and self.fdrag is not None and reason in (R_.Active, R_.Changed):
             self.fold_drag(self._mouse(ev, self.fdrag["pivot"])[1] - self.fdrag["y0"], commit=reason == R_.Changed)
             return True
@@ -1030,6 +1038,7 @@ class State(gts.Trim3D, gos.ObjTrim3D, gzs.Zipper3D, gps.Pin3D):
         self._obj_shown(shown)
         self._zip_shown(shown)
         self._pin_shown(shown)
+        self._craft_shown(shown)
         for k, geo in shown.items():
             self.draw[k].setGeometry(geo)
         self.scene_viewer.curViewport().draw()
@@ -1052,6 +1061,8 @@ class State(gts.Trim3D, gos.ObjTrim3D, gzs.Zipper3D, gps.Pin3D):
         if self.mode3d in gos.OBJ_MODES and self.obj_key(key):
             return True
         if self.mode3d in gzs.ZIP_MODES and self.zip_key(key):
+            return True
+        if self.mode3d in gcrs.CRAFT_MODES and self.craft_key(key):
             return True
         if (self.mode3d in gps.PIN_MODES or self.tack_picked is not None or self.lt_picked is not None) and self.pin_key(key):
             return True
@@ -1252,6 +1263,8 @@ class State(gts.Trim3D, gos.ObjTrim3D, gzs.Zipper3D, gps.Pin3D):
             return self.obj_action3d(item, ui)
         if item in dict(gzs.ACTIONS3D):
             return self.zip_action3d(item, ui)
+        if item in dict(gcrs.ACTIONS3D):
+            return self.craft_action3d(item, ui)
         return {"copy3d": self.copy3d, "paste3d": self.paste3d, "pastesym3d": lambda: self.paste3d(True), "strengthen3d": self.strengthen3d,
                 "flipnormal3d": self.flip3d, "bond3d": self.bond3d, "bondshape3d": lambda: self.bond3d(shape=True), "symstate3d": self.symstate3d,
                 "smart3d": lambda: self.place3d("side"), "foldarrange3d": self.fold3d, "foldprops3d": lambda: self.fold_props(ui),

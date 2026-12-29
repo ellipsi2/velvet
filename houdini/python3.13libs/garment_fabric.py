@@ -47,6 +47,8 @@ TAPE_WIDTH = 0.01                                   # m
 FOLD_RENDER = ("smooth", "sharp")
 ON_LINE = 3e-4                                      # m in pattern space: a mesh point this near a line is on it
 ORANGE, BOND_ALPHA = (1.0, 0.5, 0.05), 0.45
+SKIVE_COLOR, SKIVE_ALPHA = (0.25, 0.75, 0.7), 0.6         # Skive: teal, a little see-through (thinned)
+SKIVE_FLOOR = (0.05, 1.0e-3)                              # Skive: stretch / bending at least this part of the fabric's
 ELASTIC_EA = 3.0                                    # N per unit strain a unit of Strength: at the default 10 an elastic on 100 N/m fabric gets within 2 % of Ratio (GPU, tests/test_pleats_elastic_mn.py)
 
 
@@ -416,12 +418,35 @@ def extra_of(panels, unified=True, repeat=True):
                 bonds.append(dict(s["bond"], poly=[list(q) for q in gi.shape_samples(s)], sid=s["sid"]))
             f = s.get("fold")
             if f and not s.get("closed") and not s.get("baseline") and (f.get("strength", 0) > 0 or f.get("rendering") == "sharp"):
-                folds.append({"sid": s["sid"], "line": [list(q) for q in gi.shape_samples(s)], "angle": float(f.get("angle", 180.0)),
-                              "strength": float(f.get("strength", 0.0)), "rendering": f.get("rendering", "smooth")})
+                fd = {"sid": s["sid"], "line": [list(q) for q in gi.shape_samples(s)], "angle": float(f.get("angle", 180.0)),
+                      "strength": float(f.get("strength", 0.0)), "rendering": f.get("rendering", "smooth")}
+                if f.get("mode") == "variable":            # Variable Fold Angle: from angle_start at its first point to angle_end at its last
+                    a0, a1 = float(f.get("angle_start", fd["angle"])), float(f.get("angle_end", fd["angle"]))
+                    fd.update(mode="variable", angle_start=a1 if f.get("reverse") else a0, angle_end=a0 if f.get("reverse") else a1)
+                folds.append(fd)
         if bonds:
             e["bonds"] = bonds
         if folds:
             e["folds"] = folds
+        skives = []                                        # Skive (garment_craft): the whole pattern or inside closed shapes
+        if float(p.get("skive") or 0) > 0:
+            skives.append({"poly": None, "amount": float(p["skive"])})
+        for s in p.get("internals") or ():
+            if float(s.get("skive") or 0) > 0 and s.get("closed") and not s.get("hole"):
+                skives.append({"poly": [list(q) for q in gi.shape_samples(s)], "amount": float(s["skive"]), "sid": s["sid"]})
+        if skives:
+            e["skives"] = skives
+        if float(p.get("pressure") or 0) != 0:             # Air Pressure (Pa)
+            e["pressure"] = float(p["pressure"])
+        vel = []                                           # Hook & Loop: the whole pattern or inside closed shapes
+        if p.get("velcro") and p["velcro"].get("active", True):
+            vel.append({"poly": None, "kind": p["velcro"]["kind"]})
+        for s in p.get("internals") or ():
+            v = s.get("velcro")
+            if v and v.get("active", True) and s.get("closed") and not s.get("hole"):
+                vel.append({"poly": [list(q) for q in gi.shape_samples(s)], "kind": v["kind"], "sid": s["sid"]})
+        if vel:
+            e["velcro"] = vel
         tapes = [{"tid": t["tid"], "line": [list(q) for q in line], "stretch": TAPE_STRETCH[t.get("stretch", "normal")],
                   "bend": TAPE_BENDING[t.get("bending", "none")], "width": float(t.get("width", TAPE_WIDTH))} for t, line in tape_lines(p)]
         if tapes:
@@ -509,7 +534,7 @@ def reinforce(uv, tris, patch, extra):
     garment_extra: {"tri_scale" (T,4): stretch-weft, stretch-warp, shear and bending multipliers, "tri_density" (T,)
     g/m² added, "hinges" (H,8) garment_link's fold hinges of the internal lines, "point_grain" (N,) radians,
     "flip" (N,) bool: the point's panel has Flip Normal, "vside" (T,3) int: the side (-1 / 1) of the triangle at each
-    of its points that is on a sharp fold line (0 elsewhere), "regions" (T,) int: 1 strengthened, 2 bonded, 3 taped,
+    of its points that is on a sharp fold line (0 elsewhere), "regions" (T,) int: 1 strengthened, 2 bonded, 3 taped, 4 skived,
     "elastic" (E,4): x0 x1 rest k, a spring on each mesh edge along an elastic (rest: Ratio of its pattern length, k:
     ELASTIC_EA x Strength over that length, N/m)}."""
     import garment_link as gl
@@ -553,6 +578,12 @@ def reinforce(uv, tris, patch, extra):
             scale[got, :3] *= float(t["stretch"])
             scale[got, 3] *= float(t["bend"])
             regions[got] = 3
+        for sk in e.get("skives") or ():                   # Skive: thinner, so stretch x (1 - a) and bending x (1 - a)^3
+            got = tsel if sk.get("poly") is None else tsel[inside_polygon(cen[tsel], sk["poly"])]
+            a = min(max(float(sk["amount"]) / 100.0, 0.0), 1.0)
+            scale[got, :3] *= max(1.0 - a, SKIVE_FLOOR[0])
+            scale[got, 3] *= max((1.0 - a) ** 3, SKIVE_FLOOR[1])
+            regions[got] = 4
         for el in e.get("elastics") or ():
             if mesh_edges is None:
                 mesh_edges = {(int(min(x, y)), int(max(x, y))) for t_ in tris for x, y in ((t_[0], t_[1]), (t_[1], t_[2]), (t_[2], t_[0]))}
@@ -588,9 +619,16 @@ def reinforce(uv, tris, patch, extra):
                 continue
             k_ = float(f["strength"]) * gl.FOLD_UNIT
             bend = math.radians(180.0 - float(f["angle"]))
+            variable = f.get("mode") == "variable"
+            if variable:                                    # Variable: the angle along the line from its start to its end
+                Lf = np.asarray(f["line"], dtype=float)[:, :2]
+                total = float(np.linalg.norm(np.diff(Lf, axis=0), axis=1).sum()) or 1.0
             for (a, b), ts in edges.items():
                 if len(ts) != 2:
                     continue
+                if variable:
+                    t_ = float(_arc_param(((uv[a] + uv[b]) / 2)[None], Lf)[0]) / total
+                    bend = math.radians(180.0 - (float(f["angle_start"]) + (float(f["angle_end"]) - float(f["angle_start"])) * t_))
                 wa = int(next(x for x in tris[ts[0]] if x not in (a, b)))
                 wb = int(next(x for x in tris[ts[1]] if x not in (a, b)))
                 ar = (uv[b, 0] - uv[a, 0]) * (uv[wa, 1] - uv[a, 1]) - (uv[wa, 0] - uv[a, 0]) * (uv[b, 1] - uv[a, 1])
@@ -672,6 +710,8 @@ def cook_mesh(py):
         alpha = np.ones(len(tris), dtype=np.float32)
         cd[r["regions"] > 0] = ORANGE
         alpha[r["regions"] == 2] = BOND_ALPHA
+        cd[r["regions"] == 4] = SKIVE_COLOR
+        alpha[r["regions"] == 4] = SKIVE_ALPHA
         for n, (c, al) in state.items():
             sel = tri_panel == n
             cd[sel] = c

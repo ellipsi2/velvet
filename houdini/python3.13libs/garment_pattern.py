@@ -36,12 +36,19 @@ DEFAULT_FABRIC = "Default_Fabric"                     # a panel's fabric (MD: Fa
 # its buttons, buttonholes and topstitches (garment_trim); "pleats": the pleats made on it, "elastic": its elastics
 # (garment_pleats); "layer", "frozen", "deactivate", "solidify", "shrink": its Layer, Freeze, Deactivate, Solidify
 # strength and Shrinkage Weft / Warp (garment_layer); "fabric_back", "fabric_side", "rthick": the fabric of its back and
-# side and its Rendering Thickness (garment_material, Garment Finish)
+# side and its Rendering Thickness (garment_material, Garment Finish); "skive": percent the whole pattern is skived
+# (thinned), "pressure": its Air Pressure (Pa), "velcro": {"kind": "hook" | "loop", "active": bool} (Hook & Loop of the
+# whole pattern), "archived": True (Pattern Archive: kept in 2D only), "order": its place in the drawing order
+# (garment_craft)
 PANEL_EXTRA = ("strengthen", "flipnormal", "grain", "tex", "bond", "tapes", "buttons", "holes", "stitches", "pleats", "elastic",
-               "layer", "frozen", "deactivate", "solidify", "shrink", "fabric_back", "fabric_side", "rthick")
-# an internal shape's: "fold": {"angle": degrees (180 flat), "strength": 0 - 20, "rendering": "smooth" | "sharp"} (Fold
-# Pattern), "bond": as a panel's (a closed shape: the cloth inside it)
-SHAPE_EXTRA = ("fold", "bond")
+               "layer", "frozen", "deactivate", "solidify", "shrink", "fabric_back", "fabric_side", "rthick",
+               "skive", "pressure", "velcro", "archived", "order")
+# an internal shape's: "fold": {"angle": degrees (180 flat), "strength": 0 - 20, "rendering": "smooth" | "sharp", and
+# for a Variable fold "mode": "variable", "angle_start", "angle_end" (degrees at its first and last point), "reverse"}
+# (Fold Pattern), "bond": as a panel's (a closed shape: the cloth inside it), "skive": percent (a closed shape: the
+# cloth inside it skived), "velcro": as a panel's (a closed shape), "group": the id of its group of internal lines and
+# shapes (garment_craft: Group, Ctrl+G)
+SHAPE_EXTRA = ("fold", "bond", "skive", "velcro", "group")
 
 
 def handle(p, side):
@@ -664,8 +671,14 @@ def cook(py):
         for name in ("internal", "hole", "baseline"):
             geo.addAttrib(hou.attribType.Prim, name, 0)
         geo.addAttrib(hou.attribType.Prim, "shape", -1)
+    # Pattern Archive (garment_craft): an archived pattern is left out of the output (not meshed, sewn or simulated);
+    # its edge ids are listed so Garment Sew leaves its seams out without a warning
+    archived = [eid for panel in panels if panel.get("archived") for k, run, eid, line in outline(panel)]
+    archived += [eid for panel in panels if panel.get("archived") for s in panel.get("internals") or () if len(s["pts"]) >= 2 for k, run, eid, line in ioutline(s)]
+    geo.addArrayAttrib(hou.attribType.Global, "archivededges", hou.attribData.Int)
+    geo.setGlobalAttribValue("archivededges", [int(x) for x in archived])
     for panel in panels:
-        if len(panel["pts"]) < 3:
+        if len(panel["pts"]) < 3 or panel.get("archived"):
             continue
         lines = [(eid, line, None) for k, run, eid, line in outline(panel)]
         inner = sorted(panel.get("internals") or (), key=lambda s: bool(s.get("baseline")))

@@ -68,7 +68,11 @@ for (int i = 0; i < ns; i++) {
     // an id names an edge only while one edge has it
     int ca = has_id && ea >= 0 ? findattribvalcount(0, "prim", "edgeid", ea) : -1;
     int cb = has_id && eb >= 0 ? findattribvalcount(0, "prim", "edgeid", eb) : -1;
-    if (has_id && ea >= 0 && eb >= 0 && (ca == 0 || cb == 0)) { warning("seam %d: its edge was deleted from the pattern; the seam is ignored", i + 1); continue; }
+    if (has_id && ea >= 0 && eb >= 0 && (ca == 0 || cb == 0)) {
+        int arch[] = detail(0, "archivededges");      // an edge of an archived pattern (Pattern Archive): left out without a warning
+        if (find(arch, ea) < 0 && find(arch, eb) < 0) warning("seam %d: its edge was deleted from the pattern; the seam is ignored", i + 1);
+        continue;
+    }
     if (ca == 1 && cb == 1) {
         a = findattribval(0, "prim", "edgeid", ea); b = findattribval(0, "prim", "edgeid", eb);
         rev = chi(sprintf("../flip%d", i + 1));
@@ -699,7 +703,14 @@ def _build_avatar(geo):
     closed = sub.createNode("switch", "holes_on"); closed.setInput(0, posed); closed.setInput(1, fill2)
     closed.parm("input").setExpression('ch("../closeholes")')
     moved = sub.createNode("xform", "skin_move"); moved.setInput(0, closed)   # Avatar Translate (Move to Ground / Center)
-    skin = _wrangle(sub, "skin", moved, "primitive", 's@collider = opfullpath("..");')   # one collider per avatar (Garment Sim's fourth input)
+    # Avatar Smooth and Division (MD 4.2): the skin subdivided 1 - 3 times, Catmull-Clark (Smooth) or split flat
+    # (OpenSubdiv Bilinear: the same surface, more faces), so the cloth meets a finer, rounder body
+    sdiv = sub.createNode("subdivide", "skin_subdivide"); sdiv.setInput(0, moved)
+    sdiv.parm("iterations").setExpression('max(1, ch("../skindivision"))')
+    sdiv.parm("algorithm").setExpression('if(ch("../skinsmooth"), 2, 4)')
+    sdon = sub.createNode("switch", "skin_division_on"); sdon.setInput(0, moved); sdon.setInput(1, sdiv)
+    sdon.parm("input").setExpression('ch("../skindivision") > 0')
+    skin = _wrangle(sub, "skin", sdon, "primitive", 's@collider = opfullpath("..");')   # one collider per avatar (Garment Sim's fourth input)
     skmove = sub.createNode("xform", "skeleton_move"); skmove.setInput(0, pose)
     # output 4, the rig skin (garment_rig): the character's skin parts as polygons (the FBX's blend shapes, packed
     # primitives, left out) with their boneCapture kept, posed by the Joint Offsets and moved with the avatar
@@ -731,6 +742,10 @@ def _build_avatar(geo):
         help="The parts of the FBX the cloth collides with, as a primitive group (@name=Body_base @name=Body). Leave out the clothes, hair and accessories the avatar wears. Empty: the whole mesh."))
     ptg.append(hou.ToggleParmTemplate("closeholes", "Close Skin Holes", default_value=False,
                                       help="Fills the wide open borders of the skin parts (10 cm or more; smooth patches tangent to the skin around them), so cloth cannot fall inside the body through them: a head that is a face without the back of the skull (the hair covers it)."))
+    ptg.append(hou.IntParmTemplate("skindivision", "Avatar Division", 1, default_value=(0,), min=0, max=3, min_is_strict=True, max_is_strict=True, join_with_next=True,
+                                   help="Subdivides the avatar's skin 1 - 3 times (0: as the file has it) for a smoother, finer collision surface (MD: Avatar Smooth and Division). Each level has four times the faces."))
+    ptg.append(hou.ToggleParmTemplate("skinsmooth", "Smooth", default_value=True,
+                                      help="On: Catmull-Clark subdivision rounds the skin. Off: each face is split flat (the same shape, more faces)."))
     ptg.append(hou.FloatParmTemplate("avatart", "Avatar Translate", 3, default_value=(0.0, 0.0, 0.0),
                                      help="Moves the avatar (skin, skeleton, volumes and arrangement points): Move Avatar to Ground / Center and Reset Avatar Transform of the 3D tool's avatar menu set it."))
     ptg.append(hou.ButtonParmTemplate(
@@ -962,6 +977,26 @@ def build_hdas():
                                                 menu_labels=("Solid", "Translucent", "Wireframe", "Random Color"),
                                                 help="How the pattern tool fills the panels: one colour, see-through, outlines only, or a colour of its own per panel."))
     ptg.append(disp)
+    env2 = hou.FolderParmTemplate("env2d", "Ruler, Guides and Background", folder_type=hou.folderType.Simple)
+    env2.addParmTemplate(hou.ToggleParmTemplate("showruler", "Show Ruler", default_value=False, join_with_next=True,
+                                                help="The pattern tool draws rulers along the bottom and left of the view (ticks in the Unit from the Ruler Origin); a drag from a ruler makes a guide line (MD: 2D Pattern Window Ruler)."))
+    env2.addParmTemplate(hou.StringParmTemplate("rulerunit", "Unit", 1, default_value=("mm",), menu_items=("mm", "cm", "in"), menu_labels=("mm", "cm", "inch")))
+    env2.addParmTemplate(hou.FloatParmTemplate("rulerorigin", "Ruler Origin", 2, default_value=(0.0, 0.0), help="Where the rulers count from (metres, pattern space)."))
+    env2.addParmTemplate(hou.ToggleParmTemplate("showguides", "Show Guides", default_value=True, join_with_next=True,
+                                                help="The guide lines (dragged from the rulers, or the menu's Add Guide): points drawn or dragged near one snap onto it."))
+    env2.addParmTemplate(hou.ToggleParmTemplate("snapguides", "Snap to Guides", default_value=True))
+    env2.addParmTemplate(hou.ToggleParmTemplate("bgshow", "Show Background Image", default_value=False, join_with_next=True,
+                                                help="An image behind the patterns (MD: 2D Background Image), e.g. a scanned pattern to trace."))
+    env2.addParmTemplate(hou.ToggleParmTemplate("bghidepatterns", "Hide Patterns", default_value=False, help="The panels' fill is not drawn, so the image shows through."))
+    env2.addParmTemplate(hou.StringParmTemplate("bgimage", "Background Image", 1, string_type=hou.stringParmType.FileReference, file_type=hou.fileType.Image))
+    env2.addParmTemplate(hou.FloatParmTemplate("bgsize", "Size", 2, default_value=(1.0, 1.0), min=0.01, max=10.0, help="Width and height (metres) of the image in pattern space."))
+    env2.addParmTemplate(hou.FloatParmTemplate("bgcenter", "Center", 2, default_value=(0.0, 0.0), help="Where the image's centre lies (metres)."))
+    env2.addParmTemplate(hou.FloatParmTemplate("bgrotate", "Rotation", 1, default_value=(0.0,), min=-180.0, max=180.0, help="Degrees, counter-clockwise."))
+    env2.addParmTemplate(hou.FloatParmTemplate("bgopacity", "Opacity", 1, default_value=(0.5,), min=0.0, max=1.0, min_is_strict=True, max_is_strict=True))
+    env2.addParmTemplate(hou.IntParmTemplate("bgres", "Resolution", 1, default_value=(160,), min=16, max=512,
+                                             help="The image is drawn as this many coloured cells along its longer side."))
+    ptg.append(env2)
+    ptg.append(hou.StringParmTemplate("guides", "Guides", 1, is_hidden=True))   # garment_craft: the guide lines (json)
     ptg.append(hou.DataParmTemplate("pattern", "Pattern", 1, is_hidden=True))
     _finish(sub, poly, "garment_pattern", "Garment Pattern", ptg, state="garment_pattern_edit", inputs=0, min_inputs=0)   # houdini/viewer_states/garment_pattern_edit.py
 
@@ -1107,7 +1142,7 @@ def build_hdas():
     fmap = sub.createNode("python", "fit_map"); fmap.setInput(0, fbody)
     fmap.parm("python").set("import garment_fit\ngarment_fit.cook(hou.pwd())\n")
     fout = sub.createNode("switch", "fit_on"); fout.setInput(0, py); fout.setInput(1, fmap)
-    fout.parm("input").setExpression('ch("../fitmap") != 0 || ch("../show3dcolor") != 0')
+    fout.parm("input").setExpression('ch("../fitmap") != 0 || ch("../show3dcolor") != 0 || ch("../showbondskive") == 0')
     mout = sub.createNode("python", "materials_out"); mout.setInput(0, fout)   # output 0: the fabrics' materials (garment_material), Opacity 0 hidden
     mout.parm("python").set("import garment_material\ngarment_material.cook_sim_out(hou.pwd())\n")
     wind = sub.createNode("python", "wind_view")                   # output 3: the Wind Controllers as arrows
@@ -1157,6 +1192,15 @@ def build_hdas():
                                                  help="Pull only points of the selected panels (the pressed panel when none is selected); the panels sewn to them and other layers stay simulated."))
     pinch.addParmTemplate(hou.ToggleParmTemplate("pinchsym", "Symmetric Pinch", default_value=False,
                                                  help="Ctrl+Q. Dragging a panel that has a symmetric partner (Garment Pattern: Linked Editing, Symmetric) drags the partner's matching place too, mirrored."))
+    D_ = garment_link.SETTINGS
+    pinch.addParmTemplate(hou.ToggleParmTemplate("pinchoverride", "Pinching Simulation Override", default_value=bool(D_["pinchoverride"]),
+                                                 help="While points are pinched (or brush-pinched) the solver uses the values below instead of Air Damping, gravity and friction; they come back when the cloth is let go (MD: Pinching Simulation Override)."))
+    pinch.addParmTemplate(hou.FloatParmTemplate("pinchairdamping", "Pinch Air Damping", 1, default_value=(D_["pinchairdamping"],), min=0.0, max=50.0,
+                                                disable_when="{ pinchoverride == 0 }", help="Air Damping (1/s) while pinching: higher, the cloth follows the pointer without swinging."))
+    pinch.addParmTemplate(hou.FloatParmTemplate("pinchgravity", "Pinch Gravity Scale", 1, default_value=(D_["pinchgravity"],), min=0.0, max=1.0,
+                                                disable_when="{ pinchoverride == 0 }", help="Gravity times this while pinching (0: the cloth floats where it is pulled)."))
+    pinch.addParmTemplate(hou.FloatParmTemplate("pinchfriction", "Pinch Friction Scale", 1, default_value=(D_["pinchfriction"],), min=0.0, max=2.0,
+                                                disable_when="{ pinchoverride == 0 }", help="Avatar and cloth friction times this while pinching (0: it slides freely over the body)."))
     ptg.append(pinch)
     gizmo = hou.FolderParmTemplate("gizmo", "Gizmo", folder_type=hou.folderType.Simple)
     gizmo.addParmTemplate(hou.StringParmTemplate("gizmomode", "Gizmo", 1, default_value=("unified",), menu_items=("unified", "divided"),
@@ -1211,6 +1255,14 @@ def build_hdas():
                                                 help="Solve each substep with Nonlinear Iterations; off: one linear solve a substep."))
     simf.addParmTemplate(hou.FloatParmTemplate("airdamping", "Air Damping", 1, default_value=(D["airdamping"],), min=0.0, max=20.0,
                                                help="The cloth's velocity falls by e^-damping a second (0: none)."))
+    simf.addParmTemplate(hou.ToggleParmTemplate("nonlinearcomplete", "Complete Nonlinear Simulation", default_value=bool(D["nonlinearcomplete"]),
+                                                help="MD's Complete (nonlinear) simulation: twice the Nonlinear and CG Iterations (at least 8 and 30) and a stretch stiffness that grows with the strain (1 + 2 x %g x strain), so stretched cloth locks up as woven fabric does instead of stretching on linearly." % garment_link.NL_GAIN))
+    simf.addParmTemplate(hou.FloatParmTemplate("velcrocapture", "Hook & Loop Capture", 1, default_value=(D["velcrocapture"],), min=0.0005, max=0.05,
+                                               help="A hook point (Garment Pattern: Hook & Loop, Hook) takes hold of a loop point of another pattern that comes this near (metres)."))
+    simf.addParmTemplate(hou.FloatParmTemplate("velcrobreak", "Hook & Loop Break", 1, default_value=(D["velcrobreak"],), min=0.002, max=0.5,
+                                               help="A hook pulled further than this (metres) from its loop lets go; it can take hold again when they meet."))
+    simf.addParmTemplate(hou.FloatParmTemplate("velcrostiffness", "Hook & Loop Strength", 1, default_value=(D["velcrostiffness"],), min=10.0, max=20000.0,
+                                               help="Stiffness (N/m) of each hold."))
     simf.addParmTemplate(hou.FloatParmTemplate("gravity", "Gravity", 1, default_value=(D["gravity"],), min=-20.0, max=0.0,
                                                help="Acceleration (m/s², along Y) of gravity."))
     simf.addParmTemplate(hou.ToggleParmTemplate("avatarcollide", "Avatar-Cloth Collision", default_value=bool(D["avatarcollide"]),
@@ -1267,6 +1319,8 @@ def build_hdas():
                                               help="Percent: how early the fabric buckles (0 never). Past the buckling curvature (100 - ratio % of 20 /m, a 5 cm radius) its bending stiffness falls to Buckling Stiffness."))
     fab.addParmTemplate(hou.FloatParmTemplate("bucklingstiffness", "Buckling Stiffness", 1, default_value=(D["bucklingstiffness"],), min=0.0, max=100.0, min_is_strict=True, max_is_strict=True,
                                               help="Percent of the bending stiffness left once the fabric has buckled (100: no buckling)."))
+    fab.addParmTemplate(hou.FloatParmTemplate("internaldamping", "Internal Damping", 1, default_value=(D["internaldamping"],), min=0.0, max=100.0, min_is_strict=True,
+                                              help="0 - 100: how fast the cloth's springy motion (bounce, jiggle of its stretch) dies down: each mesh edge a dashpot along it of damping x 0.001 s x the stretch stiffness (Rayleigh); bending and the garment's motion as a whole are not slowed (MD: Internal Damping)."))
     fab.addParmTemplate(hou.ToggleParmTemplate("detailgrouped", "Grouped Editing", default_value=True,
                                                help="The Detail sliders of weft and warp move together (MD: Grouped); off: each alone (Individual)."))
     import garment_fabric
@@ -1305,7 +1359,8 @@ def build_hdas():
     for key, label, lo, hi in (("density", "Density", 10.0, 1000.0), ("stretchweft", "Stretch-Weft", 1.0, 10000.0), ("stretchwarp", "Stretch-Warp", 1.0, 10000.0),
                                ("shear", "Shear", 0.1, 10000.0), ("bendweft", "Bending-Weft", 0.0, 0.01), ("bendwarp", "Bending-Warp", 0.0, 0.01),
                                ("fabricfriction", "Friction", 0.0, 2.0), ("thickness", "Collision Thickness", 0.0, 0.01),
-                               ("bucklingratio", "Buckling Ratio", 0.0, 100.0), ("bucklingstiffness", "Buckling Stiffness", 0.0, 100.0)):
+                               ("bucklingratio", "Buckling Ratio", 0.0, 100.0), ("bucklingstiffness", "Buckling Stiffness", 0.0, 100.0),
+                               ("internaldamping", "Internal Damping", 0.0, 100.0)):
         rows.addParmTemplate(hou.FloatParmTemplate("f%s#" % ("friction" if key == "fabricfriction" else key), label, 1, default_value=(D[key],), min=lo, max=hi,
                                                    help="As the Default Fabric folder's %s, for the panels of this fabric." % label))
     rows.addParmTemplate(hou.FloatParmTemplate("fstrainlimit#", "Strain Limit", 1, default_value=(0.0,), min=0.0, max=100.0,
@@ -1337,6 +1392,10 @@ def build_hdas():
                                                 help="The 3D garment measures (the third output, drawn in the garment view; the 3D tool's Edit 3D > Garment Measure). Their lengths follow the simulated cloth."))
     disp.addParmTemplate(hou.ToggleParmTemplate("show3dcolor", "Show 3D Color", default_value=False,
                                                 help="Colours the garment by its simulation state (when no Fit Map is shown): Freeze blue, Solidify purple, Strengthen orange, Subdivide cyan, a layer above 0 light blue, Deactivate grey (MD: Show/Hide 3D Color)."))
+    disp.addParmTemplate(hou.ToggleParmTemplate("showlaces", "Show Lacing", default_value=True,
+                                                help="The laces through their eyelets (the second output; the 3D tool's Edit 3D > Lacing). Hidden ones still pull in the simulation."))
+    disp.addParmTemplate(hou.ToggleParmTemplate("showbondskive", "Show Bond/Skive", default_value=True,
+                                                help="The Bond (translucent orange) and Skive (teal) regions coloured on the garment; off: drawn as the rest of the cloth (MD: Show/Hide Bond/Skive)."))
     disp.addParmTemplate(hou.StringParmTemplate("surface3d", "3D Surface", 1, default_value=("solid",), menu_items=("solid", "wireframe", "translucent"),
                                                 menu_labels=("Solid", "Wireframe", "Translucent"),
                                                 help="How the garment is drawn in the garment view: shaded, its triangle edges, or see-through."))
@@ -1409,6 +1468,7 @@ def build_hdas():
     ptg.append(hou.StringParmTemplate("zippers", "Zippers", 1, is_hidden=True))              # garment_zipper (json)
     ptg.append(hou.StringParmTemplate("solidshapes", "Solidified Shapes", 1, is_hidden=True))  # garment_layer: the captured Solidify shapes (json)
     ptg.append(hou.StringParmTemplate("pins", "Pins and Tacks", 1, is_hidden=True))  # garment_pin: pins, tacks, line tacks, partial states, subdivide (json)
+    ptg.append(hou.StringParmTemplate("craft", "Steam, Lacing, Roll Up", 1, is_hidden=True))  # garment_sculpt: steam dabs, laces, roll ups (json)
     ptg.append(_materials_folder())
     ptg.append(hou.StringParmTemplate("materials", "Fabric Materials", 1, is_hidden=True))   # garment_material (json)
     _finish(sub, [mout, trim, meas, wind], "garment_sim", "Garment Sim", ptg, state="garment_shape_drag", messages="from_solver", inputs=4)   # houdini/viewer_states/garment_shape_drag.py

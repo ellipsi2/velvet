@@ -50,7 +50,7 @@ Files of one generation, made by the solver:
                     1/10 mm, [8] 1 while the cloth rests (the solver sleeps until something changes), [9] write
                     counter of the seam file that this frame used, [10] reset requests applied so far, [11] write
                     counter of the .cst file that this frame used, [12] longest tack past its thread length in
-                    1/10 mm, [13] pinned points, [14] tacks
+                    1/10 mm, [13] pinned points, [14] tacks, [15] hooks of Hook & Loop holding a loop
   <prefix>_<g>.pos  float32[N,3]  point positions of frame hdr[1]
 Both sides read with the counter checked before and after, so a half-written frame is never used."""
 import os, time
@@ -84,9 +84,40 @@ SETTINGS = {"selfcollide": 0, "skinoffset": 0.003, "thickness": 0.0015, "ground"
             "avatarcollide": 1, "staticfriction": 0.45, "kineticfriction": 0.45,
             "timestep": 1.0 / 60.0, "substeps": 10, "iterations": 4, "cgiterations": 15, "nonlinear": 1, "airdamping": 0.0,
             "density": 300.0, "stretchweft": 100.0, "stretchwarp": 100.0, "shear": 10.0, "bendweft": 2.0e-5, "bendwarp": 1.0e-5,
-            "fabricfriction": 0.45, "bucklingratio": 0.0, "bucklingstiffness": 100.0, "avatarthickness": 0.0}
+            "fabricfriction": 0.45, "bucklingratio": 0.0, "bucklingstiffness": 100.0, "avatarthickness": 0.0,
+            "internaldamping": 0.0, "nonlinearcomplete": 0,
+            "pinchoverride": 0, "pinchairdamping": 10.0, "pinchgravity": 1.0, "pinchfriction": 1.0,
+            "velcrocapture": 0.006, "velcrobreak": 0.03, "velcrostiffness": 2000.0}
 FABRIC = ("density", "stretchweft", "stretchwarp", "shear", "bendweft", "bendwarp", "fabricfriction", "thickness",
-          "bucklingratio", "bucklingstiffness")   # Default_Fabric
+          "bucklingratio", "bucklingstiffness", "internaldamping")   # Default_Fabric
+# Internal Damping (600), a fabric's, 0 - 100: stiffness-proportional (Rayleigh) damping of the stretch: every mesh
+# edge has a dashpot along it, c = damping x IDAMP_BETA s x the fabric's stretch stiffness (N s/m), against the rate
+# its length changes, implicitly (damp_force).  A stretch mode of angular frequency w is damped by the ratio
+# damping x IDAMP_BETA x w / 2: the bounce and jiggle of springy cloth die down; bending, folding and the motion
+# of the garment as a whole are not slowed (Air Damping does that).
+IDAMP_BETA = 0.001
+# Complete Nonlinear Simulation (262): twice the nonlinear and CG iterations (at least 8 and 30) and stiffening of
+# each mesh edge past its rest length (stiffen_force): K eps^2 along it, K = NL_GAIN x the fabric's stretch x rest
+# length, so the stretch stiffness grows as 1 + 2 NL_GAIN eps with the strain eps (a woven fabric locking up).
+NL_GAIN = 20.0
+# Air Pressure (509): tri_pressure (T,) Pa on each triangle (garment_shape._gather: a panel's Pressure, its sign
+# turned so it pushes out of the closed group of panels it is sewn into), p x area along the triangle's front normal,
+# a third on each point (pressure_force), faded in over PRESS_RAMP frames once the seams have closed.
+PRESS_RAMP = 30
+# Steam (467): point_steam (N,) a factor of the rest shape at each point (< 1 shrinks, > 1 stretches): Newton gets each
+# triangle's own rest (its pattern triangle scaled by its points' mean factor; add_cloth_mesh takes per-face panel
+# triangles), and the per-point uses (buckling, edge rest lengths) a refit of the pattern positions (steam_rest).
+# Hook & Loop (374): velcro_points (V,2) [point, kind 1 hook / 2 loop]: each frame a free hook within Velcro Capture
+# (m) of a loop of another panel takes hold of the nearest one, a spring of Velcro Stiffness N/m whose rest closes to
+# twice the collision thickness as a seam's; one pulled past Velcro Break (m) lets go (printed, hdr[15] the holds).
+MAXV = 4096
+# Lacing (479): lace_points (E,) the eyelet points of every lace in its order, lace_ranges (C,2), lace_params (C,2)
+# [length m, stiffness N/m]: a cable through its eyelets (lace_force) whose length S (the sum of its spans) is held to
+# its rest, which closes from S to the lace length at LACE_CLOSE m/s: tension k (S - rest) pulls each eyelet along
+# the sum of the unit vectors to its neighbours (the Gauss-Newton matrix k g g^T, its coupling in lace_mul).
+LACE_CLOSE = 0.5
+# Pinching Simulation Override (481): while points are grabbed, Air Damping becomes Pinch Air Damping, gravity and the
+# friction are scaled by Pinch Gravity / Pinch Friction; all come back when they are let go (printed).
 BUCKLE_CURV = 20.0                                          # 1/m: the buckling curvature at Buckling Ratio 0+ (5 cm radius; 0 itself: off)
 # Reinforcement of a generation (garment_fabric.reinforce, all optional in the npz): point_grain (N,) radians each
 # point's panel turns its weft / warp axes by (Edit Texture: Grainline); tri_scale (T, 4) multipliers of each
@@ -167,6 +198,56 @@ NPROP = len(PROPS)
 TURNED_K = 100.0                                            # N/m: the fold spring of a Turned seam (Fold Angle 360)
 PRESS_K = 4.0                                               # Press: a pressed seam is Turned with this many times its fold spring
 PRESS_WIDTH, PRESS_BEND = 0.03, 20.0                        # ... and ironed flat: the triangles within PRESS_WIDTH m of it bend this many times as stiffly
+
+
+def steam_rest(uv, tris, factor, iters=2000, tol=1e-10):
+    """Steam: pattern positions (N,2) refitted so the edges of each triangle are its points' mean factor times their
+    pattern vectors, in the least-squares sense (a Poisson problem on the mesh, Jacobi-preconditioned conjugate
+    gradients; a tiny pull to the old positions fixes each piece's place).  Points of factor 1 everywhere: unchanged."""
+    uv = np.asarray(uv, dtype=np.float64).reshape(-1, 2)
+    tris = np.asarray(tris, dtype=np.int64).reshape(-1, 3)
+    s = np.asarray(factor, dtype=np.float64).reshape(-1)
+    if not len(tris) or np.abs(s - 1.0).max(initial=0.0) < 1e-9:
+        return uv.copy()
+    st = s[tris].mean(axis=1)
+    I = np.concatenate([tris[:, 0], tris[:, 1], tris[:, 2]])
+    J = np.concatenate([tris[:, 1], tris[:, 2], tris[:, 0]])
+    w = np.concatenate([st, st, st])
+    tgt = (uv[J] - uv[I]) * w[:, None]                       # what each edge i -> j should be
+    n = len(uv)
+    deg = np.bincount(I, minlength=n) + np.bincount(J, minlength=n)
+    lam = 1e-6 * max(float(deg.max(initial=1)), 1.0)
+
+    def A(x):
+        d = x[J] - x[I]
+        out = np.empty_like(x)
+        for k in range(2):
+            out[:, k] = np.bincount(I, -d[:, k], minlength=n) + np.bincount(J, d[:, k], minlength=n)
+        return out + lam * x
+
+    b = np.empty_like(uv)
+    for k in range(2):
+        b[:, k] = np.bincount(I, -tgt[:, k], minlength=n) + np.bincount(J, tgt[:, k], minlength=n)
+    b += lam * uv
+    x = uv * s[:, None] + (uv - uv * s[:, None]).mean(axis=0)   # a start near the answer
+    M = 1.0 / (deg + lam)
+    r = b - A(x)
+    z = r * M[:, None]
+    p = z.copy()
+    rz = float((r * z).sum())
+    b2 = max(float((b * b).sum()), 1e-30)
+    for _ in range(iters):
+        Ap = A(p)
+        alpha = rz / max(float((p * Ap).sum()), 1e-300)
+        x += alpha * p
+        r -= alpha * Ap
+        if float((r * r).sum()) < tol * tol * b2:
+            break
+        z = r * M[:, None]
+        rz2 = float((r * z).sum())
+        p = z + (rz2 / rz) * p
+        rz = rz2
+    return x
 
 
 def no_props(n):
@@ -991,6 +1072,204 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False, frames=0, every=
             wp.atomic_add(rhs, l, f)
             wp.atomic_add(hd, l, H)
 
+    @wp.kernel
+    def pressure_force(q: wp.array(dtype=wp.vec3), flags: wp.array(dtype=wp.int32), tri: wp.array2d(dtype=wp.int32), pres: wp.array(dtype=float),
+                       ramp: wp.array(dtype=float), active: int, rhs: wp.array(dtype=wp.vec3)):
+        # Air Pressure: p x area along the triangle's front normal (cross / 2), a third on each point
+        t = wp.tid()
+        p = pres[t] * ramp[0]
+        if p == 0.0:
+            return
+        i = tri[t, 0]
+        j = tri[t, 1]
+        l = tri[t, 2]
+        f = wp.cross(q[j] - q[i], q[l] - q[i]) * (p / 6.0)
+        if (flags[i] & active) != 0:
+            wp.atomic_add(rhs, i, f)
+        if (flags[j] & active) != 0:
+            wp.atomic_add(rhs, j, f)
+        if (flags[l] & active) != 0:
+            wp.atomic_add(rhs, l, f)
+
+    @wp.kernel
+    def damp_force(q: wp.array(dtype=wp.vec3), qp: wp.array(dtype=wp.vec3), flags: wp.array(dtype=wp.int32), ed: wp.array2d(dtype=wp.int32),
+                   ec: wp.array(dtype=float), dt: float, active: int, rhs: wp.array(dtype=wp.vec3), hd: wp.array(dtype=wp.mat33),
+                   ddir: wp.array(dtype=wp.vec3)):
+        # Internal Damping: a dashpot c along each mesh edge against the rate its length changes (the implicit step's
+        # velocity (q - q_prev) / dt, so c / dt u u^T goes into the matrix); bending and moving as a whole are not slowed
+        i = wp.tid()
+        a = ed[i, 0]
+        b = ed[i, 1]
+        d = q[b] - q[a]
+        L = wp.length(d)
+        if L < 1.0e-9:
+            ddir[i] = wp.vec3(0.0, 0.0, 0.0)
+            return
+        u = d / L
+        ddir[i] = u
+        c = ec[i] / dt
+        f = u * (wp.dot((q[b] - qp[b]) - (q[a] - qp[a]), u) * c)
+        wp.atomic_add(rhs, a, f)
+        wp.atomic_sub(rhs, b, f)
+        H = wp.outer(u, u) * c
+        if (flags[a] & active) != 0:
+            wp.atomic_add(hd, a, H)
+        if (flags[b] & active) != 0:
+            wp.atomic_add(hd, b, H)
+
+    @wp.kernel
+    def damp_mul(x: wp.array(dtype=wp.vec3), ed: wp.array2d(dtype=wp.int32), ec: wp.array(dtype=float), ddir: wp.array(dtype=wp.vec3), dt: float,
+                 hx: wp.array(dtype=wp.vec3)):
+        i = wp.tid()
+        a = ed[i, 0]
+        b = ed[i, 1]
+        u = ddir[i]
+        c = ec[i] / dt
+        wp.atomic_sub(hx, a, u * (c * wp.dot(u, x[b])))
+        wp.atomic_sub(hx, b, u * (c * wp.dot(u, x[a])))
+
+    @wp.kernel
+    def stiffen_force(q: wp.array(dtype=wp.vec3), flags: wp.array(dtype=wp.int32), ed: wp.array2d(dtype=wp.int32), erest: wp.array(dtype=float),
+                      ek: wp.array(dtype=float), gain: float, active: int, rhs: wp.array(dtype=wp.vec3), hd: wp.array(dtype=wp.mat33),
+                      edir: wp.array(dtype=wp.vec3), ekt: wp.array(dtype=float)):
+        # Complete Nonlinear: an edge stretched past its rest length L0 by the strain eps pulls back with K eps^2 more
+        # (K = gain x stretch x L0), its tangent stiffness 2 gain stretch eps along the edge
+        i = wp.tid()
+        ekt[i] = 0.0
+        a = ed[i, 0]
+        b = ed[i, 1]
+        d = q[b] - q[a]
+        L = wp.length(d)
+        L0 = erest[i]
+        if L <= L0 or L < 1.0e-9:
+            return
+        eps = L / L0 - 1.0
+        u = d / L
+        f = u * (gain * ek[i] * L0 * eps * eps)
+        wp.atomic_add(rhs, a, f)
+        wp.atomic_sub(rhs, b, f)
+        kt = 2.0 * gain * ek[i] * eps
+        H = wp.outer(u, u) * kt
+        if (flags[a] & active) != 0:
+            wp.atomic_add(hd, a, H)
+        if (flags[b] & active) != 0:
+            wp.atomic_add(hd, b, H)
+        edir[i] = u
+        ekt[i] = kt
+
+    @wp.kernel
+    def stiffen_mul(x: wp.array(dtype=wp.vec3), ed: wp.array2d(dtype=wp.int32), edir: wp.array(dtype=wp.vec3), ekt: wp.array(dtype=float),
+                    hx: wp.array(dtype=wp.vec3)):
+        i = wp.tid()
+        kt = ekt[i]
+        if kt == 0.0:
+            return
+        a = ed[i, 0]
+        b = ed[i, 1]
+        u = edir[i]
+        wp.atomic_sub(hx, a, u * (kt * wp.dot(u, x[b])))
+        wp.atomic_sub(hx, b, u * (kt * wp.dot(u, x[a])))
+
+    @wp.kernel
+    def velcro_force(q: wp.array(dtype=wp.vec3), flags: wp.array(dtype=wp.int32), va: wp.array(dtype=wp.int32), vb: wp.array(dtype=wp.int32),
+                     vrest: wp.array(dtype=float), k: float, gap: float, step: float, first: int, active: int,
+                     rhs: wp.array(dtype=wp.vec3), diags: wp.array(dtype=float)):
+        # Hook & Loop: a hook holding a loop (vb >= 0) is a spring whose rest closes to `gap` as a seam's
+        i = wp.tid()
+        b = vb[i]
+        if b < 0:
+            return
+        a = va[i]
+        d = q[b] - q[a]
+        dist = wp.length(d)
+        rest = vrest[i]
+        if first != 0:
+            rest = wp.max(gap, wp.min(rest, dist) - step)
+            vrest[i] = rest
+            if (flags[a] & active) != 0:
+                wp.atomic_add(diags, a, k)
+            if (flags[b] & active) != 0:
+                wp.atomic_add(diags, b, k)
+        if dist > 1.0e-9:
+            f = d * (k * (dist - rest) / dist)
+            wp.atomic_add(rhs, a, f)
+            wp.atomic_sub(rhs, b, f)
+
+    @wp.kernel
+    def velcro_mul(x: wp.array(dtype=wp.vec3), va: wp.array(dtype=wp.int32), vb: wp.array(dtype=wp.int32), k: float, hx: wp.array(dtype=wp.vec3)):
+        i = wp.tid()
+        b = vb[i]
+        if b < 0:
+            return
+        a = va[i]
+        wp.atomic_sub(hx, a, x[b] * k)
+        wp.atomic_sub(hx, b, x[a] * k)
+
+    @wp.kernel
+    def lace_force(q: wp.array(dtype=wp.vec3), flags: wp.array(dtype=wp.int32), lp: wp.array(dtype=wp.int32), lr: wp.array2d(dtype=wp.int32),
+                   lpar: wp.array2d(dtype=float), llen: wp.array(dtype=float), step: float, first: int, active: int,
+                   lg: wp.array(dtype=wp.vec3), ltaut: wp.array(dtype=wp.int32), rhs: wp.array(dtype=wp.vec3), hd: wp.array(dtype=wp.mat33)):
+        # Lacing: the cable's length S over its eyelets held to its rest (closing to the lace length); tension
+        # k (S - rest) on each eyelet along g = dS/dx (the unit vectors from its neighbours summed)
+        c = wp.tid()
+        s = lr[c, 0]
+        e = lr[c, 1]
+        S = float(0.0)
+        for j in range(s + 1, e):
+            S = S + wp.length(q[lp[j]] - q[lp[j - 1]])
+        rest = llen[c]
+        if first != 0:
+            rest = wp.max(lpar[c, 0], wp.min(rest, S) - step)
+            llen[c] = rest
+        k = lpar[c, 1]
+        taut = int(0)
+        if S > rest:
+            taut = 1
+        ltaut[c] = taut
+        T = k * (S - rest)
+        for j in range(s, e):
+            g = wp.vec3(0.0)
+            if j > s:
+                d = q[lp[j]] - q[lp[j - 1]]
+                ld = wp.length(d)
+                if ld > 1.0e-9:
+                    g = g + d / ld
+            if j < e - 1:
+                d = q[lp[j]] - q[lp[j + 1]]
+                ld = wp.length(d)
+                if ld > 1.0e-9:
+                    g = g + d / ld
+            lg[j] = g
+            if taut != 0:
+                p = lp[j]
+                if (flags[p] & active) != 0:
+                    wp.atomic_add(rhs, p, g * (-T))
+                    wp.atomic_add(hd, p, wp.outer(g, g) * k)
+
+    @wp.kernel
+    def lace_mul(x: wp.array(dtype=wp.vec3), lp: wp.array(dtype=wp.int32), lr: wp.array2d(dtype=wp.int32), lpar: wp.array2d(dtype=float),
+                 lg: wp.array(dtype=wp.vec3), ltaut: wp.array(dtype=wp.int32), hx: wp.array(dtype=wp.vec3)):
+        # the coupling of the eyelets of a taut lace, k g_j (sum over the others of g_i . x_i)
+        c = wp.tid()
+        if ltaut[c] == 0:
+            return
+        s = lr[c, 0]
+        e = lr[c, 1]
+        k = lpar[c, 1]
+        sx = float(0.0)
+        for j in range(s, e):
+            sx = sx + wp.dot(lg[j], x[lp[j]])
+        for j in range(s, e):
+            g = lg[j]
+            wp.atomic_add(hx, lp[j], g * (k * (sx - wp.dot(g, x[lp[j]]))))
+
+    @wp.kernel
+    def air_damp_live(qd: wp.array(dtype=wp.vec3), flags: wp.array(dtype=wp.int32), active: int, factor: wp.array(dtype=float)):
+        # Air Damping whose factor can change between frames (Pinching Simulation Override)
+        i = wp.tid()
+        if (flags[i] & active) != 0:
+            qd[i] = qd[i] * factor[0]
+
     ctl, tgt, sew = control(prefix)
     cst = cst_file(prefix) if os.path.exists(prefix + ".cst") else None
     swp = props_file(prefix) if os.path.exists(prefix + ".swp") else None
@@ -1012,14 +1291,26 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False, frames=0, every=
         shrink = np.asarray(d["point_shrink"], dtype=np.float64).reshape(-1, 2) if "point_shrink" in d and len(d["point_shrink"]) == nv else np.ones((nv, 2))
         if np.abs(shrink - 1.0).max(initial=0.0) > 1e-9:   # Shrinkage Weft / Warp: the rest shape scaled along weft (x) and warp (y)
             uv = uv * shrink                                # of the turned frame; the 2D pattern stays as drawn
+        steam = np.asarray(d["point_steam"], dtype=np.float64) if "point_steam" in d and len(d["point_steam"]) == nv else np.ones(nv)
+        steamed = bool(np.abs(steam - 1.0).max(initial=0.0) > 1e-9)
+        if steamed:                                         # Steam: the rest shape shrunk / stretched where it was steamed
+            uv0_ = uv.copy()
+            uv = steam_rest(uv, uvidx, steam)
         lay_np = np.asarray(d["point_layer"], dtype=np.int32) if "point_layer" in d and len(d["point_layer"]) == nv else np.zeros(nv, dtype=np.int32)
         front_np = np.asarray(d["point_front"], dtype=np.float32) if "point_front" in d and len(d["point_front"]) == nv else np.ones(nv, dtype=np.float32)
         pstate = np.asarray(d["point_state"], dtype=np.int32) if "point_state" in d and len(d["point_state"]) == nv else np.zeros(nv, dtype=np.int32)
         garm = np.asarray(d["point_garment"], dtype=np.int32) if "point_garment" in d and len(d["point_garment"]) == nv else np.zeros(nv, dtype=np.int32)
-        t = uv[uvidx]
+        t = (uv0_ if steamed else uv)[uvidx]
         neg = ((t[:, 1, 0] - t[:, 0, 0]) * (t[:, 2, 1] - t[:, 0, 1]) - (t[:, 2, 0] - t[:, 0, 0]) * (t[:, 1, 1] - t[:, 0, 1])) < 0
         tris[neg] = tris[neg][:, [0, 2, 1]]; uvidx[neg] = uvidx[neg][:, [0, 2, 1]]   # counter-clockwise in pattern space
-        rest = np.linalg.norm(uv[uvidx] - uv[np.roll(uvidx, 1, axis=1)], axis=2)
+        pv_, pidx_ = uv, uvidx                              # the rest shape Newton gets (panel_verts / panel_indices)
+        if steamed:                                         # Steam: each triangle its own rest, its unsteamed pattern triangle scaled
+            st_ = steam[uvidx].mean(axis=1)                 # about its centre by its points' mean factor (the welded refit above
+            t0_ = uv0_[uvidx]                               # stays for what is per point: buckling, edge rest lengths)
+            c0_ = t0_.mean(axis=1, keepdims=True)
+            pv_ = (c0_ + (t0_ - c0_) * st_[:, None, None]).reshape(-1, 2)
+            pidx_ = np.arange(len(pv_), dtype=uvidx.dtype).reshape(-1, 3)
+        rest = np.linalg.norm(pv_[pidx_] - pv_[np.roll(pidx_, 1, axis=1)], axis=2)
         # the fabric of each triangle and point (Fabric List): row 0 is Default_Fabric (Garment Sim's Default Fabric)
         table = np.array([[cfg[k] for k in FABRIC]], dtype=float)
         tf, pf, fnames = np.zeros(len(tris), dtype=np.int64), np.zeros(nv, dtype=np.int64), [DEFAULT_FABRIC]
@@ -1060,7 +1351,7 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False, frames=0, every=
         fixed = np.asarray(d["point_fixed"], dtype=np.int64) if "point_fixed" in d else np.zeros(0, dtype=np.int64)
         fixed = fixed[(fixed >= 0) & (fixed < nv)]
         fixed = np.union1d(fixed, np.flatnonzero(pstate != 0)).astype(np.int64)   # Freeze and Deactivate: kinematic
-        t2 = uv[uvidx]
+        t2 = pv_[pidx_]
         area = ((t2[:, 1, 0] - t2[:, 0, 0]) * (t2[:, 2, 1] - t2[:, 0, 1]) - (t2[:, 2, 0] - t2[:, 0, 0]) * (t2[:, 1, 1] - t2[:, 0, 1])) / 2.0
         valid = area > 0.0                                  # as add_cloth_mesh keeps them (degenerate triangles dropped)
         try:
@@ -1084,7 +1375,7 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False, frames=0, every=
             edge_ke = wp.vec3(cfg["bendweft"], cfg["bendwarp"], (cfg["bendweft"] + cfg["bendwarp"]) / 6.0)
         style3d.add_cloth_mesh(
             b, pos=wp.vec3(0, 0, 0), rot=wp.quat_identity(), vel=wp.vec3(0, 0, 0),
-            panel_verts=uv.tolist(), panel_indices=uvidx.reshape(-1).tolist(),
+            panel_verts=pv_.tolist(), panel_indices=pidx_.reshape(-1).tolist(),
             vertices=d["vertices"].tolist(), indices=tris.reshape(-1).tolist(),
             density=cfg["density"] / 1000.0, scale=1.0, particle_radius=max(cfg["skinoffset"], 1.0e-4),   # the body contact's distance
             tri_aniso_ke=tri_ke, edge_aniso_ke=edge_ke)
@@ -1203,8 +1494,13 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False, frames=0, every=
         SUB = max(1, int(round(cfg["substeps"])))
         DT = cfg["timestep"] / SUB
         REST = REST_SPEED * cfg["timestep"]
+        nl_iters = max(1, int(round(cfg["iterations"]))) if cfg["nonlinear"] else 1
+        cg_iters = max(1, int(round(cfg["cgiterations"])))
+        complete = bool(cfg["nonlinearcomplete"])
+        if complete:                                        # Complete Nonlinear Simulation: the solve converged further
+            nl_iters, cg_iters = max(8, 2 * nl_iters), max(30, 2 * cg_iters)
         solver = newton.solvers.SolverStyle3D(model=model, config=newton.solvers.SolverStyle3D.Config(
-            iterations=max(1, int(round(cfg["iterations"]))) if cfg["nonlinear"] else 1, linear_iterations=max(1, int(round(cfg["cgiterations"])))))
+            iterations=nl_iters, linear_iterations=cg_iters))
         col = solver.collision
         # collision thickness a side per point (Garment Pattern's per panel value, else Garment Sim's): Newton's broad
         # phase looks as far as the thickest
@@ -1243,7 +1539,8 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False, frames=0, every=
             rx, ry = _find(x), _find(y)
             if rx != ry:
                 cr[max(rx, ry)] = min(rx, ry)
-        comp = wp.array(np.array([_find(i) for i in range(n)], dtype=np.int32), dtype=wp.int32)
+        comp_np = np.array([_find(i) for i in range(n)], dtype=np.int32)
+        comp = wp.array(comp_np, dtype=wp.int32)
         rl = np.zeros(n, dtype=np.float32)
         for k in range(3):
             np.maximum.at(rl, uvidx[:, k], rest[:, k].astype(np.float32))
@@ -1272,6 +1569,57 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False, frames=0, every=
         shapes = model.shape_count > 0
         pull = wp.zeros(n, dtype=wp.vec3)
         friction = wp.ones(1, dtype=float)                  # 0 while new seams close (no gravity then either)
+        # Internal Damping and Complete Nonlinear on the mesh edges (v0, v1 of model.edge_indices)
+        ed_np = E[:, 2:4].astype(np.int32) if len(E) else np.zeros((1, 2), dtype=np.int32)
+        nde = len(E)
+        idamp = F["internaldamping"][pf[E[:, 2]]] if nde else np.zeros(0)
+        ek_d = (F["stretchweft"][pf[E[:, 2]]] + F["stretchwarp"][pf[E[:, 2]]]) / 2.0 if nde else np.zeros(0)
+        ec_np = (np.maximum(idamp, 0.0) * IDAMP_BETA * ek_d) if nde else np.zeros(0)   # Rayleigh: c = beta x the edge's stretch stiffness
+        damped = bool(nde and (ec_np > 0).any())
+        ed_arr = wp.array(ed_np, dtype=wp.int32)
+        ec_arr = wp.array(ec_np.astype(np.float32) if nde else np.zeros(1, dtype=np.float32), dtype=float)
+        ddir = wp.zeros(max(nde, 1), dtype=wp.vec3)
+        if complete and nde:
+            erest_np = np.linalg.norm(uv[E[:, 3]] - uv[E[:, 2]], axis=1)
+            ek_np = (F["stretchweft"][pf[E[:, 2]]] + F["stretchwarp"][pf[E[:, 2]]]) / 2.0
+            erest = wp.array(np.maximum(erest_np, 1e-6).astype(np.float32), dtype=float)
+            ek_arr = wp.array(ek_np.astype(np.float32), dtype=float)
+            edir, ekt = wp.zeros(nde, dtype=wp.vec3), wp.zeros(nde, dtype=float)
+        # Air Pressure per model triangle (the npz's triangles that add_cloth_mesh kept, in their order)
+        tpres = np.asarray(d["tri_pressure"], dtype=np.float64) if "tri_pressure" in d and len(d["tri_pressure"]) == len(tris) else np.zeros(len(tris))
+        pres_np = tpres[valid] if len(mtri) == int(valid.sum()) else np.zeros(len(mtri))
+        if np.abs(tpres).max(initial=0.0) > 0 and len(mtri) != int(valid.sum()):
+            print("air pressure dropped: the model has %d triangles, the npz %d valid" % (len(mtri), int(valid.sum())), flush=True)
+        pressured = bool(np.abs(pres_np).max(initial=0.0) > 0)
+        pres_arr = wp.array(pres_np.astype(np.float32) if len(pres_np) else np.zeros(1, dtype=np.float32), dtype=float)
+        pramp = wp.zeros(1, dtype=float)
+        # Hook & Loop: hooks (slots) and loops
+        vel = np.asarray(d["velcro_points"], dtype=np.int64).reshape(-1, 2) if "velcro_points" in d else np.zeros((0, 2), dtype=np.int64)
+        vel = vel[(vel[:, 0] >= 0) & (vel[:, 0] < n)] if len(vel) else vel
+        v_hooks = vel[vel[:, 1] == 1, 0][:MAXV] if len(vel) else np.zeros(0, dtype=np.int64)
+        v_loops = vel[vel[:, 1] == 2, 0] if len(vel) else np.zeros(0, dtype=np.int64)
+        nvh = len(v_hooks) if len(v_loops) else 0
+        v_hold = np.full(max(nvh, 1), -1, dtype=np.int32)  # the loop point each hook holds, -1: none
+        va_arr = wp.array(np.r_[v_hooks, np.zeros(max(1 - nvh, 0), dtype=np.int64)][:max(nvh, 1)].astype(np.int32), dtype=wp.int32)
+        vb_arr = wp.array(v_hold, dtype=wp.int32)
+        vrest = wp.full(max(nvh, 1), 1.0e9, dtype=float)
+        v_comp = None                                       # the panel (connected piece) of each point: a hook holds loops of other pieces
+        # Lacing
+        lpts = np.asarray(d["lace_points"], dtype=np.int64).reshape(-1) if "lace_points" in d else np.zeros(0, dtype=np.int64)
+        lrng = np.asarray(d["lace_ranges"], dtype=np.int64).reshape(-1, 2) if "lace_ranges" in d else np.zeros((0, 2), dtype=np.int64)
+        lpar_np = np.asarray(d["lace_params"], dtype=np.float32).reshape(-1, 2) if "lace_params" in d else np.zeros((0, 2), dtype=np.float32)
+        if len(lpts) and ((lpts < 0) | (lpts >= n)).any() or len(lrng) != len(lpar_np):
+            lpts, lrng, lpar_np = np.zeros(0, dtype=np.int64), np.zeros((0, 2), dtype=np.int64), np.zeros((0, 2), dtype=np.float32)
+        nlc = len(lrng)
+        lp_arr = wp.array(lpts.astype(np.int32) if len(lpts) else np.zeros(1, dtype=np.int32), dtype=wp.int32)
+        lr_arr = wp.array(lrng.astype(np.int32) if nlc else np.zeros((1, 2), dtype=np.int32), dtype=wp.int32)
+        lpar_arr = wp.array(lpar_np if nlc else np.zeros((1, 2), dtype=np.float32), dtype=float)
+        llen, ltaut = wp.full(max(nlc, 1), 1.0e9, dtype=float), wp.zeros(max(nlc, 1), dtype=wp.int32)
+        lg_arr = wp.zeros(max(len(lpts), 1), dtype=wp.vec3)
+        # Pinching Simulation Override: the live air damping factor
+        override = bool(cfg["pinchoverride"])
+        damp_live = wp.ones(1, dtype=float)
+        v_gap = float(2.0 * rad.mean()) if len(rad) else 0.003
 
         def accumulate(dt, it, s_in, s_out, contacts, rhs, x_prev, diags=None):
             hd = col.contact_hessian_diags
@@ -1310,6 +1658,18 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False, frames=0, every=
             if nw:
                 wp.launch(wind_force, dim=len(mtri), inputs=[q, x_prev, solver._particle_flags, model.tri_indices, wind_arr, nw, clock, dt, ACTIVE],
                           outputs=[rhs, hd])
+            if pressured:
+                wp.launch(pressure_force, dim=len(mtri), inputs=[q, solver._particle_flags, model.tri_indices, pres_arr, pramp, ACTIVE], outputs=[rhs])
+            if damped:
+                wp.launch(damp_force, dim=nde, inputs=[q, x_prev, solver._particle_flags, ed_arr, ec_arr, dt, ACTIVE], outputs=[rhs, hd, ddir])
+            if complete and nde:
+                wp.launch(stiffen_force, dim=nde, inputs=[q, solver._particle_flags, ed_arr, erest, ek_arr, NL_GAIN, ACTIVE], outputs=[rhs, hd, edir, ekt])
+            if nvh:
+                wp.launch(velcro_force, dim=nvh, inputs=[q, solver._particle_flags, va_arr, vb_arr, vrest, float(cfg["velcrostiffness"]), v_gap,
+                                                         CLOSE * dt, int(it == 0), ACTIVE], outputs=[rhs, diags])
+            if nlc:
+                wp.launch(lace_force, dim=nlc, inputs=[q, solver._particle_flags, lp_arr, lr_arr, lpar_arr, llen, LACE_CLOSE * dt, int(it == 0), ACTIVE],
+                          outputs=[lg_arr, ltaut, rhs, hd])
             if shapes:
                 # what static friction has to hold: inertia, stretch, bending, the seams and the pinch (a seam closing
                 # over the body pulls the cloth along it; held back, it was pulled through: test_drape's ellipsoid)
@@ -1346,6 +1706,14 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False, frames=0, every=
             if nk:
                 wp.launch(button_mul, dim=nk, inputs=[x, blink_arr, nk], outputs=[hx])
             wp.launch(tack_mul, dim=MAXTACK, inputs=[x, tack_arr, ttaut, tcount, SPRING], outputs=[hx])
+            if damped:
+                wp.launch(damp_mul, dim=nde, inputs=[x, ed_arr, ec_arr, ddir, DT], outputs=[hx])
+            if complete and nde:
+                wp.launch(stiffen_mul, dim=nde, inputs=[x, ed_arr, edir, ekt], outputs=[hx])
+            if nvh:
+                wp.launch(velcro_mul, dim=nvh, inputs=[x, va_arr, vb_arr, float(cfg["velcrostiffness"])], outputs=[hx])
+            if nlc:
+                wp.launch(lace_mul, dim=nlc, inputs=[x, lp_arr, lr_arr, lpar_arr, lg_arr, ltaut], outputs=[hx])
             return hx
         col.accumulate_contact_force, col.hessian_multiply = accumulate, multiply
 
@@ -1358,13 +1726,17 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False, frames=0, every=
         pipe = newton.CollisionPipeline(model, soft_contact_gap=BODY_REACH) if shapes else None
         contacts = pipe.contacts() if shapes else None
         damp = float(np.exp(-max(cfg["airdamping"], 0.0) * DT))   # Air Damping: velocity lost per second, as e^-c
+        damp_live.fill_(damp)
+        pinch_damp = float(np.exp(-max(cfg["pinchairdamping"], 0.0) * DT))
         with wp.ScopedCapture() as cap:                     # one frame = SUB substeps, replayed as a CUDA graph
             if shapes:
                 pipe.collide(s0, contacts)
             for _ in range(SUB):
                 s0.clear_forces()
                 solver.step(s0, s1, control_, contacts, DT)
-                if damp < 1.0:
+                if override:                                # (Pinching Simulation Override changes it between frames)
+                    wp.launch(air_damp_live, dim=n, inputs=[s1.particle_qd, solver._particle_flags, ACTIVE, damp_live])
+                elif damp < 1.0:
                     wp.launch(gc_.air_damping, dim=n, inputs=[s1.particle_qd, solver._particle_flags, ACTIVE, damp])
                 (s0, s1) = (s1, s0)
         flags0 = model.particle_flags.numpy().copy()
@@ -1422,7 +1794,61 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False, frames=0, every=
                   "them, %d spheres against the body, stiffness %s N/m a point, %d points fixed" % (
                       ntc, int((tparams[:, 1] == 0).sum()), int((tparams[:, 1] != 0).sum()), ntq, len(t_meshes) if ntc else 0, len(tmT),
                       int((tunder >= 0).sum()), nts, sorted({round(float(x), 1) for x in tparams[:, 0]}), len(fixed)), flush=True)
+        if damped or complete or pressured or steamed or nvh or nlc or override:
+            print("craft: internal damping %s (x 0.001 s x stretch) on %d edges, complete nonlinear %s (%d x %d iterations, gain %g), air pressure %s Pa on %d triangles, "
+                  "steam %d points (rest x %.3f - %.3f), hook & loop %d hooks %d loops (capture %.4f m, break %.4f m, %g N/m), %d laces %s, "
+                  "pinch override %s (air damping %g, gravity x %g, friction x %g)" % (
+                      sorted({round(float(x), 3) for x in idamp[ec_np > 0]}) if damped else [], int((ec_np > 0).sum()) if nde else 0,
+                      "on" if complete else "off", nl_iters, cg_iters, NL_GAIN,
+                      sorted({round(float(x), 1) for x in pres_np[pres_np != 0]})[:8] if pressured else [], int((pres_np != 0).sum()),
+                      int((np.abs(steam - 1) > 1e-9).sum()), float(steam.min()), float(steam.max()),
+                      nvh, len(v_loops), cfg["velcrocapture"], cfg["velcrobreak"], cfg["velcrostiffness"],
+                      nlc, ["%d eyelets length %.4f m k %g" % (int(e_ - s_), float(lp_[0]), float(lp_[1])) for (s_, e_), lp_ in zip(lrng, lpar_np)],
+                      "on" if override else "off", cfg["pinchairdamping"], cfg["pinchgravity"], cfg["pinchfriction"]), flush=True)
+            if steamed:
+                er0 = np.linalg.norm(uv0_[uvidx] - uv0_[np.roll(uvidx, 1, axis=1)], axis=2)
+                ratio = (rest / np.maximum(er0, 1e-12)).mean(axis=1)
+                hit_ = np.abs(steam[tris] - 1.0).max(axis=1) > 1e-9
+                print("steam rest: %d triangles steamed, their rest edges x %.3f mean (%.3f - %.3f), the others x %.3f" % (
+                    int(hit_.sum()), float(ratio[hit_].mean()) if hit_.any() else 1.0, float(ratio[hit_].min()) if hit_.any() else 1.0,
+                    float(ratio[hit_].max()) if hit_.any() else 1.0, float(ratio[~hit_].mean()) if (~hit_).any() else 1.0), flush=True)
         bA, bB = blinks[:, [0, 1, 2]].astype(np.int64), blinks[:, [6, 7, 8]].astype(np.int64)
+
+        def velcro_update(P):
+            """Hook & Loop: free hooks take hold of the nearest loop of another piece within capture; held ones pulled past
+            break let go.  -> (taken, let go)."""
+            if not nvh:
+                return 0, 0
+            took = gone = 0
+            held = v_hold[:nvh]
+            on = held >= 0
+            if on.any():
+                dd = np.linalg.norm(P[v_hooks[on]] - P[held[on]], axis=1)
+                br = np.flatnonzero(on)[dd > cfg["velcrobreak"]]
+                if len(br):
+                    held[br] = -1
+                    gone = len(br)
+            free = np.flatnonzero(held < 0)
+            new_rest = []
+            if len(free):
+                LP = P[v_loops]
+                cap2 = cfg["velcrocapture"] ** 2
+                for c0 in range(0, len(free), 256):
+                    fs = free[c0:c0 + 256]
+                    D2 = ((P[v_hooks[fs]][:, None, :] - LP[None, :, :]) ** 2).sum(axis=2)
+                    D2[comp_np[v_hooks[fs]][:, None] == comp_np[v_loops][None, :]] = np.inf
+                    j = D2.argmin(axis=1)
+                    ok = D2[np.arange(len(fs)), j] <= cap2
+                    held[fs[ok]] = v_loops[j[ok]]
+                    new_rest.extend(fs[ok].tolist())
+                    took += int(ok.sum())
+            if took or gone:
+                vb_arr.assign(held.astype(np.int32))
+                if took:
+                    vr = vrest.numpy()
+                    vr[new_rest] = 1.0e9                    # closes from where the two are now
+                    vrest.assign(vr)
+            return took, gone
 
         def button_gap(P):
             """How far (m) the fastened buttonholes are from the range their links hold them in, at most."""
@@ -1473,6 +1899,9 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False, frames=0, every=
         frame, cseq, sseq, gate, still, why, reset = 0, -1, -1, 0, 0, None, None
         zmass_on = False
         gravity = True
+        pinch_on = False                                    # Pinching Simulation Override applied
+        press_frames = 0                                    # frames of Air Pressure since the seams closed
+        v_held = 0
         while why is None:
             c = stable(ctl, lambda: (ctl[:8].copy(), ctl[8:8 + int(ctl[2])].copy(), tgt[:int(ctl[2])].copy()))
             now = time.time()
@@ -1623,10 +2052,21 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False, frames=0, every=
             widest = float(np.linalg.norm(P[pairs[:, 0]] - P[pairs[:, 1]], axis=1).max()) if len(pairs) else 0.0
             # panels that are not joined yet would fall past the body: no gravity while new seams close
             gate = gate - 1 if gate > 0 and max(widest, button_gap(P)) > CLOSED else 0   # (and the fastened buttons)
-            if (gate == 0) != gravity:
+            want_pinch = override and len(grab) > 0
+            if (gate == 0) != gravity or want_pinch != pinch_on:
                 gravity = gate == 0
-                model.set_gravity((0.0, cfg["gravity"] if gravity else 0.0, 0.0))
-                friction.fill_(1.0 if gravity else 0.0)     # and no friction: the closing seams slide the cloth over the body
+                if want_pinch != pinch_on:
+                    pinch_on = want_pinch
+                    damp_live.fill_(pinch_damp if pinch_on else damp)
+                    print("pinch override %s at frame %d: air damping %g, gravity x %g, friction x %g" % (
+                        "on" if pinch_on else "off", frame, cfg["pinchairdamping"] if pinch_on else cfg["airdamping"],
+                        cfg["pinchgravity"] if pinch_on else 1.0, cfg["pinchfriction"] if pinch_on else 1.0), flush=True)
+                gs_ = cfg["pinchgravity"] if pinch_on else 1.0
+                model.set_gravity((0.0, cfg["gravity"] * gs_ if gravity else 0.0, 0.0))
+                friction.fill_((cfg["pinchfriction"] if pinch_on else 1.0) if gravity else 0.0)   # and no friction: the closing seams slide the cloth over the body
+            if pressured:                                   # Air Pressure fades in once the seams have closed
+                press_frames = press_frames + 1 if gate == 0 else 0
+                pramp.fill_(min(1.0, press_frames / float(PRESS_RAMP)))
             if nw:
                 clock.assign(np.array([sim_time], dtype=np.float32))
                 if wind_t is not None:                      # keyed controllers: their rows at this time
@@ -1645,12 +2085,19 @@ def solve(prefix, idle, ke, eps, until_rest=False, trace=False, frames=0, every=
             still = still + 1 if gate == 0 and motion < REST else 0
             before, P = P, Q
             edge = np.linalg.norm(P[tris] - P[np.roll(tris, 1, axis=1)], axis=2) / np.maximum(rest, 1e-9)
+            if nvh:
+                took, gone = velcro_update(P)
+                v_held = int((v_hold[:nvh] >= 0).sum())
+                if took or gone:
+                    print("hook & loop frame %d: %d hooks took hold, %d let go, %d holding" % (frame + 1, took, gone, v_held), flush=True)
+                    still = 0
             frame += 1
             hdr[0] += 1
             pos[:] = P
             hdr[1], hdr[2], hdr[3], hdr[5], hdr[6], hdr[7], hdr[8], hdr[9] = frame, int(ms * 1000), cseq, int(edge.max() * 1000), 1, int(widest * 1e4), 0, sseq
             hdr[10] = state["resets"]
             hdr[11], hdr[12], hdr[13], hdr[14] = kseq, int(tack_excess(P) * 1e4), len(pin_idx), len(tacks_np)
+            hdr[15] = v_held
             hdr[0] += 1
             if trace and len(grab):
                 print("grab frame %d: %d points grabbed, %d kinematic, control %d" % (frame, len(grab), int(hard.sum()), cseq), flush=True)

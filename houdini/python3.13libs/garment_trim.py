@@ -1548,7 +1548,8 @@ def build3d(P, uv, patch, tris, trim, show=None):
 def cook3d(py):
     """Garment Sim's second output (python SOP `trim_3d`): the buttons, buttonholes and topstitches on the garment as
     the solver shows it, after the node's Display toggles Show Button / Show Buttonhole / Show Topstitch, and the
-    node's OBJ trims (garment_objtrim.build3d, Show OBJ Trim) and the zippers (garment_zipper.build3d, Show Zipper)."""
+    node's OBJ trims (garment_objtrim.build3d, Show OBJ Trim), the zippers (garment_zipper.build3d, Show Zipper) and the
+    laces (garment_sculpt.build_laces, Show Lace)."""
     geo, asset = py.geometry(), py.parent()
     src = py.inputs()[0].geometry()
     geo.clear()
@@ -1557,7 +1558,8 @@ def cook3d(py):
     zippers = src.findGlobalAttrib("seamzip") is not None and any(z > 0 for z in src.attribValue("seamzip"))
     if asset.parm("zippers") is not None:
         asset.evalParm("zippers")                         # (a slider moved: cook again)
-    if (not trim and not objtrims and not zippers) or src.findPointAttrib("pattern") is None or src.findPointAttrib("patch") is None:
+    laces = asset.parm("craft") is not None and '"eyelets"' in asset.evalParm("craft")
+    if (not trim and not objtrims and not zippers and not laces) or src.findPointAttrib("pattern") is None or src.findPointAttrib("patch") is None:
         return
     show = {k: (asset.parm(p) is None or bool(asset.evalParm(p))) for k, p in (("button", "showbuttons"), ("hole", "showholes"), ("stitch", "showstitches"))}
     P, uv, patch, tris = mesh_arrays(src)
@@ -1574,6 +1576,9 @@ def cook3d(py):
     if zippers:                                            # zippers (garment_zipper), Show Zipper
         import garment_zipper
         garment_zipper.cook3d(asset, src, geo, mats)
+    if laces:                                              # Lacing (garment_sculpt.build_laces), Show Lace
+        import garment_sculpt
+        garment_sculpt.build_laces(asset, geo, P, patch, uv, tris)
     if mats:
         if geo.findGlobalAttrib("velvet_materials") is None:
             geo.addAttrib(hou.attribType.Global, "velvet_materials", "")
